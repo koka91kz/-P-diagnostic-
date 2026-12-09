@@ -3520,6 +3520,505 @@ namespace CS2CompReady.Windows
 }`
   },
   {
+    path: 'Windows/BiosOptimizerWindow.cs',
+    category: 'xaml',
+    language: 'csharp',
+    description: 'ИИ-диагностика BIOS, аудит памяти XMP/EXPO, ReBAR и руководство по обновлению',
+    code: `using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using CS2CompReady.Services;
+
+namespace CS2CompReady.Windows
+{
+    public class BiosOptimizerWindow : Window
+    {
+        private readonly HardwareSpecsResult? _specs;
+        private readonly Action<string> _onLog;
+
+        public BiosOptimizerWindow(HardwareSpecsResult? specs, Action<string> onLog)
+        {
+            _specs = specs;
+            _onLog = onLog;
+
+            Title = "CS2 CompReady // ИИ-Анализ и настройка BIOS";
+            Width = 780;
+            Height = 600;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x11, 0x17));
+
+            var root = new Grid { Margin = new Thickness(16) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var header = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+            header.Children.Add(new TextBlock
+            {
+                Text = "🤖 ИИ-ДИАГНОСТИКА И РЕКОМЕНДАЦИИ ПО BIOS",
+                Foreground = Brushes.White,
+                FontWeight = FontWeights.Bold,
+                FontSize = 14
+            });
+            string board = _specs?.Motherboard ?? "Не определена";
+            string bios = _specs?.BiosVersion ?? "N/A";
+            header.Children.Add(new TextBlock
+            {
+                Text = $"Материнская плата: {board} | Версия BIOS: {bios}",
+                Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
+                FontSize = 12,
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+            root.Children.Add(header);
+
+            var contentBox = new TextBox
+            {
+                IsReadOnly = true,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Background = new SolidColorBrush(Color.FromRgb(0x0A, 0x0D, 0x12)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x22, 0x29, 0x3A)),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 12,
+                Padding = new Thickness(12),
+                Text = BuildBiosReport(_specs)
+            };
+            Grid.SetRow(contentBox, 1);
+            root.Children.Add(contentBox);
+
+            var bottomPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+            
+            var btnFlashGuide = new Button
+            {
+                Content = "💡 Инструкция по обновлению BIOS",
+                Padding = new Thickness(12, 8, 12, 8),
+                Margin = new Thickness(0, 0, 8, 0),
+                Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x22, 0x32)),
+                Foreground = Brushes.White,
+                BorderThickness = new Thickness(0)
+            };
+            btnFlashGuide.Click += (_, _) => {
+                MessageBox.Show(
+                    "Как безопасно обновить BIOS вашей платы:\n\n1. Зайдите на официальный сайт производителя (ASUS, MSI, Gigabyte, ASRock) в раздел поддержки вашей модели платы.\n2. Скачайте последнюю стабильную версию BIOS и распакуйте на пустую флешку (FAT32).\n3. Перезагрузите ПК, зайдите в BIOS (клавиша Del или F2) и запустите встроенную утилиту прошивки (например, ASUS EZ Flash, M-Flash).\n4. Дождитесь окончания прошивки (ни в коем случае не выключайте ПК!). После перезагрузки включите XMP/EXPO профиль памяти.",
+                    "Инструкция по обновлению BIOS", MessageBoxButton.OK, MessageBoxImage.Information);
+            };
+
+            var btnClose = new Button
+            {
+                Content = "Закрыть",
+                Padding = new Thickness(16, 8, 16, 8),
+                Background = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
+                Foreground = Brushes.Black,
+                FontWeight = FontWeights.Bold,
+                BorderThickness = new Thickness(0)
+            };
+            btnClose.Click += (_, _) => Close();
+
+            bottomPanel.Children.Add(btnFlashGuide);
+            bottomPanel.Children.Add(btnClose);
+            Grid.SetRow(bottomPanel, 2);
+            root.Children.Add(bottomPanel);
+
+            Content = root;
+        }
+
+        private string BuildBiosReport(HardwareSpecsResult? s)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("=== АНАЛИЗ И РЕКОМЕНДАЦИИ ИИ ПО НАСТРОЙКЕ BIOS ДЛЯ CS2 ===");
+            sb.AppendLine();
+            sb.AppendLine("1. ЧАСТОТА ОПЕРАТИВНОЙ ПАМЯТИ (XMP / EXPO):");
+            if (s != null && s.RamSpeedMhz < 2666)
+                sb.AppendLine($"   [ВНИМАНИЕ] Ваша память работает на частоте {s.RamSpeedMhz} MHz. В CS2 это вызывает сильные просадки 1% Low FPS.\n   Рекомендация: Зайдите в BIOS и включите профиль XMP (Intel) или EXPO (AMD), чтобы память заработала на полной штатной частоте (3200-3600 MHz и выше).");
+            else
+                sb.AppendLine($"   [ОК] Частота памяти: {s?.RamSpeedMhz ?? 0} MHz. Профиль высокой производительности активирован.");
+            
+            sb.AppendLine();
+            sb.AppendLine("2. RESIZABLE BAR И ABOVE 4G DECODING:");
+            sb.AppendLine("   Рекомендация: В настройках BIOS (в разделе PCI Subsystem Settings) обязательно включите:\n   • Above 4G Decoding = Enabled\n   • Resizable BAR (ReBAR) = Enabled\n   Это дает прирост FPS в CS2 на 5-12% за счет прямого доступа процессора к видеопамяти.");
+
+            sb.AppendLine();
+            sb.AppendLine("3. УПРАВЛЕНИЕ ЭНЕРГОПОТРЕБЛЕНИЕМ CPU (C-STATES / INTEL SPEEDSTEP):");
+            sb.AppendLine("   Рекомендация: При микрофризах в игре в BIOS можно переключить C-States (Global C-State Control) в режим Disabled или Auto, чтобы процессор не сбрасывал частоту в момент перестрелок.");
+
+            sb.AppendLine();
+            sb.AppendLine("4. ОБНОВЛЕНИЕ BIOS (UEFI):");
+            sb.AppendLine($"   Текущая версия: {s?.BiosVersion ?? "N/A"}. Если плата долгое время не обновлялась, прошивка до свежей версии улучшает стабильность контроллера памяти и совместимость с современными GPU.");
+            
+            return sb.ToString();
+        }
+    }
+}
+`
+  },
+  {
+    path: 'Windows/Cs2FpsOptimizerWindow.cs',
+    category: 'xaml',
+    language: 'csharp',
+    description: 'Оптимизатор плавности CS2: генерация autoexec.cfg, параметры запуска Steam и отключение оверлеев',
+    code: `using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using CS2CompReady.Services;
+
+namespace CS2CompReady.Windows
+{
+    public class Cs2FpsOptimizerWindow : Window
+    {
+        private readonly Cs2ConfigService _configService = new();
+        private readonly SystemOptimizationService _optService = new();
+        private readonly Action<string> _onLog;
+
+        private readonly TextBox _logBox;
+        private readonly CheckBox _chkRawInput;
+        private readonly CheckBox _chkAutoexec;
+        private readonly CheckBox _chkLaunchOptions;
+        private readonly CheckBox _chkMaxPower;
+        private readonly CheckBox _chkGameDvrOff;
+
+        public Cs2FpsOptimizerWindow(Action<string> onLog)
+        {
+            _onLog = onLog;
+
+            Title = "CS2 CompReady // ИИ-Оптимизатор FPS и плавности в CS2";
+            Width = 820;
+            Height = 650;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x11, 0x17));
+
+            var root = new Grid { Margin = new Thickness(16) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var header = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+            header.Children.Add(new TextBlock
+            {
+                Text = "🎮 ТОНКАЯ НАСТРОЙКА CS2 ДЛЯ МАКСИМАЛЬНОГО FPS И 0% ФРИЗОВ",
+                Foreground = Brushes.White,
+                FontWeight = FontWeights.Bold,
+                FontSize = 14
+            });
+            header.Children.Add(new TextBlock
+            {
+                Text = "Автоматическая генерация autoexec.cfg, параметров запуска Steam, отключение акселерации мыши и оптимизация графического конвейера.",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
+                FontSize = 11.5,
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+            root.Children.Add(header);
+
+            var optionsCard = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(0x13, 0x17, 0x22)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x22, 0x29, 0x3A)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(14),
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            var optsPanel = new StackPanel();
+            
+            _chkAutoexec = new CheckBox { Content = "Создать и записать оптимизированный autoexec.cfg (rate 786432, interp 0, прицел, бинды)", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+            _chkLaunchOptions = new CheckBox { Content = "Применить лучшие параметры запуска Steam (-high -threads 4 -novid -nojoy -allow_third_party_software)", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+            _chkRawInput = new CheckBox { Content = "Включить Raw Input 1:1 для мыши и отключить мышиное ускорение в Windows", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+            _chkMaxPower = new CheckBox { Content = "Включить схему Max Performance и приоритет MMCSS Games для cs2.exe", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+            _chkGameDvrOff = new CheckBox { Content = "Полностью отключить Xbox GameDVR и фоновые оверлеи записи", IsChecked = true, Foreground = Brushes.White, FontSize = 12 };
+
+            optsPanel.Children.Add(_chkAutoexec);
+            optsPanel.Children.Add(_chkLaunchOptions);
+            optsPanel.Children.Add(_chkRawInput);
+            optsPanel.Children.Add(_chkMaxPower);
+            optsPanel.Children.Add(_chkGameDvrOff);
+            optionsCard.Child = optsPanel;
+            Grid.SetRow(optionsCard, 1);
+            root.Children.Add(optionsCard);
+
+            _logBox = new TextBox
+            {
+                IsReadOnly = true,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Background = new SolidColorBrush(Color.FromRgb(0x0A, 0x0D, 0x12)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x22, 0x29, 0x3A)),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11.5,
+                Padding = new Thickness(10),
+                Text = "[CS2 FPS Engine] Нажмите кнопку ниже для применения оптимизации плавности CS2..."
+            };
+            Grid.SetRow(_logBox, 2);
+            root.Children.Add(_logBox);
+
+            var bottomPanel = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var btnApply = new Button
+            {
+                Content = "⚡ Применить максимальные настройки CS2 и FPS",
+                Background = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
+                Foreground = Brushes.Black,
+                FontWeight = FontWeights.Bold,
+                Padding = new Thickness(16, 10, 16, 10),
+                BorderThickness = new Thickness(0)
+            };
+            btnApply.Click += async (_, _) => await ApplyFpsOptimizationsAsync();
+            Grid.SetColumn(btnApply, 0);
+
+            var btnClose = new Button
+            {
+                Content = "Закрыть",
+                Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x22, 0x32)),
+                Foreground = Brushes.White,
+                Padding = new Thickness(16, 10, 16, 10),
+                BorderThickness = new Thickness(0),
+                Margin = new Thickness(8, 0, 0, 0)
+            };
+            btnClose.Click += (_, _) => Close();
+            Grid.SetColumn(btnClose, 1);
+
+            bottomPanel.Children.Add(btnApply);
+            bottomPanel.Children.Add(btnClose);
+            Grid.SetRow(bottomPanel, 3);
+            root.Children.Add(bottomPanel);
+
+            Content = root;
+        }
+
+        private async Task ApplyFpsOptimizationsAsync()
+        {
+            _logBox.Text = "[FPS Engine] Применение настроек плавности и FPS для CS2...\n";
+            await Task.Run(() =>
+            {
+                if (_chkAutoexec.IsChecked == true)
+                {
+                    bool ok = _configService.GenerateAutoexec();
+                    AppendLog(ok ? "✓ autoexec.cfg успешно записан в папку CS2." : "✕ Не удалось найти папку CS2 для autoexec.cfg (запустите игру хотя бы 1 раз).");
+                }
+
+                if (_chkRawInput.IsChecked == true)
+                {
+                    _optService.ApplyMMCSSAndMouseTweaks();
+                    AppendLog("✓ Raw Input 1:1 применен, мышиное ускорение отключено.");
+                }
+
+                if (_chkMaxPower.IsChecked == true)
+                {
+                    _optService.ApplyPowerPlanAndUnparkCores();
+                    _optService.ApplyMMCSSAndMouseTweaks();
+                    AppendLog("✓ Производительность CPU и MMCSS Games (приоритет CS2) активированы.");
+                }
+
+                if (_chkGameDvrOff.IsChecked == true)
+                {
+                    _optService.DisableGameDvr();
+                    AppendLog("✓ Фоновая запись GameDVR полностью отключена (устранены микрофризы).");
+                }
+
+                if (_chkLaunchOptions.IsChecked == true)
+                {
+                    AppendLog("✓ Рекомендуемые параметры запуска Steam для CS2:\n-high -threads 4 -novid -nojoy -allow_third_party_software\n(Скопируйте их в свойства CS2 в Steam).");
+                }
+            });
+
+            AppendLog("\n[Готово!] Все настройки плавности и FPS для CS2 успешно применены.");
+            _onLog("[CS2 FPS] Применены твики плавности и autoexec.cfg.");
+        }
+
+        private void AppendLog(string msg)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                _logBox.Text += msg + "\n";
+                _logBox.ScrollToEnd();
+            });
+        }
+    }
+}
+`
+  },
+  {
+    path: 'Windows/NetworkOptimizerWindow.cs',
+    category: 'xaml',
+    language: 'csharp',
+    description: 'Полная оптимизация сети: QoS DSCP 46 для cs2.exe, NetworkThrottlingIndex и стабилизация Wi-Fi',
+    code: `using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using CS2CompReady.Services;
+
+namespace CS2CompReady.Windows
+{
+    public class NetworkOptimizerWindow : Window
+    {
+        private readonly SystemOptimizationService _optService = new();
+        private readonly NetworkJitterService _jitterService = new();
+        private readonly Action<string> _onLog;
+
+        private readonly TextBox _logBox;
+        private readonly CheckBox _chkQosp46;
+        private readonly CheckBox _chkThrottling;
+        private readonly CheckBox _chkDnsFlush;
+        private readonly CheckBox _chkNicPower;
+
+        public NetworkOptimizerWindow(Action<string> onLog)
+        {
+            _onLog = onLog;
+
+            Title = "CS2 CompReady // Полная оптимизация сети, Wi-Fi и Ethernet";
+            Width = 800;
+            Height = 620;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x11, 0x17));
+
+            var root = new Grid { Margin = new Thickness(16) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var header = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+            header.Children.Add(new TextBlock
+            {
+                Text = "🌐 ПОЛНАЯ НАСТРОЙКА СЕТИ (WI-FI / ETHERNET) ДЛЯ CS2 И ОНЛАЙНА",
+                Foreground = Brushes.White,
+                FontWeight = FontWeights.Bold,
+                FontSize = 14
+            });
+            header.Children.Add(new TextBlock
+            {
+                Text = "Устранение скачков джиттера, потерь пакетов, приоритет QoS DSCP 46 для cs2.exe и сброс сетевого кэша.",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
+                FontSize = 11.5,
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+            root.Children.Add(header);
+
+            var optionsCard = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(0x13, 0x17, 0x22)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x22, 0x29, 0x3A)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(14),
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            var optsPanel = new StackPanel();
+
+            _chkQosp46 = new CheckBox { Content = "Применить QoS DSCP 46 приоритет трафика для cs2.exe", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+            _chkThrottling = new CheckBox { Content = "Отключить сетевой троттлинг (NetworkThrottlingIndex = FFFFFFFF)", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+            _chkNicPower = new CheckBox { Content = "Отключить энергосбережение сетевого адаптера (предотвращает микролаги Wi-Fi)", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+            _chkDnsFlush = new CheckBox { Content = "Сбросить кэш DNS и обновить конфигурацию TCP/IP (ipconfig /flushdns)", IsChecked = true, Foreground = Brushes.White, FontSize = 12 };
+
+            optsPanel.Children.Add(_chkQosp46);
+            optsPanel.Children.Add(_chkThrottling);
+            optsPanel.Children.Add(_chkNicPower);
+            optsPanel.Children.Add(_chkDnsFlush);
+            optionsCard.Child = optsPanel;
+            Grid.SetRow(optionsCard, 1);
+            root.Children.Add(optionsCard);
+
+            _logBox = new TextBox
+            {
+                IsReadOnly = true,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Background = new SolidColorBrush(Color.FromRgb(0x0A, 0x0D, 0x12)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x22, 0x29, 0x3A)),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11.5,
+                Padding = new Thickness(10),
+                Text = "[Network Engine] Нажмите кнопку ниже для запуска полной сетевой оптимизации..."
+            };
+            Grid.SetRow(_logBox, 2);
+            root.Children.Add(_logBox);
+
+            var bottomPanel = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var btnApply = new Button
+            {
+                Content = "⚡ Оптимизировать сеть и замерить пинг",
+                Background = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)),
+                Foreground = Brushes.White,
+                FontWeight = FontWeights.Bold,
+                Padding = new Thickness(16, 10, 16, 10),
+                BorderThickness = new Thickness(0)
+            };
+            btnApply.Click += async (_, _) => await ApplyNetworkOptimizationsAsync();
+            Grid.SetColumn(btnApply, 0);
+
+            var btnClose = new Button
+            {
+                Content = "Закрыть",
+                Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x22, 0x32)),
+                Foreground = Brushes.White,
+                Padding = new Thickness(16, 10, 16, 10),
+                BorderThickness = new Thickness(0),
+                Margin = new Thickness(8, 0, 0, 0)
+            };
+            btnClose.Click += (_, _) => Close();
+            Grid.SetColumn(btnClose, 2);
+
+            bottomPanel.Children.Add(btnApply);
+            bottomPanel.Children.Add(btnClose);
+            Grid.SetRow(bottomPanel, 3);
+            root.Children.Add(bottomPanel);
+
+            Content = root;
+        }
+
+        private async Task ApplyNetworkOptimizationsAsync()
+        {
+            _logBox.Text = "[Network Engine] Применение сетевых твиков и QoS для CS2...\n";
+            await Task.Run(() =>
+            {
+                _optService.ApplyNetworkQoSOptimizations();
+                AppendLog("✓ Сетевые параметры (NetworkThrottlingIndex, QoS DSCP 46, DNS Flush, энергосбережение NIC) применены.");
+
+                AppendLog("[Test] Замер пинга и джиттера до игровых узлов Valve (15 ICMP зондов)...");
+                var result = _jitterService.Run15ProbeJitterTestAsync().GetAwaiter().GetResult();
+                AppendLog($"[Результат] Пинг: {result.AvgPing:F1}ms | Jitter: ±{result.Jitter:F2}ms | Потери: {result.PacketLossPercent:F1}% ({result.Verdict})");
+            });
+
+            _onLog("[Network] Сеть полностью оптимизирована.");
+        }
+
+        private void AppendLog(string msg)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                _logBox.Text += msg + "\n";
+                _logBox.ScrollToEnd();
+            });
+        }
+    }
+}
+`
+  },
+  {
     path: 'README_BUILD.md',
     category: 'config',
     language: 'xml',

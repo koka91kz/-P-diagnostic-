@@ -29,6 +29,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Исключаем web-каталоги React из компиляции C# WPF -->
+    <Compile Remove="node_modules\**;dist\**;src\**;.git\**;.aistudio\**" />
+    <Content Remove="node_modules\**;dist\**;src\**;.git\**;.aistudio\**" />
+    <None Remove="node_modules\**;dist\**;src\**;.git\**;.aistudio\**" />
+    <Page Remove="node_modules\**;dist\**;src\**;.git\**;.aistudio\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Folder Include="Backups\" />
   </ItemGroup>
 
