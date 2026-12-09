@@ -22,7 +22,7 @@ namespace CS2CompReady.Services
                 if (File.Exists(vdfPath))
                 {
                     string vdf = File.ReadAllText(vdfPath);
-                    foreach (Match m in Regex.Matches(vdf, "\"path\"\s+\"([^\"]+)\""))
+                    foreach (Match m in Regex.Matches(vdf, "\"path\"\\s+\"([^\"]+)\""))
                     {
                         string lib = m.Groups[1].Value.Replace("\\\\", "\\");
                         if (!libraries.Contains(lib, StringComparer.OrdinalIgnoreCase))

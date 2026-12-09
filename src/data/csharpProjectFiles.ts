@@ -116,7 +116,7 @@ namespace CS2CompReady
 
         private void Application_Startup(object sender, StartupEventArgs e)
         {
-            const string mutexName = "Global\\CS2CompReady_SingleInstance_Mutex";
+            const string mutexName = @"Global\\CS2CompReady_SingleInstance_Mutex";
             _singleInstanceMutex = new Mutex(true, mutexName, out bool createdNew);
 
             if (!createdNew)
