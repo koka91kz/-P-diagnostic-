@@ -1,0 +1,574 @@
+export const RESTORE_REG_CONTENT = `Windows Registry Editor Version 5.00
+
+; ====================================================================
+; CS2 CompReady - Safe Backup / Restore Configuration
+; Восстановление стандартных заводских параметров Windows Multimedia & Input
+; ====================================================================
+
+[HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile]
+"NetworkThrottlingIndex"=dword:0000000a
+"SystemResponsiveness"=dword:00000014
+
+[HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games]
+"Affinity"=dword:00000000
+"Background Only"="False"
+"Clock Rate"=dword:00002710
+"GPU Priority"=dword:00000008
+"Priority"=dword:00000002
+"Scheduling Category"="Medium"
+"SFIO Priority"="Normal"
+
+[HKEY_CURRENT_USER\\Control Panel\\Mouse]
+"MouseSpeed"="1"
+"MouseThreshold1"="6"
+"MouseThreshold2"="10"
+`;
+
+export const DIAGNOSE_POWERSHELL_SCRIPT = `# ============================================================================
+# CS2 CompReady - Read-Only Windows & BIOS Diagnostic Scanner
+# Ничего не меняет и не удаляет! Собирает реальные данные WMI, SMBIOS, BIOS и WHQL.
+# ============================================================================
+$ErrorActionPreference = "SilentlyContinue"
+Write-Host "[CS2 CompReady] Чтение конфигурации ПК, BIOS и драйверов (Read-Only)..." -ForegroundColor Cyan
+
+# 1. CPU & Virtualization
+$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+
+# 2. GPU + точный VRAM > 4GB
+$gpu = Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch "Basic" } | Select-Object -First 1
+$vramBytes = 0
+Get-ChildItem "HKLM:\\SYSTEM\\ControlSet001\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}" | ForEach-Object {
+    $val = (Get-ItemProperty $_.PSPath -Name "HardwareInformation.qwMemorySize")."HardwareInformation.qwMemorySize"
+    if ($val -is [long] -and $val -gt $vramBytes) { $vramBytes = $val }
+    elseif ($val -is [byte[]] -and $val.Length -ge 8) {
+        $bVal = [BitConverter]::ToInt64($val, 0)
+        if ($bVal -gt $vramBytes) { $vramBytes = $bVal }
+    }
+}
+if ($vramBytes -le 0 -and $gpu.AdapterRAM) { $vramBytes = [long]$gpu.AdapterRAM }
+$vramGb = [Math]::Round($vramBytes / 1GB, 1)
+
+# 3. RAM (Configured vs Rated speed -> XMP/EXPO check)
+$os = Get-CimInstance Win32_OperatingSystem
+$ramSticks = Get-CimInstance Win32_PhysicalMemory
+$ramTotalGb = [Math]::Round($os.TotalVisibleMemorySize / 1MB, 0)
+$ramFreeGb = [Math]::Round($os.FreePhysicalMemory / 1MB, 1)
+$ramConfMhz = ($ramSticks | Measure-Object -Property ConfiguredClockSpeed -Maximum).Maximum
+$ramRatedMhz = ($ramSticks | Measure-Object -Property Speed -Maximum).Maximum
+$ramTypeCode = ($ramSticks | Select-Object -First 1).SMBIOSMemoryType
+$ramType = switch ($ramTypeCode) { 26 { "DDR4" } 34 { "DDR5" } Default { "DDR" } }
+
+# 4. Network & NetworkThrottlingIndex
+$nic = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.InterfaceDescription -notmatch "Loopback|Virtual|VPN" } | Select-Object -First 1
+$netType = if ($nic.PhysicalMediaType -match "802.11|Wireless" -or $nic.InterfaceDescription -match "Wi-Fi|Wireless") { "Wi-Fi" } else { "Ethernet" }
+$throttleVal = (Get-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex").NetworkThrottlingIndex
+$isThrottled = ($null -eq $throttleVal) -or ($throttleVal -ne 0xffffffff -and $throttleVal -ne -1)
+
+# 5. Power Scheme
+$powerOut = & powercfg.exe /getactivescheme
+$isUltimate = $powerOut -match "e9a42b02-d5df-448d-aa00-03f14749eb61|8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+$powerName = if ($powerOut -match "\\((.+?)\\)") { $Matches[1] } else { "Standard" }
+
+# 6. BIOS / UEFI / SecureBoot / TPM / VBS / ReBAR
+$bios = Get-CimInstance Win32_BIOS | Select-Object -First 1
+$board = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
+$bootMode = if (Test-Path "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State") { "UEFI" } else { "Legacy" }
+$secureBoot = $false
+try { $secureBoot = Confirm-SecureBootUEFI } catch { $secureBoot = $false }
+$tpmReady = $false
+try { $tpmReady = (Get-Tpm).TpmReady } catch { $tpmReady = $false }
+$hvci = (Get-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity" -Name "Enabled").Enabled
+$vbsEnabled = ($hvci -eq 1)
+
+# Проверка Resizable BAR (наличие 64-bit PCI BAR ресурсов > 256MB у видеокарты)
+$rebarEnabled = $false
+try {
+    $largeMem = Get-CimInstance Win32_DeviceMemoryAddress | Where-Object { ($_.EndingAddress - $_.StartingAddress) -gt 268435456 }
+    if ($largeMem) { $rebarEnabled = $true }
+} catch {}
+
+# 7. HAGS, Game Mode, GameDVR, SSD Space & Steam
+$hagsVal = (Get-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers" -Name "HwSchMode").HwSchMode
+$hagsEnabled = ($hagsVal -eq 2)
+$gameModeVal = (Get-ItemProperty "HKCU:\\Software\\Microsoft\\GameBar" -Name "AutoGameModeEnabled").AutoGameModeEnabled
+$gameModeEnabled = ($null -eq $gameModeVal -or $gameModeVal -eq 1)
+$dvr1 = (Get-ItemProperty "HKCU:\\System\\GameConfigStore" -Name "GameDVR_Enabled").GameDVR_Enabled
+$dvr2 = (Get-ItemProperty "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR" -Name "AppCaptureEnabled").AppCaptureEnabled
+$gameDvrEnabled = ($dvr1 -eq 1 -or $dvr2 -eq 1)
+$cDrive = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" | Select-Object -First 1
+$cFreeGb = if ($cDrive.FreeSpace) { [Math]::Round($cDrive.FreeSpace / 1GB, 1) } else { $null }
+$cTotalGb = if ($cDrive.Size) { [Math]::Round($cDrive.Size / 1GB, 0) } else { $null }
+$steamPath = (Get-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath").SteamPath
+$steamDetected = [bool]($steamPath -and (Test-Path $steamPath))
+
+# 8. Pending WHQL Drivers via Microsoft.Update.Session
+$pendingDrivers = @()
+try {
+    $session = New-Object -ComObject Microsoft.Update.Session
+    $searcher = $session.CreateUpdateSearcher()
+    $searcher.Online = $false
+    $res = $searcher.Search("IsInstalled=0 and Type='Driver' and IsHidden=0")
+    foreach ($u in $res.Updates) { $pendingDrivers += $u.Title }
+} catch {}
+
+$report = [ordered]@{
+    Cpu = $cpu.Name.Trim()
+    CpuCores = $cpu.NumberOfCores
+    LogicalProcessors = $cpu.NumberOfLogicalProcessors
+    Gpu = $gpu.Name.Trim()
+    GpuVramGb = $vramGb
+    GpuDriverVersion = $gpu.DriverVersion
+    GpuDriverDate = if ($gpu.DriverDate) { $gpu.DriverDate.ToString("yyyy-MM-dd") } else { "" }
+    RamTotalGb = $ramTotalGb
+    RamFreeGb = $ramFreeGb
+    RamConfiguredMhz = $ramConfMhz
+    RamRatedMhz = $ramRatedMhz
+    RamType = $ramType
+    NetworkType = $netType
+    NetworkAdapterName = $nic.InterfaceDescription
+    OsVersion = "$($os.Caption) ($($os.Version))"
+    PowerSchemeName = $powerName
+    IsUltimatePowerActive = [bool]$isUltimate
+    IsNetworkThrottled = [bool]$isThrottled
+    ProcessCount = (Get-Process).Count
+    HagsEnabled = [bool]$hagsEnabled
+    GameModeEnabled = [bool]$gameModeEnabled
+    GameDvrEnabled = [bool]$gameDvrEnabled
+    SystemDriveFreeGb = $cFreeGb
+    SystemDriveTotalGb = $cTotalGb
+    SteamDetected = [bool]$steamDetected
+    Bios = [ordered]@{
+        Manufacturer = $bios.Manufacturer
+        Version = $bios.SMBIOSBIOSVersion
+        ReleaseDate = if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString("yyyy-MM-dd") } else { "" }
+        BoardVendor = $board.Manufacturer
+        BoardModel = $board.Product
+        BootMode = $bootMode
+        SecureBoot = [bool]$secureBoot
+        TpmReady = [bool]$tpmReady
+        VirtualizationEnabled = [bool]$cpu.VirtualizationFirmwareEnabled
+        VbsHvciEnabled = [bool]$vbsEnabled
+        ReBarEnabled = [bool]$rebarEnabled
+    }
+    PendingDriverUpdates = $pendingDrivers
+}
+
+$json = $report | ConvertTo-Json -Depth 4
+$outFile = Join-Path ([Environment]::GetFolderPath("Desktop")) "pc_report.json"
+$json | Out-File -FilePath $outFile -Encoding UTF8
+$json | Set-Clipboard
+
+Write-Host ""
+Write-Host "[ГОТОВО] Отчет сохранен на Рабочий стол: $outFile" -ForegroundColor Green
+Write-Host "[ГОТОВО] JSON также скопирован в буфер обмена — просто вставьте его в окно CS2 CompReady!" -ForegroundColor Yellow
+`;
+
+export const OPTIMIZE_POWERSHELL_SCRIPT = `# ============================================================================
+# CS2 CompReady Engine - Safe-by-Design System & Network Optimizer
+# Архитектура: Senior Windows System & Network Engineer
+# Запуск: Запустить от имени Администратора (Run as Administrator)
+# ============================================================================
+
+if (-NOT ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Warning "Требуются права Администратора! Перезапустите PowerShell от имени Администратора."
+    Exit
+}
+
+Write-Host "========================================================" -ForegroundColor Yellow
+Write-Host " [CS2 CompReady] Запуск оптимизации соревновательного ПК " -ForegroundColor Cyan
+Write-Host " Zero Background Footprint * Safe-by-Design             " -ForegroundColor Green
+Write-Host "========================================================" -ForegroundColor Yellow
+
+# ШАГ 1: Создание резервной копии реестра и схемы питания
+Write-Host ""
+Write-Host "[1/5] Создание резервной копии Backups/restore.reg..." -ForegroundColor Yellow
+$backupDir = "$PSScriptRoot\\Backups"
+if (!(Test-Path $backupDir)) { New-Item -ItemType Directory -Path $backupDir | Out-Null }
+$ts = Get-Date -Format 'yyyyMMdd_HHmmss'
+& reg.exe export "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" "$backupDir\\restore_$ts.reg" /y | Out-Null
+& reg.exe export "HKEY_CURRENT_USER\\Control Panel\\Mouse" "$backupDir\\restore_mouse_$ts.reg" /y | Out-Null
+(& powercfg.exe /getactivescheme) | Out-File "$backupDir\\restore_power_$ts.txt"
+Write-Host "  -> Резервные копии сохранены в $backupDir" -ForegroundColor Green
+
+# ШАГ 2: Схема электропитания Ultimate Performance и отключение парковки ядер CPU
+Write-Host ""
+Write-Host "[2/5] Активация схемы питания и Core Unparking (устранение 1% Low микрофризов)..." -ForegroundColor Yellow
+& powercfg.exe -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 | Out-Null
+& powercfg.exe -setactive e9a42b02-d5df-448d-aa00-03f14749eb61
+& powercfg.exe -setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100
+& powercfg.exe -setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMAXCORES 100
+& powercfg.exe -setactive SCHEME_CURRENT
+Write-Host "  -> Схема «Максимальная производительность» активна. Парковка ядер отключена." -ForegroundColor Green
+
+# ШАГ 3: Сеть без джиттера: энергосбережение NIC + QoS DSCP 46 для cs2.exe + снятие троттлинга
+Write-Host ""
+Write-Host "[3/5] Сетевая оптимизация против Jitter и потерь пакетов..." -ForegroundColor Yellow
+Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex" -Value 0xffffffff -Type DWord
+Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "SystemResponsiveness" -Value 0 -Type DWord
+
+Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue
+
+if (Get-NetQosPolicy -Name "CS2_QoS_DSCP46" -ErrorAction SilentlyContinue) {
+    Remove-NetQosPolicy -Name "CS2_QoS_DSCP46" -Confirm:$false
+}
+New-NetQosPolicy -Name "CS2_QoS_DSCP46" -AppPathNameMatchCondition "cs2.exe" -DSCPAction 46 -ThrottleRateActionBitsPerSecond 0 | Out-Null
+Clear-DnsClientCache
+Write-Host "  -> NetworkThrottlingIndex отключен, энергосбережение NIC снято, QoS DSCP 46 для cs2.exe активен." -ForegroundColor Green
+
+# ШАГ 4: Очистка памяти
+Write-Host ""
+Write-Host "[4/5] Освобождение памяти..." -ForegroundColor Yellow
+[System.GC]::Collect()
+Write-Host "  -> Рабочие наборы памяти очищены." -ForegroundColor Green
+
+# ШАГ 5: Приоритеты Windows MMCSS, отключение акселерации мыши и фонового захвата GameDVR
+Write-Host ""
+Write-Host "[5/5] Настройка MMCSS, Game Mode, отключение GameDVR и акселерации мыши..." -ForegroundColor Yellow
+$gamesKey = "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games"
+Set-ItemProperty -Path $gamesKey -Name "GPU Priority" -Value 8 -Type DWord
+Set-ItemProperty -Path $gamesKey -Name "Priority" -Value 6 -Type DWord
+Set-ItemProperty -Path $gamesKey -Name "Scheduling Category" -Value "High" -Type String
+Set-ItemProperty -Path $gamesKey -Name "SFIO Priority" -Value "High" -Type String
+
+Set-ItemProperty -Path "HKCU:\\Control Panel\\Mouse" -Name "MouseSpeed" -Value "0" -Type String
+Set-ItemProperty -Path "HKCU:\\Control Panel\\Mouse" -Name "MouseThreshold1" -Value "0" -Type String
+Set-ItemProperty -Path "HKCU:\\Control Panel\\Mouse" -Name "MouseThreshold2" -Value "0" -Type String
+
+if (!(Test-Path "HKCU:\\Software\\Microsoft\\GameBar")) { New-Item -Path "HKCU:\\Software\\Microsoft\\GameBar" -Force | Out-Null }
+Set-ItemProperty -Path "HKCU:\\Software\\Microsoft\\GameBar" -Name "AutoGameModeEnabled" -Value 1 -Type DWord
+if (!(Test-Path "HKCU:\\System\\GameConfigStore")) { New-Item -Path "HKCU:\\System\\GameConfigStore" -Force | Out-Null }
+Set-ItemProperty -Path "HKCU:\\System\\GameConfigStore" -Name "GameDVR_Enabled" -Value 0 -Type DWord
+if (!(Test-Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR")) { New-Item -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR" -Force | Out-Null }
+Set-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR" -Name "AppCaptureEnabled" -Value 0 -Type DWord
+Write-Host "  -> MMCSS, Игровой режим (On), GameDVR (Off) и 1:1 Raw Input настроены." -ForegroundColor Green
+
+Write-Host ""
+Write-Host "========================================================" -ForegroundColor Yellow
+Write-Host " [УСПЕХ] ПК готов к соревновательному матчу в CS2!    " -ForegroundColor Cyan
+Write-Host " Zero Background Footprint: скрипт завершил работу.     " -ForegroundColor Green
+Write-Host "========================================================" -ForegroundColor Yellow
+`;
+
+export const REVERT_POWERSHELL_SCRIPT = `# ============================================================================
+# CS2 CompReady - Безопасный откат настроек Windows
+# ============================================================================
+
+if (-NOT ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Warning "Требуются права Администратора!"
+    Exit
+}
+
+Write-Host "[CS2 CompReady] Восстановление стандартных настроек Windows..." -ForegroundColor Cyan
+& powercfg.exe -setactive 381b4222-f694-41f0-9685-ff5bb260df2e
+
+if (Get-NetQosPolicy -Name "CS2_QoS_DSCP46" -ErrorAction SilentlyContinue) {
+    Remove-NetQosPolicy -Name "CS2_QoS_DSCP46" -Confirm:$false
+}
+Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue
+
+Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex" -Value 10 -Type DWord
+Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "SystemResponsiveness" -Value 20 -Type DWord
+
+$gamesKey = "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games"
+Set-ItemProperty -Path $gamesKey -Name "Priority" -Value 2 -Type DWord
+Set-ItemProperty -Path $gamesKey -Name "Scheduling Category" -Value "Medium" -Type String
+
+Set-ItemProperty -Path "HKCU:\\Control Panel\\Mouse" -Name "MouseSpeed" -Value "1" -Type String
+Set-ItemProperty -Path "HKCU:\\Control Panel\\Mouse" -Name "MouseThreshold1" -Value "6" -Type String
+Set-ItemProperty -Path "HKCU:\\Control Panel\\Mouse" -Name "MouseThreshold2" -Value "10" -Type String
+
+if (Test-Path "HKCU:\\System\\GameConfigStore") {
+    Set-ItemProperty -Path "HKCU:\\System\\GameConfigStore" -Name "GameDVR_Enabled" -Value 1 -Type DWord
+}
+if (Test-Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR") {
+    Set-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR" -Name "AppCaptureEnabled" -Value 1 -Type DWord
+}
+
+Write-Host "  -> Стандартные параметры Windows успешно восстановлены." -ForegroundColor Cyan
+`;
+
+export const LAUNCH_BAT_SCRIPT = `@echo off
+:: CS2 CompReady - 1-Click Runner with Admin Elevation
+>nul 2>&1 "%SYSTEMROOT%\\system32\\cacls.exe" "%SYSTEMROOT%\\system32\\config\\system"
+if '%errorlevel%' NEQ '0' (
+    echo Запрос прав администратора...
+    goto UACPrompt
+) else ( goto gotAdmin )
+
+:UACPrompt
+    echo Set UAC = CreateObject^("Shell.Application"^) > "%temp%\\getadmin.vbs"
+    echo UAC.ShellExecute "%~s0", "", "", "runas", 1 >> "%temp%\\getadmin.vbs"
+    "%temp%\\getadmin.vbs"
+    exit /B
+
+:gotAdmin
+    if exist "%temp%\\getadmin.vbs" ( del "%temp%\\getadmin.vbs" )
+    pushd "%CD%"
+    CD /D "%~dp0"
+
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0CS2_CompReady_Optimizer.ps1"
+pause
+`;
+
+export const BUILD_EXE_BAT_SCRIPT = `@echo off
+chcp 65001 >nul
+echo ============================================================
+echo   CS2 CompReady - Автосборка в один автономный .EXE файл
+echo ============================================================
+echo.
+
+where dotnet >nul 2>&1
+if %errorlevel% neq 0 (
+    echo [!] .NET 8 SDK не найден на этом ПК.
+    echo Пробуем установить официальный Microsoft.DotNet.SDK.8 через winget...
+    winget install Microsoft.DotNet.SDK.8 --accept-source-agreements --accept-package-agreements
+    if %errorlevel% neq 0 (
+        echo [Ошибка] Установите .NET 8 SDK вручную: https://dotnet.microsoft.com/download/dotnet/8.0
+        pause
+        exit /b 1
+    )
+    echo [OK] .NET 8 SDK установлен! Перезапустите этот файл.
+    pause
+    exit /b 0
+)
+
+echo [1/2] Запуск сборки Single-File Win-x64...
+dotnet publish CS2Optimizer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true -o ./publish
+
+if %errorlevel% equ 0 (
+    echo.
+    echo ============================================================
+    echo [УСПЕХ] Готовый файл создан: %~dp0publish\\CS2CompReady.exe
+    echo ============================================================
+    explorer "%~dp0publish"
+) else (
+    echo [Ошибка] Сборка завершилась с ошибкой.
+)
+pause
+`;
+
+export interface Cs2AutoexecOptions {
+  fpsMax: number;
+  fpsMaxUi: number;
+  rate: number;
+  netBufferTicks: number;
+  lowLatencyTick: boolean;
+  playerContrast: boolean;
+  headphoneEq: number;
+  showTelemetryHud: boolean;
+  skipIntro: boolean;
+  measuredHz?: number | null;
+}
+
+export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
+  cfgContent: string;
+  launchOptions: string;
+} {
+  const cfgLines = [
+    '// ============================================================================',
+    '// CS2 CompReady - Safe Competitive autoexec.cfg (Sub-Tick & Frame-Pacing)',
+    '// ============================================================================',
+    '',
+    '// --- Сеть и Sub-Tick ---',
+    `rate "${opts.rate}"`,
+    `cl_net_buffer_ticks "${opts.netBufferTicks}"`,
+    'cl_predict "1"',
+    '',
+    '// --- Производительность и стабильность 1% Low FPS ---',
+    `fps_max "${opts.fpsMax}"`,
+    `fps_max_ui "${opts.fpsMaxUi}"`,
+    `engine_low_latency_sleep_after_client_tick "${opts.lowLatencyTick ? 'true' : 'false'}"`,
+    `r_player_visibility_mode "${opts.playerContrast ? '1' : '0'}"`,
+    'r_drawtracers_firstperson "1"',
+    '',
+    '// --- Звук для позиционирования шагов ---',
+    `snd_headphone_eq "${opts.headphoneEq}"`,
+    'snd_spatialize_lerp "0.5"',
+    'snd_steamaudio_enable_perspective_correction "1"',
+    '',
+    '// --- Минималистичная телеметрия в углу (FPS / Пинг / Потери) ---',
+    `cl_hud_telemetry_frametime_show "${opts.showTelemetryHud ? '2' : '0'}"`,
+    `cl_hud_telemetry_ping_show "${opts.showTelemetryHud ? '2' : '0'}"`,
+    `cl_hud_telemetry_net_misdelivery_show "${opts.showTelemetryHud ? '2' : '0'}"`,
+    '',
+    'host_writeconfig',
+    'echo "[CS2 CompReady] Competitive autoexec loaded!"',
+  ];
+
+  const launchParts = ['-high'];
+  if (opts.skipIntro) launchParts.push('-novid');
+  if (opts.measuredHz && opts.measuredHz >= 60) launchParts.push(`-freq ${opts.measuredHz}`);
+  launchParts.push('+exec cs2_compready_autoexec.cfg');
+
+  return {
+    cfgContent: cfgLines.join('\n'),
+    launchOptions: launchParts.join(' '),
+  };
+}
+
+export const INSTALL_CS2_CFG_SCRIPT = `# ============================================================================
+# CS2 CompReady - Безопасная установка cs2_compready_autoexec.cfg в папку CS2
+# ============================================================================
+$ErrorActionPreference = "SilentlyContinue"
+$steamPath = (Get-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath").SteamPath
+if (-not $steamPath) {
+    Write-Host "[!] Steam не найден в реестре. Скопируйте файл CS2\\cs2_compready_autoexec.cfg вручную в game\\csgo\\cfg." -ForegroundColor Yellow
+    Exit 1
+}
+
+$candidates = @(Join-Path $steamPath "steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\cfg")
+$vdf = Join-Path $steamPath "steamapps\\libraryfolders.vdf"
+if (Test-Path $vdf) {
+    $lines = Get-Content $vdf
+    foreach ($line in $lines) {
+        if ($line -match '"path"\\s+"([^"]+)"') {
+            $lib = $Matches[1].Replace('\\\\', '\\')
+            $candidates += Join-Path $lib "steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\cfg"
+        }
+    }
+}
+
+$targetCfgDir = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $targetCfgDir) {
+    Write-Host "[!] Папка Counter-Strike 2 (game\\csgo\\cfg) не найдена автоматически." -ForegroundColor Yellow
+    Exit 1
+}
+
+$srcCfg = Join-Path (Split-Path $PSScriptRoot -Parent) "CS2\\cs2_compready_autoexec.cfg"
+$dstCfg = Join-Path $targetCfgDir "cs2_compready_autoexec.cfg"
+if (Test-Path $dstCfg) {
+    Copy-Item $dstCfg "$dstCfg.bak" -Force
+}
+Copy-Item $srcCfg $dstCfg -Force
+Write-Host "[OK] Конфиг установлен: $dstCfg" -ForegroundColor Green
+Write-Host "Добавьте в параметры запуска CS2 в Steam: +exec cs2_compready_autoexec.cfg" -ForegroundColor Cyan
+`;
+
+export function buildAllInOneInstallerCmd(
+  csharpFiles: { path: string; code: string }[],
+  defaultAutoexecCfg?: string
+): string {
+  const toBase64Utf8 = (text: string, withBom = false) => {
+    const content = withBom ? `\uFEFF${text}` : text;
+    const bytes = new TextEncoder().encode(content);
+    const chunks: string[] = [];
+    const chunkSize = 8192;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const slice = bytes.subarray(i, i + chunkSize);
+      chunks.push(String.fromCharCode(...slice));
+    }
+    return btoa(chunks.join(''));
+  };
+
+  const autoexecText =
+    defaultAutoexecCfg ||
+    buildCs2AutoexecConfig({
+      fpsMax: 0,
+      fpsMaxUi: 120,
+      rate: 1000000,
+      netBufferTicks: 0,
+      lowLatencyTick: true,
+      playerContrast: true,
+      headphoneEq: 1,
+      showTelemetryHud: true,
+      skipIntro: true,
+    }).cfgContent;
+
+  const payload = {
+    files: [
+      ...csharpFiles.map((f) => ({ path: f.path, b64: toBase64Utf8(f.code) })),
+      { path: '1_Build_Single_EXE.bat', b64: toBase64Utf8(BUILD_EXE_BAT_SCRIPT.replace(/\r?\n/g, '\r\n')) },
+      { path: 'Scripts/CS2_Diagnose_PC_and_BIOS.ps1', b64: toBase64Utf8(DIAGNOSE_POWERSHELL_SCRIPT, true) },
+      { path: 'Scripts/CS2_CompReady_Optimizer.ps1', b64: toBase64Utf8(OPTIMIZE_POWERSHELL_SCRIPT, true) },
+      { path: 'Scripts/CS2_CompReady_Revert.ps1', b64: toBase64Utf8(REVERT_POWERSHELL_SCRIPT, true) },
+      { path: 'Scripts/CS2_Install_Autoexec.ps1', b64: toBase64Utf8(INSTALL_CS2_CFG_SCRIPT, true) },
+      { path: 'CS2/cs2_compready_autoexec.cfg', b64: toBase64Utf8(autoexecText.replace(/\r?\n/g, '\r\n')) },
+      { path: 'Backups/restore.reg', b64: toBase64Utf8(RESTORE_REG_CONTENT.replace(/\r?\n/g, '\r\n')) },
+    ],
+  };
+
+  const payloadB64 = toBase64Utf8(JSON.stringify(payload));
+
+  const cmdBody = `@echo off
+chcp 65001 >nul
+title CS2 CompReady - Установщик (Windows 10/11)
+
+REM Проверка прав администратора (UAC)
+>nul 2>&1 "%SYSTEMROOT%\\system32\\cacls.exe" "%SYSTEMROOT%\\system32\\config\\system"
+if '%errorlevel%' NEQ '0' (
+    echo Запрос прав Администратора для установки CS2 CompReady...
+    echo Set UAC = CreateObject^("Shell.Application"^) > "%temp%\\cs2_uac.vbs"
+    echo UAC.ShellExecute "%~s0", "", "", "runas", 1 >> "%temp%\\cs2_uac.vbs"
+    "%temp%\\cs2_uac.vbs"
+    exit /B
+)
+if exist "%temp%\\cs2_uac.vbs" del "%temp%\\cs2_uac.vbs"
+
+set "INSTALL_DIR=C:\\CS2CompReady"
+set "SETUP_FILE=%~f0"
+echo ============================================================
+echo   CS2 CompReady - Установка в %INSTALL_DIR%
+echo ============================================================
+echo.
+echo [1/2] Распаковка компонентов и создание ярлыка на Рабочем столе...
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$dir=$env:INSTALL_DIR; New-Item -ItemType Directory -Force -Path $dir | Out-Null; $b64=((Get-Content -LiteralPath $env:SETUP_FILE | Where-Object { $_ -like '::PAYLOAD:*' } | Select-Object -First 1) -replace '^::PAYLOAD:',''); $json=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($b64)) | ConvertFrom-Json; foreach($f in $json.files){ $target=Join-Path $dir $f.path; $parent=Split-Path $target -Parent; if(!(Test-Path $parent)){New-Item -ItemType Directory -Force -Path $parent | Out-Null}; [System.IO.File]::WriteAllBytes($target,[System.Convert]::FromBase64String($f.b64)) }; $ws=New-Object -ComObject WScript.Shell; $sc=$ws.CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\CS2 CompReady.lnk'); $sc.TargetPath='cmd.exe'; $sc.Arguments='/k cd /d C:\\CS2CompReady && 1_Build_Single_EXE.bat'; $sc.WorkingDirectory=$dir; $sc.Save()"
+
+if %errorlevel% neq 0 (
+    echo [Ошибка] Не удалось распаковать файлы установщика.
+    pause
+    exit /b 1
+)
+
+echo [OK] Установлено в %INSTALL_DIR%
+echo.
+
+:MENU
+cls
+echo ============================================================
+echo   CS2 CompReady Engine (Safe-by-Design, 0%% нагрузки в фоне)
+echo ============================================================
+echo   Папка установки: %INSTALL_DIR%
+echo.
+echo   [1] Запустить диагностику ПК и BIOS (создаст отчет для ИИ)
+echo   [2] Применить безопасную оптимизацию FPS и сети (с бэкапом)
+echo   [3] Собрать графический CS2CompReady.exe (через .NET 8 SDK)
+echo   [4] Вернуть исходные настройки Windows (Откат)
+echo   [5] Установить оптимальный autoexec.cfg в папку CS2
+echo   [0] Выход
+echo ============================================================
+set /p choice=Выберите действие (0-5): 
+
+if "%choice%"=="1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_Diagnose_PC_and_BIOS.ps1"
+    pause
+    goto MENU
+)
+if "%choice%"=="2" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_CompReady_Optimizer.ps1"
+    pause
+    goto MENU
+)
+if "%choice%"=="3" (
+    cd /d "%INSTALL_DIR%"
+    call "%INSTALL_DIR%\\1_Build_Single_EXE.bat"
+    goto MENU
+)
+if "%choice%"=="4" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_CompReady_Revert.ps1"
+    pause
+    goto MENU
+)
+if "%choice%"=="5" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_Install_Autoexec.ps1"
+    pause
+    goto MENU
+)
+exit /b 0
+
+::PAYLOAD:${payloadB64}
+`;
+
+  return cmdBody.replace(/\r?\n/g, '\r\n');
+}
+

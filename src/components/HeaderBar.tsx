@@ -1,0 +1,110 @@
+import React from 'react';
+import { Minus, X, Code2, Monitor, Download, ShieldCheck } from 'lucide-react';
+
+interface HeaderBarProps {
+  activeTab: 'app' | 'code' | 'scripts';
+  setActiveTab: (tab: 'app' | 'code' | 'scripts') => void;
+  onClose: () => void;
+  onMinimize: () => void;
+  isOptimized: boolean;
+  onOpenAIModal: () => void;
+}
+
+export const HeaderBar: React.FC<HeaderBarProps> = ({
+  activeTab,
+  setActiveTab,
+  onClose,
+  onMinimize,
+  isOptimized,
+  onOpenAIModal,
+}) => {
+  return (
+    <header className="min-h-12 bg-[#0c0e14] border-b border-[#1e2330] flex flex-wrap items-center justify-between gap-2 px-4 py-2 select-none shrink-0">
+      {/* Brand & Title */}
+      <div className="flex items-center gap-2.5 shrink-0">
+        <div className="w-7 h-7 rounded-md bg-amber-500/10 border border-amber-500/30 flex items-center justify-center">
+          <span className="text-amber-400 font-extrabold text-xs tracking-tight">CS</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-slate-100 font-bold text-xs tracking-wider uppercase font-mono whitespace-nowrap">
+            CS2 CompReady
+          </span>
+          <span className="hidden xl:flex text-[10px] text-emerald-400/90 font-mono items-center gap-1 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+            <ShieldCheck className="w-3 h-3" />
+            Safe-by-Design
+          </span>
+          {isOptimized && (
+            <span className="text-[10px] text-amber-400 font-mono bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 whitespace-nowrap">
+              Готов
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Navigation tabs */}
+      <nav className="flex items-center gap-1 bg-[#131722] p-0.5 rounded-lg border border-[#222838] overflow-x-auto max-w-full">
+        <button
+          onClick={() => setActiveTab('app')}
+          className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-all whitespace-nowrap cursor-pointer ${
+            activeTab === 'app'
+              ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30 shadow-xs'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Monitor className="w-3.5 h-3.5" />
+          <span>Панель</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('code')}
+          className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-all whitespace-nowrap cursor-pointer ${
+            activeTab === 'code'
+              ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30 shadow-xs'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Code2 className="w-3.5 h-3.5" />
+          <span>Сборка .EXE</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('scripts')}
+          className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-all whitespace-nowrap cursor-pointer ${
+            activeTab === 'scripts'
+              ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shadow-xs'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>Скачать для ПК</span>
+        </button>
+      </nav>
+
+      {/* AI Assistant Button & Window Controls */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          onClick={onOpenAIModal}
+          className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-all cursor-pointer whitespace-nowrap"
+          title="Запустить анализ ПК и BIOS через бесплатного ИИ-агента"
+        >
+          <span>ИИ-Анализ и BIOS</span>
+        </button>
+
+        <button
+          onClick={onMinimize}
+          className="w-7 h-7 flex items-center justify-center rounded text-slate-400 hover:bg-[#1a1f2c] hover:text-slate-200 transition-colors cursor-pointer"
+          title="Свернуть"
+        >
+          <Minus className="w-3.5 h-3.5" />
+        </button>
+        <button
+          onClick={onClose}
+          className="w-7 h-7 flex items-center justify-center rounded text-slate-400 hover:bg-rose-500/20 hover:text-rose-300 transition-colors cursor-pointer"
+          title="Закрыть приложение"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </header>
+  );
+};
