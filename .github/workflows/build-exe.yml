@@ -20,7 +20,15 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Build and Publish Single-File CS2CompReady.exe
+      - name: Prepare C# WPF Project structure
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "./Windows", "./Services" | Out-Null
+          if (Test-Path "Windows/AiCommandWindow.cs") { Move-Item -Path "Windows/*.cs" -Destination "./Windows/" -Force -ErrorAction SilentlyContinue }
+          if (Test-Path "Services/HardwareDiagnosticService.cs") { Move-Item -Path "Services/*.cs" -Destination "./Services/" -Force -ErrorAction SilentlyContinue }
+          Get-ChildItem -Recurse
+
+      - name: Publish Single-File CS2CompReady.exe
         shell: pwsh
         run: |
           dotnet restore CS2Optimizer.csproj
