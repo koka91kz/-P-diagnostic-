@@ -185,6 +185,7 @@ namespace CS2CompReady
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True">
+                <Button x:Name="BtnUpdateApp" Click="BtnUpdateApp_Click" Content="↻ Обновить" Background="#162235" Foreground="#38BDF8" Padding="10,5" BorderThickness="0" Margin="0,0,8,0" FontWeight="SemiBold"/>
                 <Button x:Name="BtnAiAudit" Click="BtnAiAudit_Click" Content="ИИ-Анализ ПК (Read-Only)" Background="#1E2433" Foreground="{StaticResource AccentGold}" Padding="12,5" BorderThickness="0" Margin="0,0,10,0" FontWeight="SemiBold"/>
                 <Button x:Name="BtnMinimize" Click="BtnMinimize_Click" Width="36" Height="28" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextMuted}" Content="—"/>
                 <Button x:Name="BtnClose" Click="BtnClose_Click" Width="36" Height="28" Background="#1F1517" BorderThickness="0" Foreground="#F87171" Content="✕" FontWeight="Bold"/>
@@ -359,6 +360,7 @@ namespace CS2CompReady
         private readonly SystemOptimizationService _optService = new();
         private readonly BackupService _backupService = new();
         private readonly AiAnalysisService _aiService = new();
+        private readonly SelfUpdateService _updateService = new();
 
         private HardwareSpecsResult? _lastSpecs;
         private NetworkJitterResult? _lastNetwork;
@@ -571,6 +573,112 @@ namespace CS2CompReady
                 UpdateReadinessDisplay();
                 MessageBox.Show("Исходные настройки успешно восстановлены.", "CS2 CompReady", MessageBoxButton.OK, MessageBoxImage.Information);
             }
+        }
+
+        private async void BtnUpdateApp_Click(object sender, RoutedEventArgs e)
+        {
+            string? repo = _updateService.GetSavedRepo();
+            if (string.IsNullOrWhiteSpace(repo))
+            {
+                repo = PromptForGitHubRepo();
+                if (string.IsNullOrWhiteSpace(repo)) return;
+                _updateService.SaveRepo(repo);
+            }
+
+            BtnUpdateApp.IsEnabled = false;
+            BtnUpdateApp.Content = "Проверка...";
+            AppendLog($"[Updater] Проверка обновлений в GitHub ({repo})...");
+
+            try
+            {
+                var info = await _updateService.CheckLatestReleaseAsync(repo);
+                if (!info.Success)
+                {
+                    AppendLog($"[Updater] {info.ErrorMessage}");
+                    var changeRepo = MessageBox.Show(
+                        $"{info.ErrorMessage}\\n\\nХотите указать другой репозиторий GitHub?",
+                        "Обновление CS2 CompReady",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning);
+                    if (changeRepo == MessageBoxResult.Yes)
+                    {
+                        string? nextRepo = PromptForGitHubRepo(repo);
+                        if (!string.IsNullOrWhiteSpace(nextRepo)) _updateService.SaveRepo(nextRepo);
+                    }
+                    return;
+                }
+
+                string msg = info.IsNewer
+                    ? $"Найдено обновление на GitHub ({info.TagName}, {info.PublishedAt})!\\n\\nСкачать и перезапустить программу?"
+                    : $"У вас уже установлена последняя версия ({info.TagName}).\\n\\nВсё равно перекачать свежий файл с GitHub?";
+
+                if (MessageBox.Show(msg, "Обновление с GitHub", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                {
+                    BtnUpdateApp.Content = "Скачивание...";
+                    AppendLog($"[Updater] Скачивание {info.DownloadUrl}...");
+                    bool launched = await _updateService.DownloadAndApplyUpdateAsync(info);
+                    if (!launched)
+                    {
+                        MessageBox.Show("Не удалось скачать или проверить .exe файл.", "Ошибка обновления", MessageBoxButton.OK, MessageBoxImage.Error);
+                    }
+                }
+            }
+            finally
+            {
+                BtnUpdateApp.IsEnabled = true;
+                BtnUpdateApp.Content = "↻ Обновить";
+            }
+        }
+
+        private string? PromptForGitHubRepo(string? current = null)
+        {
+            var dlg = new Window
+            {
+                Title = "Репозиторий GitHub для обновлений",
+                Width = 440,
+                Height = 190,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                ResizeMode = ResizeMode.NoResize,
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#12151D"))
+            };
+
+            var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(16) };
+            panel.Children.Add(new System.Windows.Controls.TextBlock
+            {
+                Text = "Введите логин/репозиторий (например: user/cs2-compready) или ссылку GitHub:",
+                Foreground = Brushes.White,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 10)
+            });
+
+            var box = new System.Windows.Controls.TextBox
+            {
+                Text = current ?? "",
+                Padding = new Thickness(8, 6, 8, 6),
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0B0D11")),
+                Foreground = Brushes.White,
+                BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2B3447"))
+            };
+            panel.Children.Add(box);
+
+            var btnOk = new System.Windows.Controls.Button
+            {
+                Content = "Сохранить и проверить",
+                Margin = new Thickness(0, 12, 0, 0),
+                Padding = new Thickness(14, 7, 14, 7),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B")),
+                Foreground = Brushes.Black,
+                FontWeight = FontWeights.Bold
+            };
+            string? result = null;
+            btnOk.Click += (_, _) => { result = box.Text.Trim(); dlg.Close(); };
+            panel.Children.Add(btnOk);
+
+            dlg.Content = panel;
+            dlg.ShowDialog();
+            return result;
         }
 
         private void AppendLog(string line) => TxtConsoleLog.Text += line + "\\n";
@@ -1272,6 +1380,172 @@ namespace CS2CompReady.Services
             }
 
             return sb.ToString();
+        }
+    }
+}`
+  },
+  {
+    path: 'Services/SelfUpdateService.cs',
+    category: 'service',
+    language: 'csharp',
+    description: 'Безопасное обновление .EXE с GitHub Releases по кнопке «Обновить» с проверкой PE-заголовка MZ и бэкапом',
+    code: `using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+
+namespace CS2CompReady.Services
+{
+    public class ReleaseCheckResult
+    {
+        public bool Success { get; set; }
+        public bool IsNewer { get; set; }
+        public string TagName { get; set; } = "";
+        public string PublishedAt { get; set; } = "";
+        public string DownloadUrl { get; set; } = "";
+        public string ErrorMessage { get; set; } = "";
+    }
+
+    public class SelfUpdateService
+    {
+        private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
+        private static readonly string RepoConfigPath = Path.Combine(AppContext.BaseDirectory, "github_repo.txt");
+        private static readonly string UpdateStatePath = Path.Combine(AppContext.BaseDirectory, "update_state.txt");
+
+        static SelfUpdateService()
+        {
+            if (!Http.DefaultRequestHeaders.Contains("User-Agent"))
+                Http.DefaultRequestHeaders.Add("User-Agent", "CS2CompReady-Updater/1.3");
+        }
+
+        public string? GetSavedRepo()
+        {
+            if (!File.Exists(RepoConfigPath)) return null;
+            return NormalizeRepo(File.ReadAllText(RepoConfigPath));
+        }
+
+        public void SaveRepo(string input)
+        {
+            string? clean = NormalizeRepo(input);
+            if (!string.IsNullOrWhiteSpace(clean))
+                File.WriteAllText(RepoConfigPath, clean);
+        }
+
+        public static string? NormalizeRepo(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            var m = Regex.Match(raw.Trim(), @"(?:github\\.com/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\\.git|/.*)?$");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
+        public async Task<ReleaseCheckResult> CheckLatestReleaseAsync(string repoInput)
+        {
+            string? repo = NormalizeRepo(repoInput);
+            if (string.IsNullOrWhiteSpace(repo))
+                return new ReleaseCheckResult { Success = false, ErrorMessage = "Неверный формат. Укажите owner/repo." };
+
+            try
+            {
+                string apiUrl = $"https://api.github.com/repos/{repo}/releases/latest";
+                var resp = await Http.GetAsync(apiUrl);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    return new ReleaseCheckResult
+                    {
+                        Success = false,
+                        ErrorMessage = $"Релиз не найден ({(int)resp.StatusCode}). Проверьте, что репозиторий публичный и GitHub Actions завершил сборку Release."
+                    };
+                }
+
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                var root = doc.RootElement;
+                string tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "latest" : "latest";
+                string published = root.TryGetProperty("published_at", out var p) ? p.GetString() ?? "" : "";
+
+                string exeUrl = "";
+                if (root.TryGetProperty("assets", out var assets))
+                {
+                    foreach (var asset in assets.EnumerateArray())
+                    {
+                        string name = asset.GetProperty("name").GetString() ?? "";
+                        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                        {
+                            exeUrl = asset.GetProperty("browser_download_url").GetString() ?? "";
+                            break;
+                        }
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(exeUrl))
+                {
+                    return new ReleaseCheckResult
+                    {
+                        Success = false,
+                        ErrorMessage = "В последнем релизе GitHub не найден файл .exe."
+                    };
+                }
+
+                string prevState = File.Exists(UpdateStatePath) ? File.ReadAllText(UpdateStatePath).Trim() : "";
+                string currentStamp = $"{tag}|{published}";
+
+                return new ReleaseCheckResult
+                {
+                    Success = true,
+                    IsNewer = prevState != currentStamp,
+                    TagName = tag,
+                    PublishedAt = published,
+                    DownloadUrl = exeUrl
+                };
+            }
+            catch (Exception ex)
+            {
+                return new ReleaseCheckResult { Success = false, ErrorMessage = $"Ошибка сети: {ex.Message}" };
+            }
+        }
+
+        public async Task<bool> DownloadAndApplyUpdateAsync(ReleaseCheckResult release)
+        {
+            try
+            {
+                string? currentExe = Process.GetCurrentProcess().MainModule?.FileName;
+                if (string.IsNullOrWhiteSpace(currentExe) || !currentExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                string dir = Path.GetDirectoryName(currentExe) ?? AppContext.BaseDirectory;
+                string newExe = Path.Combine(dir, "CS2CompReady_new.exe");
+                string backupDir = Path.Combine(dir, "Backups");
+                if (!Directory.Exists(backupDir)) Directory.CreateDirectory(backupDir);
+                string backupExe = Path.Combine(backupDir, "CS2CompReady_prev.exe");
+
+                byte[] data = await Http.GetByteArrayAsync(release.DownloadUrl);
+                // Проверка подлинного заголовка Windows PE ('MZ') и минимального размера
+                if (data.Length < 100_000 || data[0] != 0x4D || data[1] != 0x5A)
+                    return false;
+
+                await File.WriteAllBytesAsync(newExe, data);
+                File.Copy(currentExe, backupExe, true);
+                File.WriteAllText(UpdateStatePath, $"{release.TagName}|{release.PublishedAt}");
+
+                string batPath = Path.Combine(Path.GetTempPath(), "cs2_compready_swap.cmd");
+                string bat = $"@echo off\\r\\ntimeout /t 2 /nobreak >nul\\r\\nmove /y \\"{newExe}\\" \\"{currentExe}\\" >nul\\r\\nstart \\"\\" \\"{currentExe}\\"\\r\\ndel \\"%~f0\\"\\r\\n";
+                File.WriteAllText(batPath, bat);
+
+                Process.Start(new ProcessStartInfo("cmd.exe", $"/c \\"{batPath}\\"")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+
+                Environment.Exit(0);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 }`

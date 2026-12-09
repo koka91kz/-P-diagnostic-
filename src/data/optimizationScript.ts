@@ -444,9 +444,114 @@ Write-Host "[OK] Конфиг установлен: $dstCfg" -ForegroundColor Gr
 Write-Host "Добавьте в параметры запуска CS2 в Steam: +exec cs2_compready_autoexec.cfg" -ForegroundColor Cyan
 `;
 
+export const UPDATE_FROM_GITHUB_SCRIPT = `# ============================================================================
+# CS2 CompReady - 1-Click Обновление с GitHub (Релиз .EXE + Исходники)
+# ============================================================================
+$ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$rootDir = Split-Path $PSScriptRoot -Parent
+$repoFile = Join-Path $rootDir "github_repo.txt"
+$repo = ""
+if (Test-Path $repoFile) {
+    $repo = (Get-Content $repoFile -Raw).Trim()
+}
+
+if ([string]::IsNullOrWhiteSpace($repo)) {
+    Write-Host "Введите ваш репозиторий GitHub в формате логин/репозиторий (например: user/cs2-compready):" -ForegroundColor Cyan
+    $repo = Read-Host "GitHub Repo"
+}
+
+if ($repo -match "(?:github\\.com/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\\.git|/.*)?$") {
+    $repo = $Matches[1]
+    $repo | Out-File -FilePath $repoFile -Encoding UTF8 -NoNewline
+} else {
+    Write-Host "[Ошибка] Неверный формат репозитория. Пример: username/cs2-compready" -ForegroundColor Red
+    Exit 1
+}
+
+Write-Host "[Updater] Проверка обновлений в https://github.com/$repo ..." -ForegroundColor Cyan
+
+$exeUpdated = $false
+try {
+    $headers = @{ "User-Agent" = "CS2CompReady-Updater/1.3" }
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers $headers -TimeoutSec 15
+    $asset = $rel.assets | Where-Object { $_.name -like "*.exe" } | Select-Object -First 1
+    if ($asset) {
+        $pubDir = Join-Path $rootDir "publish"
+        if (!(Test-Path $pubDir)) { New-Item -ItemType Directory -Force -Path $pubDir | Out-Null }
+        $repo | Out-File -FilePath (Join-Path $pubDir "github_repo.txt") -Encoding UTF8 -NoNewline
+        $targetExe = Join-Path $pubDir "CS2CompReady.exe"
+        $tmpExe = Join-Path $pubDir "CS2CompReady_new.exe"
+
+        Write-Host "[Updater] Найден релиз $($rel.tag_name). Скачивание $($asset.name)..." -ForegroundColor Yellow
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmpExe -Headers $headers -UseBasicParsing
+
+        $bytes = [System.IO.File]::ReadAllBytes($tmpExe)
+        if ($bytes.Length -gt 100000 -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A) {
+            if (Test-Path $targetExe) {
+                $bkDir = Join-Path $rootDir "Backups"
+                if (!(Test-Path $bkDir)) { New-Item -ItemType Directory -Force -Path $bkDir | Out-Null }
+                Copy-Item $targetExe (Join-Path $bkDir "CS2CompReady_prev.exe") -Force
+            }
+            Move-Item $tmpExe $targetExe -Force
+            $ws = New-Object -ComObject WScript.Shell
+            $sc = $ws.CreateShortcut([Environment]::GetFolderPath("Desktop") + "\\CS2 CompReady.lnk")
+            $sc.TargetPath = $targetExe
+            $sc.WorkingDirectory = $pubDir
+            $sc.Save()
+            Write-Host "[OK] CS2CompReady.exe обновлен до $($rel.tag_name)! Ярлык на Рабочем столе обновлен." -ForegroundColor Green
+            $exeUpdated = $true
+            $launch = Read-Host "Запустить обновленный CS2CompReady.exe сейчас? (y/n)"
+            if ($launch -eq "y" -or $launch -eq "д" -or $launch -eq "") {
+                Start-Process $targetExe
+            }
+        } else {
+            Remove-Item $tmpExe -Force -ErrorAction SilentlyContinue
+            Write-Host "[!] Скачанный файл не прошел проверку подписи PE (MZ)." -ForegroundColor Red
+        }
+    }
+} catch {
+    Write-Host "[Info] Готовый .exe в Releases не найден, пробуем скачать свежие исходники ветки main..." -ForegroundColor Yellow
+}
+
+if (-not $exeUpdated) {
+    $zipPath = Join-Path $env:TEMP "cs2_repo_update.zip"
+    $extDir = Join-Path $env:TEMP "cs2_repo_extract"
+    if (Test-Path $extDir) { Remove-Item $extDir -Recurse -Force }
+    try {
+        Invoke-WebRequest -Uri "https://github.com/$repo/archive/refs/heads/main.zip" -OutFile $zipPath -UseBasicParsing
+    } catch {
+        Invoke-WebRequest -Uri "https://github.com/$repo/archive/refs/heads/master.zip" -OutFile $zipPath -UseBasicParsing
+    }
+    Expand-Archive -Path $zipPath -DestinationPath $extDir -Force
+    $inner = Get-ChildItem $extDir -Directory | Select-Object -First 1
+    if ($inner) {
+        Get-ChildItem $inner.FullName -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $rootDir $_.Name) -Force }
+        foreach ($sub in @("Services", "Scripts", "CS2")) {
+            $srcSub = Join-Path $inner.FullName $sub
+            if (Test-Path $srcSub) {
+                $dstSub = Join-Path $rootDir $sub
+                if (!(Test-Path $dstSub)) { New-Item -ItemType Directory -Force -Path $dstSub | Out-Null }
+                Copy-Item "$srcSub\\*" $dstSub -Recurse -Force
+            }
+        }
+        Write-Host "[OK] Исходники и скрипты обновлены из GitHub в $rootDir!" -ForegroundColor Green
+        if ((Get-Command dotnet -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $rootDir "CS2Optimizer.csproj"))) {
+            Write-Host "[Build] Пересборка CS2CompReady.exe с новым кодом..." -ForegroundColor Cyan
+            Push-Location $rootDir
+            & dotnet publish CS2Optimizer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true -o ./publish
+            Pop-Location
+        }
+    }
+    Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+}
+`;
+
 export function buildAllInOneInstallerCmd(
   csharpFiles: { path: string; code: string }[],
-  defaultAutoexecCfg?: string
+  defaultAutoexecCfg?: string,
+  githubRepoSlug?: string
 ): string {
   const toBase64Utf8 = (text: string, withBom = false) => {
     const content = withBom ? `\uFEFF${text}` : text;
@@ -474,6 +579,14 @@ export function buildAllInOneInstallerCmd(
       skipIntro: true,
     }).cfgContent;
 
+  const extraFiles: { path: string; b64: string }[] = [];
+  if (githubRepoSlug && githubRepoSlug.trim()) {
+    extraFiles.push({
+      path: 'github_repo.txt',
+      b64: toBase64Utf8(githubRepoSlug.trim()),
+    });
+  }
+
   const payload = {
     files: [
       ...csharpFiles.map((f) => ({ path: f.path, b64: toBase64Utf8(f.code) })),
@@ -482,8 +595,10 @@ export function buildAllInOneInstallerCmd(
       { path: 'Scripts/CS2_CompReady_Optimizer.ps1', b64: toBase64Utf8(OPTIMIZE_POWERSHELL_SCRIPT, true) },
       { path: 'Scripts/CS2_CompReady_Revert.ps1', b64: toBase64Utf8(REVERT_POWERSHELL_SCRIPT, true) },
       { path: 'Scripts/CS2_Install_Autoexec.ps1', b64: toBase64Utf8(INSTALL_CS2_CFG_SCRIPT, true) },
+      { path: 'Scripts/CS2_Update_From_GitHub.ps1', b64: toBase64Utf8(UPDATE_FROM_GITHUB_SCRIPT, true) },
       { path: 'CS2/cs2_compready_autoexec.cfg', b64: toBase64Utf8(autoexecText.replace(/\r?\n/g, '\r\n')) },
       { path: 'Backups/restore.reg', b64: toBase64Utf8(RESTORE_REG_CONTENT.replace(/\r?\n/g, '\r\n')) },
+      ...extraFiles,
     ],
   };
 
@@ -535,9 +650,10 @@ echo   [2] Применить безопасную оптимизацию FPS и
 echo   [3] Собрать графический CS2CompReady.exe (через .NET 8 SDK)
 echo   [4] Вернуть исходные настройки Windows (Откат)
 echo   [5] Установить оптимальный autoexec.cfg в папку CS2
+echo   [6] Обновить программу с GitHub (кнопка обновления)
 echo   [0] Выход
 echo ============================================================
-set /p choice=Выберите действие (0-5): 
+set /p choice=Выберите действие (0-6): 
 
 if "%choice%"=="1" (
     powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_Diagnose_PC_and_BIOS.ps1"
@@ -561,6 +677,11 @@ if "%choice%"=="4" (
 )
 if "%choice%"=="5" (
     powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_Install_Autoexec.ps1"
+    pause
+    goto MENU
+)
+if "%choice%"=="6" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_Update_From_GitHub.ps1"
     pause
     goto MENU
 )

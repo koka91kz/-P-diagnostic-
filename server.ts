@@ -32,16 +32,30 @@ const FREE_AI_MODEL = 'gemini-4-hydrogen';
 let cachedSetupCmd: string | null = null;
 
 // GET /api/download/setup — Direct HTTP file download for phones and desktop browsers
-app.get('/api/download/setup', (_req, res) => {
-  if (!cachedSetupCmd) {
-    cachedSetupCmd = buildAllInOneInstallerCmd(
-      CSHARP_PROJECT_FILES.map((f) => ({ path: f.path, code: f.code }))
+app.get('/api/download/setup', (req, res) => {
+  const rawRepo = typeof req.query.repo === 'string' ? req.query.repo.trim() : '';
+  const validRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(rawRepo) ? rawRepo : '';
+
+  let payloadCmd: string;
+  if (validRepo) {
+    payloadCmd = buildAllInOneInstallerCmd(
+      CSHARP_PROJECT_FILES.map((f) => ({ path: f.path, code: f.code })),
+      undefined,
+      validRepo
     );
+  } else {
+    if (!cachedSetupCmd) {
+      cachedSetupCmd = buildAllInOneInstallerCmd(
+        CSHARP_PROJECT_FILES.map((f) => ({ path: f.path, code: f.code }))
+      );
+    }
+    payloadCmd = cachedSetupCmd;
   }
+
   res.setHeader('Content-Type', 'application/octet-stream');
   res.setHeader('Content-Disposition', 'attachment; filename="CS2CompReady_Setup.cmd"');
   res.setHeader('Cache-Control', 'no-store');
-  res.status(200).send(Buffer.from(cachedSetupCmd, 'utf-8'));
+  res.status(200).send(Buffer.from(payloadCmd, 'utf-8'));
 });
 
 // GET /api/ping — Zero-overhead RTT probe for real Jitter & Packet Loss measurement

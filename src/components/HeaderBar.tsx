@@ -1,5 +1,5 @@
 import React from 'react';
-import { Minus, X, Code2, Monitor, Download, ShieldCheck } from 'lucide-react';
+import { Minus, X, Code2, Monitor, Download, ShieldCheck, RefreshCw } from 'lucide-react';
 
 interface HeaderBarProps {
   activeTab: 'app' | 'code' | 'scripts';
@@ -8,6 +8,7 @@ interface HeaderBarProps {
   onMinimize: () => void;
   isOptimized: boolean;
   onOpenAIModal: () => void;
+  onOpenUpdateModal: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -17,6 +18,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onMinimize,
   isOptimized,
   onOpenAIModal,
+  onOpenUpdateModal,
 }) => {
   return (
     <header className="min-h-12 bg-[#0c0e14] border-b border-[#1e2330] flex flex-wrap items-center justify-between gap-2 px-4 py-2 select-none shrink-0">
@@ -80,8 +82,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </button>
       </nav>
 
-      {/* AI Assistant Button & Window Controls */}
+      {/* Update, AI Assistant & Window Controls */}
       <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          onClick={onOpenUpdateModal}
+          className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition-all cursor-pointer whitespace-nowrap"
+          title="Проверить и установить обновление с GitHub"
+        >
+          <RefreshCw className="w-3 h-3" />
+          <span>Обновить</span>
+        </button>
+
         <button
           onClick={onOpenAIModal}
           className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-all cursor-pointer whitespace-nowrap"

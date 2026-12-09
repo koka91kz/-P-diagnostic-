@@ -36,9 +36,11 @@ import { ScriptExportModal } from './components/ScriptExportModal';
 import { AIAnalyzerModal } from './components/AIAnalyzerModal';
 import { ImportReportModal } from './components/ImportReportModal';
 import { Cs2ConfigModal } from './components/Cs2ConfigModal';
+import { UpdateModal } from './components/UpdateModal';
 import { Play, Sparkles, Bot, Download, Cpu, PackageCheck, Sliders } from 'lucide-react';
 
 const WMI_CACHE_KEY = 'cs2_compready_wmi_cache_v1';
+const GITHUB_REPO_CACHE_KEY = 'cs2_compready_github_repo_v1';
 
 const INITIAL_STEPS: OptimizationStep[] = [
   {
@@ -156,7 +158,28 @@ export default function App() {
   const [showAIModal, setShowAIModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showCs2ConfigModal, setShowCs2ConfigModal] = useState(false);
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [githubRepo, setGithubRepo] = useState<string>(() => {
+    try {
+      return localStorage.getItem(GITHUB_REPO_CACHE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [exitOverlayMessage, setExitOverlayMessage] = useState<string | null>(null);
+
+  const handleSaveGithubRepo = (repo: string) => {
+    setGithubRepo(repo);
+    try {
+      localStorage.setItem(GITHUB_REPO_CACHE_KEY, repo);
+    } catch {
+      // ignore storage errors
+    }
+    setOptimizationState((prev) => ({
+      ...prev,
+      logs: [...prev.logs, `[GitHub] Подключен репозиторий для обновлений: ${repo}`],
+    }));
+  };
 
   // Genuine dynamic Readiness Score calculation
   const computedReadinessScore = useMemo(() => {
@@ -418,35 +441,75 @@ export default function App() {
     const zip = new JSZip();
     CSHARP_PROJECT_FILES.forEach((f) => zip.file(f.path, f.code));
     zip.file('1_Build_Single_EXE.bat', BUILD_EXE_BAT_SCRIPT.replace(/\r?\n/g, '\r\n'));
+    if (githubRepo) {
+      zip.file('github_repo.txt', githubRepo);
+    }
     zip.file(
       '.github/workflows/build-exe.yml',
-      `name: Build CS2CompReady Windows EXE
+      `name: Build & Release CS2CompReady Windows EXE
 
 on:
   push:
+    branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  build:
+  build-exe:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Publish Single-File EXE
-        run: >
-          dotnet publish CS2Optimizer.csproj -c Release -r win-x64
-          --self-contained true
-          -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:EnableCompressionInSingleFile=true
-          -p:PublishReadyToRun=true
-          -o ./publish
-      - uses: actions/upload-artifact@v4
+
+      - name: Prepare C# WPF Project
+        shell: pwsh
+        run: |
+          if (Test-Path "CS2Optimizer.csproj") {
+            Write-Host "Using root CS2Optimizer.csproj"
+            New-Item -ItemType Directory -Force -Path "./wpf-build" | Out-Null
+            Copy-Item -Path "*" -Destination "./wpf-build" -Recurse -Force -Exclude ".git","wpf-build","node_modules"
+          } elseif (Test-Path "src/data/csharpProjectFiles.ts") {
+            Write-Host "Extracting C# WPF project from src/data/csharpProjectFiles.ts"
+            npm install --no-save tsx
+            npx tsx -e "import fs from 'fs'; import path from 'path'; import { CSHARP_PROJECT_FILES } from './src/data/csharpProjectFiles.ts'; for (const f of CSHARP_PROJECT_FILES) { const out = path.join('wpf-build', f.path); fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, f.code, 'utf8'); }"
+          } else {
+            Write-Error "Neither CS2Optimizer.csproj nor src/data/csharpProjectFiles.ts found!"
+            exit 1
+          }
+
+      - name: Publish Single-File CS2CompReady.exe
+        shell: pwsh
+        run: |
+          dotnet publish ./wpf-build/CS2Optimizer.csproj -c Release -r win-x64 \`
+            --self-contained true \`
+            -p:PublishSingleFile=true \`
+            -p:IncludeNativeLibrariesForSelfExtract=true \`
+            -p:EnableCompressionInSingleFile=true \`
+            -p:PublishReadyToRun=true \`
+            -o ./publish
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
         with:
           name: CS2CompReady-Windows-EXE
           path: ./publish/CS2CompReady.exe
+
+      - name: Publish Public Latest Release for 1-Click Updater
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "CS2 CompReady Latest Build"
+          body: "Автоматическая сборка CS2CompReady.exe из последнего коммита (\${{ github.sha }})."
+          files: ./publish/CS2CompReady.exe
+          make_latest: true
+          overwrite_files: true
 `
     );
     const blob = await zip.generateAsync({ type: 'blob' });
@@ -462,8 +525,12 @@ jobs:
 
   const [copiedDirectUrl, setCopiedDirectUrl] = useState(false);
 
+  const setupDownloadUrl = githubRepo
+    ? `/api/download/setup?repo=${encodeURIComponent(githubRepo)}`
+    : '/api/download/setup';
+
   const handleCopySetupUrl = () => {
-    const fullUrl = `${window.location.origin}/api/download/setup`;
+    const fullUrl = `${window.location.origin}${setupDownloadUrl}`;
     navigator.clipboard.writeText(fullUrl);
     setCopiedDirectUrl(true);
     setTimeout(() => setCopiedDirectUrl(false), 2000);
@@ -471,12 +538,13 @@ jobs:
 
   const handleDownloadSingleFileSetup = () => {
     if (!customAutoexecCfg) {
-      window.open('/api/download/setup', '_blank', 'noopener,noreferrer');
+      window.open(setupDownloadUrl, '_blank', 'noopener,noreferrer');
       return;
     }
     const cmdText = buildAllInOneInstallerCmd(
       CSHARP_PROJECT_FILES.map((f) => ({ path: f.path, code: f.code })),
-      customAutoexecCfg
+      customAutoexecCfg,
+      githubRepo || undefined
     );
     const blob = new Blob([cmdText], { type: 'application/octet-stream' });
     const url = URL.createObjectURL(blob);
@@ -517,6 +585,7 @@ jobs:
         setActiveTab={setActiveTab}
         isOptimized={isOptimized}
         onOpenAIModal={() => setShowAIModal(true)}
+        onOpenUpdateModal={() => setShowUpdateModal(true)}
         onMinimize={() => setExitOverlayMessage(null)}
         onClose={() => setActiveTab('app')}
       />
@@ -547,10 +616,16 @@ jobs:
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <a
-                  href="/api/download/setup"
+                  href={setupDownloadUrl}
                   download="CS2CompReady_Setup.cmd"
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (customAutoexecCfg) {
+                      e.preventDefault();
+                      handleDownloadSingleFileSetup();
+                    }
+                  }}
                   className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-sm"
                   title="Скачать единый установщик для Windows ПК (работает с телефона и ПК)"
                 >
@@ -644,7 +719,7 @@ jobs:
               </div>
               <div className="flex flex-col sm:flex-row items-center gap-2 shrink-0 w-full sm:w-auto">
                 <a
-                  href="/api/download/setup"
+                  href={setupDownloadUrl}
                   download="CS2CompReady_Setup.cmd"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -801,6 +876,13 @@ jobs:
         isOptimized={isOptimized}
         onApplyAIRecommendation={handleApplyAIRecommendation}
         onOpenImportModal={() => setShowImportModal(true)}
+      />
+
+      <UpdateModal
+        isOpen={showUpdateModal}
+        onClose={() => setShowUpdateModal(false)}
+        githubRepo={githubRepo}
+        onSaveGithubRepo={handleSaveGithubRepo}
       />
 
       {exitOverlayMessage && (
