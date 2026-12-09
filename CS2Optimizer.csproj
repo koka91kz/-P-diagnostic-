@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>CS2CompReady</AssemblyName>
+    <RootNamespace>CS2CompReady</RootNamespace>
+
+    <!-- Автономная сборка в один исполняемый файл без зависимостей -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+
+    <!-- Zero Background Footprint -->
+    <Version>1.4.0</Version>
+    <Authors>Senior Windows System &amp; Network Engineer</Authors>
+    <Description>Safe-by-Design CS2 Competitive Optimizer, Command Center &amp; Read-Only AI Auditor for Windows 10/11</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Backups\\" />
+  </ItemGroup>
+
+</Project>

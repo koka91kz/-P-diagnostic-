@@ -20,26 +20,10 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Prepare C# WPF Project
-        shell: pwsh
-        run: |
-          npm install --no-save tsx
-          if (Test-Path "CS2Optimizer.csproj") {
-            Write-Host "Using root CS2Optimizer.csproj"
-            New-Item -ItemType Directory -Force -Path "./wpf-build" | Out-Null
-            Copy-Item -Path "*" -Destination "./wpf-build" -Recurse -Force -Exclude ".git","wpf-build","node_modules"
-          } elseif (Test-Path "src/data/csharpProjectFiles.ts") {
-            Write-Host "Extracting C# WPF project from src/data/csharpProjectFiles.ts"
-            npx tsx -e "import fs from 'fs'; import path from 'path'; import { CSHARP_PROJECT_FILES } from './src/data/csharpProjectFiles.ts'; for (const f of CSHARP_PROJECT_FILES) { const out = path.join('wpf-build', f.path); fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, f.code, 'utf8'); }"
-          } else {
-            Write-Error "Neither CS2Optimizer.csproj nor src/data/csharpProjectFiles.ts found!"
-            exit 1
-          }
-
       - name: Publish Single-File CS2CompReady.exe
         shell: pwsh
         run: |
-          dotnet publish ./wpf-build/CS2Optimizer.csproj -c Release -r win-x64 `
+          dotnet publish CS2Optimizer.csproj -c Release -r win-x64 `
             --self-contained true `
             -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `
