@@ -20,16 +20,11 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Publish Single-File CS2CompReady.exe
+      - name: Build and Publish Single-File CS2CompReady.exe
         shell: pwsh
         run: |
-          dotnet publish CS2Optimizer.csproj -c Release -r win-x64 `
-            --self-contained true `
-            -p:PublishSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=true `
-            -p:EnableCompressionInSingleFile=true `
-            -p:PublishReadyToRun=true `
-            -o ./publish
+          dotnet restore CS2Optimizer.csproj
+          dotnet publish CS2Optimizer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true -o ./publish
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
