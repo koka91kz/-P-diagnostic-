@@ -509,7 +509,6 @@ jobs:
           body: "Автоматическая сборка CS2CompReady.exe из последнего коммита (\${{ github.sha }})."
           files: ./publish/CS2CompReady.exe
           make_latest: true
-          overwrite_files: true
 `
     );
     const blob = await zip.generateAsync({ type: 'blob' });

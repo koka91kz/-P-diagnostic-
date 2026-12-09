@@ -516,7 +516,7 @@ namespace CS2CompReady
             var consent = MessageBox.Show(
                 "Разрешить ИИ-агенту прочитать конфигурацию вашего ПК (CPU, GPU, RAM, сеть, пинг) для диагностики узких мест?\\n\\nИИ работает СТРОГО в режиме чтения и не может ничего удалять или менять без вашего подтверждения.",
                 "Доступ к телеметрии ПК (Read-Only)",
-                MessageBoxButton.YesNo, MessageBoxImage.Shield);
+                MessageBoxButton.YesNo, MessageBoxImage.Information);
 
             if (consent != MessageBoxResult.Yes) return;
 
@@ -640,7 +640,7 @@ namespace CS2CompReady
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Owner = this,
                 ResizeMode = ResizeMode.NoResize,
-                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#12151D"))
+                Background = new SolidColorBrush(Color.FromRgb(0x12, 0x15, 0x1D))
             };
 
             var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(16) };
@@ -656,9 +656,9 @@ namespace CS2CompReady
             {
                 Text = current ?? "",
                 Padding = new Thickness(8, 6, 8, 6),
-                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0B0D11")),
+                Background = new SolidColorBrush(Color.FromRgb(0x0B, 0x0D, 0x11)),
                 Foreground = Brushes.White,
-                BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2B3447"))
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x2B, 0x34, 0x47))
             };
             panel.Children.Add(box);
 
@@ -668,7 +668,7 @@ namespace CS2CompReady
                 Margin = new Thickness(0, 12, 0, 0),
                 Padding = new Thickness(14, 7, 14, 7),
                 HorizontalAlignment = HorizontalAlignment.Right,
-                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B")),
+                Background = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
                 Foreground = Brushes.Black,
                 FontWeight = FontWeights.Bold
             };
