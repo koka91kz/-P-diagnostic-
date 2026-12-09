@@ -1,0 +1,66 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+
+namespace CS2CompReady.Services
+{
+    public class RestoreStateMeta
+    {
+        public string OriginalPowerSchemeGuid { get; set; } = "381b4222-f694-41f0-9685-ff5bb260df2e";
+        public string CreatedAtUtc { get; set; } = DateTime.UtcNow.ToString("O");
+    }
+
+    public class BackupService
+    {
+        private static readonly string BackupDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Backups");
+        private static readonly string RestoreRegSystem = Path.Combine(BackupDir, "restore.reg");
+        private static readonly string RestoreRegMouse = Path.Combine(BackupDir, "restore_mouse.reg");
+        private static readonly string RestoreMetaJson = Path.Combine(BackupDir, "restore_state.json");
+
+        public void CreateFullBackup()
+        {
+            if (!Directory.Exists(BackupDir)) Directory.CreateDirectory(BackupDir);
+
+            var diag = new HardwareDiagnosticService().GetHardwareSpecsAsync().GetAwaiter().GetResult();
+            var meta = new RestoreStateMeta
+            {
+                OriginalPowerSchemeGuid = string.IsNullOrWhiteSpace(diag.ActivePowerSchemeGuid)
+                    ? "381b4222-f694-41f0-9685-ff5bb260df2e"
+                    : diag.ActivePowerSchemeGuid
+            };
+            File.WriteAllText(RestoreMetaJson, JsonSerializer.Serialize(meta));
+
+            RunReg($"export \"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\" \"{RestoreRegSystem}\" /y");
+            RunReg($"export \"HKEY_CURRENT_USER\\Control Panel\\Mouse\" \"{RestoreRegMouse}\" /y");
+        }
+
+        public void RevertFullBackup()
+        {
+            if (File.Exists(RestoreRegSystem)) RunReg($"import \"{RestoreRegSystem}\"");
+            if (File.Exists(RestoreRegMouse)) RunReg($"import \"{RestoreRegMouse}\"");
+
+            string targetGuid = "381b4222-f694-41f0-9685-ff5bb260df2e";
+            if (File.Exists(RestoreMetaJson))
+            {
+                var meta = JsonSerializer.Deserialize<RestoreStateMeta>(File.ReadAllText(RestoreMetaJson));
+                if (meta != null && Guid.TryParse(meta.OriginalPowerSchemeGuid, out _))
+                    targetGuid = meta.OriginalPowerSchemeGuid;
+            }
+
+            using var pPower = Process.Start(new ProcessStartInfo("powercfg.exe", $"-setactive {targetGuid}") { CreateNoWindow = true, UseShellExecute = false });
+            pPower?.WaitForExit(2000);
+
+            using var pNet = Process.Start(new ProcessStartInfo("powershell.exe",
+                "-NoProfile -Command \"Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue; Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue\"")
+            { CreateNoWindow = true, UseShellExecute = false });
+            pNet?.WaitForExit(3000);
+        }
+
+        private static void RunReg(string args)
+        {
+            using var p = Process.Start(new ProcessStartInfo("reg.exe", args) { CreateNoWindow = true, UseShellExecute = false });
+            p?.WaitForExit(2000);
+        }
+    }
+}
