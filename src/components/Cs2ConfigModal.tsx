@@ -39,15 +39,6 @@ export const Cs2ConfigModal: React.FC<Cs2ConfigModalProps> = ({
   const [copiedLaunch, setCopiedLaunch] = useState(false);
   const [copiedCfg, setCopiedCfg] = useState(false);
 
-  useEffect(() => {
-    setOpts((prev) => ({
-      ...prev,
-      rate: recommendedRate,
-      netBufferTicks: recommendedNetBuffer,
-      measuredHz: specs.refreshRateHz,
-    }));
-  }, [recommendedRate, recommendedNetBuffer, specs.refreshRateHz]);
-
   const { cfgContent, launchOptions } = useMemo(() => buildCs2AutoexecConfig(opts), [opts]);
 
   if (!isOpen) return null;
