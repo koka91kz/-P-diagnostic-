@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, RefreshCw, Download, CheckCircle2, AlertTriangle, GitBranch, ExternalLink, Clock, FileText } from 'lucide-react';
 
 interface UpdateModalProps {
@@ -48,8 +48,17 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     checked: false,
   });
 
-  const handleCheckUpdate = useCallback(async (targetInput?: string) => {
-    const slug = normalizeGithubRepo(targetInput ?? githubRepo ?? 'koka91kz/-P-diagnostic-');
+  const onSaveRef = useRef(onSaveGithubRepo);
+  onSaveRef.current = onSaveGithubRepo;
+
+  const currentRepoRef = useRef(githubRepo);
+  currentRepoRef.current = githubRepo;
+
+  const hasCheckedForOpenRef = useRef(false);
+
+  const performCheck = async (targetInput?: string, persist = false) => {
+    const raw = targetInput ?? repoInput;
+    const slug = normalizeGithubRepo(raw || currentRepoRef.current || 'koka91kz/-P-diagnostic-');
     if (!slug) {
       setStatus({
         loading: false,
@@ -59,7 +68,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       return;
     }
 
-    onSaveGithubRepo(slug);
+    if (persist && onSaveRef.current) {
+      onSaveRef.current(slug);
+    }
     setRepoInput(slug);
     setStatus({ loading: true, checked: false, normalizedRepo: slug });
 
@@ -149,15 +160,20 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         error: 'Не удалось связаться с api.github.com. Проверьте интернет.',
       });
     }
-  }, [onSaveGithubRepo]);
+  };
 
   useEffect(() => {
     if (isOpen) {
-      const target = githubRepo || 'koka91kz/-P-diagnostic-';
-      setRepoInput(target);
-      void handleCheckUpdate(target);
+      if (!hasCheckedForOpenRef.current) {
+        hasCheckedForOpenRef.current = true;
+        const target = githubRepo || 'koka91kz/-P-diagnostic-';
+        setRepoInput(target);
+        void performCheck(target, false);
+      }
+    } else {
+      hasCheckedForOpenRef.current = false;
     }
-  }, [isOpen, githubRepo, handleCheckUpdate]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -203,7 +219,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 className="flex-1 bg-[#141824] border border-[#262f42] text-slate-100 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none focus:border-sky-500"
               />
               <button
-                onClick={() => void handleCheckUpdate()}
+                onClick={() => void performCheck(repoInput, true)}
                 disabled={status.loading || !repoInput.trim()}
                 className="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 whitespace-nowrap"
               >

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { X, Copy, Check, Download, Sliders, ShieldCheck } from 'lucide-react';
 import { HardwareSpecs, NetworkHealth } from '../types';
 import { buildCs2AutoexecConfig, Cs2AutoexecOptions } from '../data/optimizationScript';

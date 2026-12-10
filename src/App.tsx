@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import JSZip from 'jszip';
 import {
   HardwareSpecs,
@@ -170,18 +170,25 @@ export default function App() {
   });
   const [exitOverlayMessage, setExitOverlayMessage] = useState<string | null>(null);
 
-  const handleSaveGithubRepo = (repo: string) => {
-    setGithubRepo(repo);
-    try {
-      localStorage.setItem(GITHUB_REPO_CACHE_KEY, repo);
-    } catch {
-      // ignore storage errors
-    }
-    setOptimizationState((prev) => ({
-      ...prev,
-      logs: [...prev.logs, `[GitHub] Подключен репозиторий для обновлений: ${repo}`],
-    }));
-  };
+  const handleSaveGithubRepo = useCallback((repo: string) => {
+    setGithubRepo((prev) => {
+      if (prev === repo) return prev;
+      try {
+        localStorage.setItem(GITHUB_REPO_CACHE_KEY, repo);
+      } catch {
+        // ignore storage errors
+      }
+      return repo;
+    });
+    setOptimizationState((prev) => {
+      const msg = `[GitHub] Подключен репозиторий для обновлений: ${repo}`;
+      if (prev.logs.includes(msg)) return prev;
+      return {
+        ...prev,
+        logs: [...prev.logs, msg],
+      };
+    });
+  }, []);
 
   // Genuine dynamic Readiness Score calculation
   const computedReadinessScore = useMemo(() => {
