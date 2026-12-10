@@ -49,7 +49,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   });
 
   const handleCheckUpdate = useCallback(async (targetInput?: string) => {
-    const slug = normalizeGithubRepo(targetInput ?? repoInput);
+    const slug = normalizeGithubRepo(targetInput ?? githubRepo ?? 'koka91kz/-P-diagnostic-');
     if (!slug) {
       setStatus({
         loading: false,
@@ -149,7 +149,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         error: 'Не удалось связаться с api.github.com. Проверьте интернет.',
       });
     }
-  }, [onSaveGithubRepo, repoInput]);
+  }, [onSaveGithubRepo]);
 
   useEffect(() => {
     if (isOpen) {

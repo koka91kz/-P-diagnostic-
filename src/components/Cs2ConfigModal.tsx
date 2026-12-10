@@ -50,12 +50,6 @@ export const Cs2ConfigModal: React.FC<Cs2ConfigModalProps> = ({
 
   const { cfgContent, launchOptions } = useMemo(() => buildCs2AutoexecConfig(opts), [opts]);
 
-  useEffect(() => {
-    if (onSaveAutoexecText) {
-      onSaveAutoexecText(cfgContent);
-    }
-  }, [cfgContent, onSaveAutoexecText]);
-
   if (!isOpen) return null;
 
   const handleCopyLaunch = () => {
@@ -67,6 +61,7 @@ export const Cs2ConfigModal: React.FC<Cs2ConfigModalProps> = ({
   const handleCopyCfg = () => {
     navigator.clipboard.writeText(cfgContent);
     setCopiedCfg(true);
+    onSaveAutoexecText?.(cfgContent);
     setTimeout(() => setCopiedCfg(false), 1800);
   };
 
@@ -82,6 +77,7 @@ export const Cs2ConfigModal: React.FC<Cs2ConfigModalProps> = ({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    onSaveAutoexecText?.(cfgContent);
   };
 
   return (
