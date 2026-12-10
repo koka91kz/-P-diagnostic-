@@ -588,7 +588,7 @@ namespace CS2CompReady.Services
             }
         }
 
-        public (int DeletedFiles, double FreedMb) CleanCs2AndSystemCaches()
+        public (int DeletedFiles, double FreedMb) CleanCs2AndSystemCaches(bool cleanSteamCache = true)
         {
             long freedBytes = 0;
             int deleted = 0;
@@ -619,31 +619,34 @@ namespace CS2CompReady.Services
                 }
             }
 
-            // Очистка старых дампов падений Steam (.mdmp)
-            try
+            if (cleanSteamCache)
             {
-                string? steamPath = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
-                if (!string.IsNullOrWhiteSpace(steamPath))
+                // Очистка старых дампов падений Steam (.mdmp) и кэша
+                try
                 {
-                    string dumpsDir = Path.Combine(steamPath.Replace('/', '\\'), "dumps");
-                    if (Directory.Exists(dumpsDir))
+                    string? steamPath = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
+                    if (!string.IsNullOrWhiteSpace(steamPath))
                     {
-                        foreach (var dump in Directory.EnumerateFiles(dumpsDir, "*.mdmp", SearchOption.TopDirectoryOnly))
+                        string dumpsDir = Path.Combine(steamPath.Replace('/', '\\'), "dumps");
+                        if (Directory.Exists(dumpsDir))
                         {
-                            try
+                            foreach (var dump in Directory.EnumerateFiles(dumpsDir, "*.mdmp", SearchOption.TopDirectoryOnly))
                             {
-                                var fi = new FileInfo(dump);
-                                long sz = fi.Length;
-                                fi.Delete();
-                                freedBytes += sz;
-                                deleted++;
+                                try
+                                {
+                                    var fi = new FileInfo(dump);
+                                    long sz = fi.Length;
+                                    fi.Delete();
+                                    freedBytes += sz;
+                                    deleted++;
+                                }
+                                catch { }
                             }
-                            catch { }
                         }
                     }
                 }
+                catch { }
             }
-            catch { }
 
             return (deleted, freedBytes / (1024.0 * 1024.0));
         }

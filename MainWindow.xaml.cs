@@ -956,11 +956,18 @@ namespace CS2CompReady
 
         private async void BtnCleanCache_Click(object sender, RoutedEventArgs e)
         {
+            var resSteam = MessageBox.Show(
+                "Очистить также кэш и временные дампы падений Steam?\n\n(Нажмите «Да» для полной очистки кэша Steam, или «Нет», чтобы пропустить очистку кэша Steam).",
+                "Очистка кэша Steam",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            bool cleanSteamCache = (resSteam == MessageBoxResult.Yes);
+
             BtnCleanCache.IsEnabled = false;
             BtnCleanCache.Content = "⏳ Очистка...";
-            AppendLog("[Cleaner] Безопасная очистка TEMP, кэша шейдеров DirectX/NVIDIA/AMD и дампов падений Steam...");
+            AppendLog($"[Cleaner] Безопасная очистка TEMP, кэша шейдеров DirectX/NVIDIA/AMD {(cleanSteamCache ? "и кэша/дампов Steam" : "(кэш Steam пропущен по вашему выбору)")}...");
 
-            var (deleted, freedMb) = await Task.Run(() => _optService.CleanCs2AndSystemCaches());
+            var (deleted, freedMb) = await Task.Run(() => _optService.CleanCs2AndSystemCaches(cleanSteamCache));
             string gpuMsg = await Task.Run(() => _optService.SetCs2HighPerformanceGpuPreference());
 
             _lastSpecs = await _diagService.GetHardwareSpecsAsync();
@@ -969,7 +976,7 @@ namespace CS2CompReady
 
             AppendLog($"[Cleaner] Удалено временных файлов: {deleted} (освобождено ~{freedMb:F1} МБ). {gpuMsg}");
             MessageBox.Show(
-                $"Очистка завершена безопасно (личные файлы не затронуты):\n\n• Удалено временных файлов и кэша: {deleted}\n• Освобождено места: ~{freedMb:F1} МБ\n• {gpuMsg}",
+                $"Очистка завершена безопасно (личные файлы не затронуты):\n\n• Удалено временных файлов и кэша: {deleted}\n• Освобождено места: ~{freedMb:F1} МБ\n• Очистка кэша Steam: {(cleanSteamCache ? "Выполнена" : "Пропущена")}\n• {gpuMsg}",
                 "Очистка кэша CS2 и DirectX",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);

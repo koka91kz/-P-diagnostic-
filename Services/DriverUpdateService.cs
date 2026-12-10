@@ -264,7 +264,7 @@ namespace CS2CompReady.Services
 
             if (combined.Contains("BASIC DISPLAY DRIVER") || combined.Contains("BASIC RENDER DRIVER") || hwId.StartsWith("ROOT\\", StringComparison.OrdinalIgnoreCase))
             {
-                return ("https://www.catalog.update.microsoft.com/Search.aspx?q=" + Uri.EscapeDataString(name), $"Поиск компонента в Microsoft Update ({name})");
+                return ("https://www.google.com/search?q=" + Uri.EscapeDataString(mfg + " " + name + " driver download"), $"Поиск драйвера для {name}");
             }
 
             bool isPhysicalBusId = hwId.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase)

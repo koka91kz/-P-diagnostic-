@@ -234,7 +234,11 @@ namespace CS2CompReady.Services
             {
                 string? currentExe = Environment.ProcessPath;
                 if (string.IsNullOrWhiteSpace(currentExe) || !currentExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                    return false;
+                {
+                    // Если запущен не с exe (например, в веб-компаньоне), открываем страницу релизов GitHub
+                    Process.Start(new ProcessStartInfo($"https://github.com/{release.RepoSlug}/releases") { UseShellExecute = true });
+                    return true;
+                }
 
                 string dir = Path.GetDirectoryName(currentExe) ?? AppContext.BaseDirectory;
                 string newExe = Path.Combine(dir, "CS2CompReady_new.exe");
@@ -242,9 +246,23 @@ namespace CS2CompReady.Services
                 if (!Directory.Exists(backupDir)) Directory.CreateDirectory(backupDir);
                 string backupExe = Path.Combine(backupDir, "CS2CompReady_prev.exe");
 
-                byte[] data = await Http.GetByteArrayAsync(release.DownloadUrl);
-                if (data.Length < 100_000 || data[0] != 0x4D || data[1] != 0x5A)
+                byte[] data;
+                try
+                {
+                    data = await Http.GetByteArrayAsync(release.DownloadUrl);
+                }
+                catch
+                {
+                    // Fallback на открытие страницы релизов в браузере
+                    Process.Start(new ProcessStartInfo($"https://github.com/{release.RepoSlug}/releases") { UseShellExecute = true });
                     return false;
+                }
+
+                if (data.Length < 100_000 || data[0] != 0x4D || data[1] != 0x5A)
+                {
+                    Process.Start(new ProcessStartInfo($"https://github.com/{release.RepoSlug}/releases") { UseShellExecute = true });
+                    return false;
+                }
 
                 await File.WriteAllBytesAsync(newExe, data);
                 File.Copy(currentExe, backupExe, true);
@@ -274,6 +292,11 @@ namespace CS2CompReady.Services
             }
             catch
             {
+                try
+                {
+                    Process.Start(new ProcessStartInfo($"https://github.com/{release.RepoSlug}/releases") { UseShellExecute = true });
+                }
+                catch { }
                 return false;
             }
         }
