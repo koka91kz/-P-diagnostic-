@@ -40,19 +40,20 @@
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True">
-                <Button x:Name="BtnBiosOptimizer" Click="BtnBiosOptimizer_Click" Content="💻 BIOS" ToolTip="Диагностика и рекомендации по настройке BIOS" Background="#2B2110" Foreground="#F59E0B" Padding="7,5" BorderThickness="0" Margin="0,0,4,0" FontWeight="Bold" FontSize="11.5"/>
-                <Button x:Name="BtnBustGame" Click="BtnBustGame_Click" Content="🚀 BUSTGAME" ToolTip="Автопоиск CS2 и игр, добавление своих игр (.exe) и автонастройка" Background="#26173B" Foreground="#FBBF24" BorderBrush="#F59E0B" BorderThickness="1" Padding="8,5" Margin="0,0,4,0" FontWeight="Bold" FontSize="11.5"/>
-                <Button x:Name="BtnCs2FpsOptimizer" Click="BtnCs2FpsOptimizer_Click" Content="🎮 CS2 FPS" ToolTip="Оптимизатор FPS и autoexec.cfg для CS2" Background="#162A24" Foreground="#34D399" Padding="7,5" BorderThickness="0" Margin="0,0,4,0" FontWeight="Bold" FontSize="11.5"/>
-                <Button x:Name="BtnNetworkOptimizer" Click="BtnNetworkOptimizer_Click" Content="🌐 Сеть" ToolTip="Оптимизация сети, QoS DSCP 46 и DNS" Background="#162235" Foreground="#38BDF8" Padding="7,5" BorderThickness="0" Margin="0,0,4,0" FontWeight="Bold" FontSize="11.5"/>
-                <Button x:Name="BtnPeripherals" Click="BtnPeripherals_Click" Content="🎧 Девайсы" ToolTip="Периферия (клавиатура, мышь, наушники, монитор) и драйверы" Background="#1E1833" Foreground="#C4B5FD" Padding="7,5" BorderThickness="0" Margin="0,0,4,0" FontWeight="Bold" FontSize="11.5"/>
-                <Button x:Name="BtnMouseTest" Click="BtnMouseTest_Click" Content="🎯 Hz/FPS" Background="#162235" Foreground="#A5B4FC" Padding="7,5" BorderThickness="0" Margin="0,0,4,0" FontWeight="SemiBold" FontSize="11.5"/>
-                <Button x:Name="BtnCs2Config" Click="BtnCs2Config_Click" Content="⚙ Конфиг" Background="#13252C" Foreground="#67E8F9" Padding="7,5" BorderThickness="0" Margin="0,0,4,0" FontWeight="SemiBold" FontSize="11.5"/>
-                <Button x:Name="BtnUpdateApp" Click="BtnUpdateApp_Click" Content="↻ Обновить" Background="#162235" Foreground="#38BDF8" Padding="7,5" BorderThickness="0" Margin="0,0,2,0" FontWeight="SemiBold" FontSize="11.5"/>
-                <Button x:Name="BtnUpdateInfo" Click="BtnUpdateInfo_Click" Content="📋" ToolTip="Описание последнего обновления (дата, время, список изменений)" Background="#162235" Foreground="#F59E0B" Width="26" Padding="0,5" BorderThickness="0" Margin="0,0,4,0" FontWeight="Bold"/>
-                <Button x:Name="BtnAiAudit" Click="BtnAiAudit_Click" Content="⚡ ИИ-Чат" Background="#2B2110" Foreground="{StaticResource AccentGold}" Padding="8,5" BorderThickness="0" Margin="0,0,6,0" FontWeight="Bold" FontSize="11.5"/>
-                <Button x:Name="BtnMinimize" Click="BtnMinimize_Click" Width="28" Height="28" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextMuted}" Content="—"/>
-                <Button x:Name="BtnMaximize" Click="BtnMaximize_Click" Width="28" Height="28" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextMuted}" Content="□" ToolTip="На весь экран / Восстановить"/>
-                <Button x:Name="BtnClose" Click="BtnClose_Click" Width="28" Height="28" Background="#1F1517" BorderThickness="0" Foreground="#F87171" Content="✕" FontWeight="Bold"/>
+                <Button x:Name="BtnBiosOptimizer" Click="BtnBiosOptimizer_Click" Content="💻 BIOS" ToolTip="Диагностика и рекомендации по настройке BIOS" Background="#2B2110" Foreground="#F59E0B" Padding="6,5" BorderThickness="0" Margin="0,0,3,0" FontWeight="Bold" FontSize="11"/>
+                <Button x:Name="BtnBustGame" Click="BtnBustGame_Click" Content="🚀 BUSTGAME" ToolTip="Автопоиск CS2 и игр, добавление своих игр (.exe) и автонастройка" Background="#26173B" Foreground="#FBBF24" BorderBrush="#F59E0B" BorderThickness="1" Padding="7,5" Margin="0,0,3,0" FontWeight="Bold" FontSize="11"/>
+                <Button x:Name="BtnCs2FpsOptimizer" Click="BtnCs2FpsOptimizer_Click" Content="🎮 CS2 FPS" ToolTip="Оптимизатор FPS и autoexec.cfg для CS2" Background="#162A24" Foreground="#34D399" Padding="6,5" BorderThickness="0" Margin="0,0,3,0" FontWeight="Bold" FontSize="11"/>
+                <Button x:Name="BtnNetworkOptimizer" Click="BtnNetworkOptimizer_Click" Content="🌐 Сеть" ToolTip="Оптимизация сети, QoS DSCP 46 и DNS" Background="#162235" Foreground="#38BDF8" Padding="6,5" BorderThickness="0" Margin="0,0,3,0" FontWeight="Bold" FontSize="11"/>
+                <Button x:Name="BtnPeripherals" Click="BtnPeripherals_Click" Content="🎧 Девайсы" ToolTip="Периферия (клавиатура, мышь, наушники, монитор) и драйверы" Background="#1E1833" Foreground="#C4B5FD" Padding="6,5" BorderThickness="0" Margin="0,0,3,0" FontWeight="Bold" FontSize="11"/>
+                <Button x:Name="BtnMouseTest" Click="BtnMouseTest_Click" Content="🎯 Hz/FPS" Background="#162235" Foreground="#A5B4FC" Padding="6,5" BorderThickness="0" Margin="0,0,3,0" FontWeight="SemiBold" FontSize="11"/>
+                <Button x:Name="BtnCs2Config" Click="BtnCs2Config_Click" Content="⚙ Конфиг" Background="#13252C" Foreground="#67E8F9" Padding="6,5" BorderThickness="0" Margin="0,0,3,0" FontWeight="SemiBold" FontSize="11"/>
+                <Button x:Name="BtnUpdateApp" Click="BtnUpdateApp_Click" Content="↻ Обновить" Background="#162235" Foreground="#38BDF8" Padding="6,5" BorderThickness="0" Margin="0,0,2,0" FontWeight="SemiBold" FontSize="11"/>
+                <Button x:Name="BtnUpdateInfo" Click="BtnUpdateInfo_Click" Content="📋" ToolTip="Описание последнего обновления (дата, время, список изменений)" Background="#162235" Foreground="#F59E0B" Width="25" Padding="0,5" BorderThickness="0" Margin="0,0,3,0" FontWeight="Bold"/>
+                <Button x:Name="BtnAboutApp" Click="BtnAboutApp_Click" Content="📖 Описание" ToolTip="Полное описание приложения CS2 CompReady и всех его возможностей" Background="#16213E" Foreground="#93C5FD" BorderBrush="#3B82F6" BorderThickness="1" Padding="7,5" Margin="0,0,3,0" FontWeight="Bold" FontSize="11"/>
+                <Button x:Name="BtnAiAudit" Click="BtnAiAudit_Click" Content="⚡ ИИ-Чат" Background="#2B2110" Foreground="{StaticResource AccentGold}" Padding="7,5" BorderThickness="0" Margin="0,0,4,0" FontWeight="Bold" FontSize="11"/>
+                <Button x:Name="BtnMinimize" Click="BtnMinimize_Click" Width="26" Height="28" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextMuted}" Content="—"/>
+                <Button x:Name="BtnMaximize" Click="BtnMaximize_Click" Width="26" Height="28" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextMuted}" Content="□" ToolTip="На весь экран / Восстановить"/>
+                <Button x:Name="BtnClose" Click="BtnClose_Click" Width="26" Height="28" Background="#1F1517" BorderThickness="0" Foreground="#F87171" Content="✕" FontWeight="Bold"/>
             </StackPanel>
         </Grid>
 
@@ -60,12 +61,12 @@
         <Border Grid.Row="1" Background="{StaticResource SurfaceDark}" BorderBrush="{StaticResource SurfaceBorder}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,6,0,6">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="2.4*"/>
-                    <ColumnDefinition Width="2.0*"/>
-                    <ColumnDefinition Width="2.05*"/>
+                    <ColumnDefinition Width="2.2*"/>
+                    <ColumnDefinition Width="1.85*"/>
+                    <ColumnDefinition Width="2.45*"/>
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                <StackPanel Grid.Column="0" Margin="0,0,12,0">
                     <TextBlock Text="КОНФИГУРАЦИЯ СИСТЕМЫ, BIOS И WINDOWS" Foreground="{StaticResource TextMuted}" FontSize="11" FontWeight="Bold" Margin="0,0,0,7"/>
                     <TextBlock x:Name="TxtCpu" Text="CPU: Сканирование..." Foreground="{StaticResource TextPrimary}" FontSize="12" Margin="0,0,0,3" TextTrimming="CharacterEllipsis"/>
                     <TextBlock x:Name="TxtGpu" Text="GPU: Сканирование..." Foreground="{StaticResource TextPrimary}" FontSize="12" Margin="0,0,0,3" TextTrimming="CharacterEllipsis"/>
@@ -78,7 +79,7 @@
                     <TextBlock x:Name="TxtNetworkWarning" Text="" Foreground="{StaticResource WarningAmber}" FontSize="11" TextWrapping="Wrap"/>
                 </StackPanel>
 
-                <Border Grid.Column="1" BorderBrush="{StaticResource SurfaceBorder}" BorderThickness="1,0,1,0" Padding="14,0">
+                <Border Grid.Column="1" BorderBrush="{StaticResource SurfaceBorder}" BorderThickness="1,0,1,0" Padding="12,0">
                     <StackPanel>
                         <Grid Margin="0,0,0,8">
                             <TextBlock Text="ЖИВОЙ ТЕСТ СЕТИ (15 ICMP ЗОНДОВ)" Foreground="{StaticResource TextMuted}" FontSize="11" FontWeight="Bold"/>
@@ -111,7 +112,7 @@
                     </StackPanel>
                 </Border>
 
-                <StackPanel Grid.Column="2" HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="14,0,0,0">
+                <StackPanel Grid.Column="2" HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="12,0,0,0">
                     <TextBlock Text="ИНДЕКС ГОТОВНОСТИ И АВТО-БУСТ" Foreground="{StaticResource TextMuted}" FontSize="11" FontWeight="Bold" HorizontalAlignment="Left" Margin="0,0,0,10"/>
 
                     <Grid VerticalAlignment="Center">
@@ -120,17 +121,25 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
 
-                        <Border x:Name="ReadinessCircleBorder" Grid.Column="0" Width="96" Height="96" CornerRadius="48" BorderBrush="{StaticResource AccentGold}" BorderThickness="3.5" Background="#161A24" VerticalAlignment="Center">
+                        <Border x:Name="ReadinessCircleBorder" Grid.Column="0" Width="90" Height="90" CornerRadius="45" BorderBrush="{StaticResource AccentGold}" BorderThickness="3.5" Background="#161A24" VerticalAlignment="Center">
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock x:Name="TxtReadinessScore" Text="--%" Foreground="{StaticResource AccentGold}" FontSize="25" FontWeight="Bold" HorizontalAlignment="Center"/>
-                                <TextBlock x:Name="TxtReadinessSubLabel" Text="CS2 READY" Foreground="{StaticResource TextMuted}" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="TxtReadinessScore" Text="--%" Foreground="{StaticResource AccentGold}" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="TxtReadinessSubLabel" Text="CS2 READY" Foreground="{StaticResource TextMuted}" FontSize="8.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Border>
 
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0,0,0">
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
                             <TextBlock x:Name="TxtPredictedScore" Text="Анализ системы..." Foreground="{StaticResource SuccessGreen}" FontSize="11.5" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,7"/>
-                            <Button x:Name="BtnBoostPc" Click="BtnBoostPc_Click" Content="🚀 БУСТ ПК" Background="{StaticResource AccentGold}" Foreground="#0B0D12" Padding="12,8" BorderThickness="0" FontSize="12" FontWeight="Bold" HorizontalAlignment="Stretch" Margin="0,0,0,6" ToolTip="Автоматически применяет максимум настроек ускорения (питание, CPU, сеть, TCPNoDelay, MMCSS, HAGS, ОЗУ, кэш) и поднимает режим готовности"/>
-                            <Button x:Name="BtnReadinessBreakdown" Click="BtnReadinessBreakdown_Click" Content="🔍 Что мешает 100%?" Background="#181F2E" Foreground="#93C5FD" Padding="10,5" BorderThickness="0" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Stretch"/>
+                            <Grid Margin="0,0,0,7" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="1.35*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BtnBoostPc" Grid.Column="0" Click="BtnBoostPc_Click" Height="36" VerticalAlignment="Center" Content="🚀 БУСТ ПК" Background="{StaticResource AccentGold}" Foreground="#0B0D12" Padding="8,4" BorderThickness="0" FontSize="11" FontWeight="Bold" HorizontalAlignment="Stretch" ToolTip="Автоматически применяет максимум настроек ускорения (питание, CPU, сеть, TCPNoDelay, MMCSS, HAGS, ОЗУ, кэш) и поднимает режим готовности"/>
+                                <Button x:Name="BtnSaveAndExit" Grid.Column="2" Click="BtnSaveAndExit_Click" Height="44" VerticalAlignment="Center" Content="💾 СОХРАНИТЬ И ВЫЙТИ" Background="#10B981" Foreground="#042117" BorderBrush="#34D399" BorderThickness="1.5" Padding="10,6" FontSize="12" FontWeight="Bold" HorizontalAlignment="Stretch" ToolTip="Сохраняет все применённые настройки и профиль для этого ПК, затем полностью закрывает программу (0% нагрузки в фоне)"/>
+                            </Grid>
+                            <Button x:Name="BtnReadinessBreakdown" Click="BtnReadinessBreakdown_Click" Height="25" Content="🔍 Что мешает 100%?" Background="#181F2E" Foreground="#93C5FD" Padding="10,4" BorderThickness="0" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Stretch"/>
                         </StackPanel>
                     </Grid>
                 </StackPanel>

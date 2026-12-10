@@ -23,9 +23,22 @@ namespace CS2CompReady.Services
         public string? SuggestedWingetId { get; set; }
         public string VendorDownloadUrl { get; set; } = "";
         public string VendorDownloadLabel { get; set; } = "";
-        public string CatalogSearchUrl => string.IsNullOrWhiteSpace(HardwareId)
-            ? "https://www.catalog.update.microsoft.com/"
-            : $"https://www.catalog.update.microsoft.com/Search.aspx?q={Uri.EscapeDataString(HardwareId)}";
+        public string CatalogSearchUrl
+        {
+            get
+            {
+                if (HardwareId.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase) ||
+                    HardwareId.StartsWith("USB\\", StringComparison.OrdinalIgnoreCase) ||
+                    HardwareId.StartsWith("HDAUDIO\\", StringComparison.OrdinalIgnoreCase))
+                {
+                    return $"https://www.catalog.update.microsoft.com/Search.aspx?q={Uri.EscapeDataString(HardwareId)}";
+                }
+                string query = !string.IsNullOrWhiteSpace(DeviceName) ? DeviceName : HardwareId;
+                return string.IsNullOrWhiteSpace(query)
+                    ? "https://www.catalog.update.microsoft.com/"
+                    : $"https://www.catalog.update.microsoft.com/Search.aspx?q={Uri.EscapeDataString(query)}";
+            }
+        }
     }
 
     public class DriverStatusResult
@@ -69,17 +82,27 @@ namespace CS2CompReady.Services
                         string rawDate = obj["DriverDate"]?.ToString() ?? "";
                         string formattedDate = rawDate.Length >= 8 ? $"{rawDate.Substring(0, 4)}-{rawDate.Substring(4, 2)}-{rawDate.Substring(6, 2)}" : "—";
 
-                        bool isBasicDisplay = name.Contains("Basic", StringComparison.OrdinalIgnoreCase)
-                                           || name.Contains("Базовый видеоадаптер", StringComparison.OrdinalIgnoreCase);
+                        bool isVirtualWindowsFallback =
+                            hwId.StartsWith("ROOT\\", StringComparison.OrdinalIgnoreCase) ||
+                            name.Equals("Microsoft Basic Display Driver", StringComparison.OrdinalIgnoreCase) ||
+                            name.Equals("Microsoft Basic Render Driver", StringComparison.OrdinalIgnoreCase);
+
+                        bool isBasicDisplayAdapter = !isVirtualWindowsFallback &&
+                            (name.Contains("Basic Display Adapter", StringComparison.OrdinalIgnoreCase)
+                             || name.Contains("Базовый видеоадаптер", StringComparison.OrdinalIgnoreCase)
+                             || (cat == "Видеокарта" && name.Contains("Basic", StringComparison.OrdinalIgnoreCase)));
 
                         string? winget = DetectVendorPackage(hwId, name, mfg);
                         var (vendorUrl, vendorLabel) = ResolveVendorDownloadUrl(hwId, name, mfg, cat);
                         string icon = ResolveDeviceIcon(cls, cat, name, hwId);
-                        bool needsAttention = isBasicDisplay || (cat == "Видеокарта" && mfg.Contains("Microsoft", StringComparison.OrdinalIgnoreCase));
+                        bool needsAttention = isBasicDisplayAdapter ||
+                            (!isVirtualWindowsFallback && cat == "Видеокарта" && mfg.Contains("Microsoft", StringComparison.OrdinalIgnoreCase));
 
-                        string status = isBasicDisplay
-                            ? "КРИТИЧНО: Базовый драйвер Microsoft (нужен драйвер GPU!)"
-                            : needsAttention ? "Рекомендуется фирменный драйвер" : "Установлен";
+                        string status = isBasicDisplayAdapter
+                            ? "КРИТИЧНО: Базовый видеоадаптер Microsoft (нужен драйвер NVIDIA/AMD/Intel!)"
+                            : isVirtualWindowsFallback
+                                ? "Системный компонент Windows (норма)"
+                                : needsAttention ? "Рекомендуется фирменный драйвер" : "Установлен";
 
                         list.Add(new DetectedDeviceInfo
                         {
@@ -239,12 +262,21 @@ namespace CS2CompReady.Services
             if (combined.Contains("ASUS"))
                 return ("https://www.asus.com/support/download-center/", "Центр загрузок ASUS");
 
-            string fallback = string.IsNullOrWhiteSpace(hwId)
-                ? $"https://www.google.com/search?q={Uri.EscapeDataString(name + " driver download")}"
-                : $"https://www.catalog.update.microsoft.com/Search.aspx?q={Uri.EscapeDataString(hwId)}";
-            string fallbackLabel = string.IsNullOrWhiteSpace(hwId)
-                ? $"Поиск драйвера для {name}"
-                : $"Microsoft Update Catalog ({hwId})";
+            if (combined.Contains("BASIC DISPLAY DRIVER") || combined.Contains("BASIC RENDER DRIVER") || hwId.StartsWith("ROOT\\", StringComparison.OrdinalIgnoreCase))
+            {
+                return ("https://www.catalog.update.microsoft.com/Search.aspx?q=" + Uri.EscapeDataString(name), $"Поиск компонента в Microsoft Update ({name})");
+            }
+
+            bool isPhysicalBusId = hwId.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase)
+                                || hwId.StartsWith("USB\\", StringComparison.OrdinalIgnoreCase)
+                                || hwId.StartsWith("HDAUDIO\\", StringComparison.OrdinalIgnoreCase);
+
+            string fallback = isPhysicalBusId
+                ? $"https://www.catalog.update.microsoft.com/Search.aspx?q={Uri.EscapeDataString(hwId)}"
+                : $"https://www.google.com/search?q={Uri.EscapeDataString(name + " " + mfg + " driver download")}";
+            string fallbackLabel = isPhysicalBusId
+                ? $"Microsoft Update Catalog ({hwId})"
+                : $"Поиск драйвера для {name}";
             return (fallback, fallbackLabel);
         }
 

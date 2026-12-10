@@ -21,6 +21,7 @@ import {
   Mouse,
   RotateCcw,
   Rocket,
+  Save,
 } from 'lucide-react';
 
 interface DiagnosticBlockProps {
@@ -35,6 +36,7 @@ interface DiagnosticBlockProps {
   onOpenImportModal: () => void;
   onResetWindowsReport?: () => void;
   onBoostPc?: () => void;
+  onSaveAndExit?: () => void;
   isOptimized: boolean;
   readinessScore: number;
 }
@@ -51,6 +53,7 @@ export const DiagnosticBlock: React.FC<DiagnosticBlockProps> = ({
   onOpenImportModal,
   onResetWindowsReport,
   onBoostPc,
+  onSaveAndExit,
   isOptimized,
   readinessScore,
 }) => {
@@ -467,27 +470,51 @@ export const DiagnosticBlock: React.FC<DiagnosticBlockProps> = ({
             </div>
           </div>
 
-          <div className="mt-2 text-center w-full max-w-[200px]">
+          <div className="mt-2 text-center w-full max-w-[260px]">
             {isOptimized ? (
-              <span className="text-[11px] font-semibold text-emerald-400 flex items-center justify-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Буст-профиль применён
-              </span>
+              <>
+                <span className="text-[11px] font-semibold text-emerald-400 flex items-center justify-center gap-1 mb-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Буст-профиль применён
+                </span>
+                {onSaveAndExit && (
+                  <button
+                    onClick={onSaveAndExit}
+                    className="w-full py-2.5 px-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md border border-emerald-300"
+                    title="Сохраняет все настройки для этого ПК и полностью выгружает программу (0% нагрузки)"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>Сохранить и выйти</span>
+                  </button>
+                )}
+              </>
             ) : (
               <>
                 <span className="text-[11px] font-semibold text-emerald-400 block mb-1.5">
                   После буста будет: {predictedScore}%
                 </span>
-                {onBoostPc && (
-                  <button
-                    onClick={onBoostPc}
-                    className="w-full py-1.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-sm"
-                    title="Запустить автоматический буст и подготовку настроек ускорения CS2"
-                  >
-                    <Rocket className="w-3.5 h-3.5" />
-                    <span>БУСТ ПК → {predictedScore}%</span>
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {onBoostPc && (
+                    <button
+                      onClick={onBoostPc}
+                      className="flex-1 py-1.5 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] flex items-center justify-center gap-1 transition-all cursor-pointer shadow-sm whitespace-nowrap"
+                      title="Запустить автоматический буст и подготовку настроек ускорения CS2"
+                    >
+                      <Rocket className="w-3.5 h-3.5 shrink-0" />
+                      <span>БУСТ → {predictedScore}%</span>
+                    </button>
+                  )}
+                  {onSaveAndExit && (
+                    <button
+                      onClick={onSaveAndExit}
+                      className="flex-[1.25] py-2.5 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md border border-emerald-300 whitespace-nowrap"
+                      title="Сохраняет все настройки для этого ПК и закрывает программу (0% нагрузки)"
+                    >
+                      <Save className="w-3.5 h-3.5 shrink-0" />
+                      <span>Сохранить и выйти</span>
+                    </button>
+                  )}
+                </div>
               </>
             )}
             <span className="block text-[10px] text-slate-400 mt-1">

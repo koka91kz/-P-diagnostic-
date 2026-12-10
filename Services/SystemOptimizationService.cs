@@ -28,8 +28,94 @@ namespace CS2CompReady.Services
         public string GpuPreferenceStatus { get; set; } = "";
     }
 
+    public sealed class SavedPcProfile
+    {
+        public string SavedAtLocal { get; set; } = "";
+        public string Cpu { get; set; } = "";
+        public string Gpu { get; set; } = "";
+        public string Motherboard { get; set; } = "";
+        public string PowerSchemeName { get; set; } = "";
+        public int ReadinessScore { get; set; }
+        public bool TurboBoostActive { get; set; }
+        public string Cs2InstallDir { get; set; } = "";
+    }
+
     public class SystemOptimizationService
     {
+        private static readonly string SavedProfilePath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CS2CompReady",
+            "saved_pc_profile.json");
+
+        public SavedPcProfile? LoadSavedPcProfile()
+        {
+            try
+            {
+                if (!File.Exists(SavedProfilePath)) return null;
+                return System.Text.Json.JsonSerializer.Deserialize<SavedPcProfile>(File.ReadAllText(SavedProfilePath));
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public SavedPcProfile SavePcProfileSettings(HardwareSpecsResult? specs, int readinessScore)
+        {
+            var profile = new SavedPcProfile
+            {
+                SavedAtLocal = DateTime.Now.ToString("dd.MM.yyyy HH:mm"),
+                Cpu = specs?.Cpu ?? "Windows PC",
+                Gpu = specs?.Gpu ?? "",
+                Motherboard = specs?.Motherboard ?? "",
+                PowerSchemeName = specs?.ActivePowerSchemeName ?? "Высокая производительность",
+                ReadinessScore = readinessScore,
+                TurboBoostActive = specs?.IsTurboBoostActive ?? true,
+                Cs2InstallDir = new Cs2ConfigService().DetectCs2InstallDirectory() ?? ""
+            };
+
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(SavedProfilePath)!);
+                File.WriteAllText(
+                    SavedProfilePath,
+                    System.Text.Json.JsonSerializer.Serialize(profile, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }),
+                    System.Text.Encoding.UTF8);
+            }
+            catch { }
+
+            return profile;
+        }
+
+        public (PcBoostResult BoostResult, SavedPcProfile Profile, string? AutoexecPath) SaveAndPersistAllForPc(
+            HardwareSpecsResult? specs,
+            NetworkJitterResult? net,
+            int readinessScoreAfter,
+            bool hasBasicGpuDriver)
+        {
+            var boostResult = BoostPcForGaming(hasBasicGpuDriver);
+
+            string? autoexecSaved = null;
+            try
+            {
+                var cs2Cfg = new Cs2ConfigService();
+                string? cfgDir = cs2Cfg.DetectCs2CfgDirectory();
+                if (!string.IsNullOrWhiteSpace(cfgDir))
+                {
+                    string existingAutoexec = Path.Combine(cfgDir, "autoexec.cfg");
+                    if (!File.Exists(existingAutoexec))
+                    {
+                        string content = cs2Cfg.BuildAutoexec(specs, net, 0, 65);
+                        autoexecSaved = cs2Cfg.SaveAutoexecWithBackup(cfgDir, content);
+                    }
+                }
+            }
+            catch { }
+
+            var profile = SavePcProfileSettings(specs, readinessScoreAfter);
+            return (boostResult, profile, autoexecSaved);
+        }
+
         private const int SystemMemoryListInformation = 80;
         private const int MemoryPurgeStandbyList = 4;
 

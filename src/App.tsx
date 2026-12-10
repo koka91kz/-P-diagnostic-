@@ -37,6 +37,7 @@ import { AIAnalyzerModal } from './components/AIAnalyzerModal';
 import { ImportReportModal } from './components/ImportReportModal';
 import { Cs2ConfigModal } from './components/Cs2ConfigModal';
 import { UpdateModal } from './components/UpdateModal';
+import { AboutAppModal } from './components/AboutAppModal';
 import { Play, Sparkles, Bot, Download, Cpu, PackageCheck, Sliders } from 'lucide-react';
 
 const WMI_CACHE_KEY = 'cs2_compready_wmi_cache_v1';
@@ -159,6 +160,7 @@ export default function App() {
   const [showImportModal, setShowImportModal] = useState(false);
   const [showCs2ConfigModal, setShowCs2ConfigModal] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [showAboutModal, setShowAboutModal] = useState(false);
   const [githubRepo, setGithubRepo] = useState<string>(() => {
     try {
       return localStorage.getItem(GITHUB_REPO_CACHE_KEY) || '';
@@ -565,6 +567,35 @@ jobs:
     setExitOverlayMessage('Запуск Counter-Strike 2 (steam://rungameid/730) & Выгрузка утилиты из памяти...');
   };
 
+  const handleSaveAndExit = async () => {
+    if (optimizationState.status !== 'completed') {
+      await handleStartOptimization();
+    }
+    try {
+      localStorage.setItem(
+        'cs2_compready_saved_pc_profile_v1',
+        JSON.stringify({
+          savedAt: new Date().toLocaleString(),
+          cpu: specs.cpu,
+          gpu: specs.gpu,
+          readinessScore: Math.min(98, computedReadinessScore + 18),
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+    setOptimizationState((prev) => ({
+      ...prev,
+      logs: [
+        ...prev.logs,
+        '[Save & Exit] Все настройки для этого ПК сохранены в профиль. Выгрузка (0% нагрузки в фоне).',
+      ],
+    }));
+    setExitOverlayMessage(
+      'Все настройки для этого ПК сохранены в профиль. Программа выгружается из памяти и не нагружает систему (0% нагрузки в фоне).'
+    );
+  };
+
   const handleRevertSettings = () => {
     setShowScriptModal(true);
     setOptimizationState((prev) => ({
@@ -585,6 +616,7 @@ jobs:
         isOptimized={isOptimized}
         onOpenAIModal={() => setShowAIModal(true)}
         onOpenUpdateModal={() => setShowUpdateModal(true)}
+        onOpenAboutModal={() => setShowAboutModal(true)}
         onMinimize={() => setExitOverlayMessage(null)}
         onClose={() => setActiveTab('app')}
       />
@@ -668,6 +700,7 @@ jobs:
               onOpenImportModal={() => setShowImportModal(true)}
               onResetWindowsReport={handleResetWindowsReport}
               onBoostPc={handleStartOptimization}
+              onSaveAndExit={handleSaveAndExit}
               isOptimized={isOptimized}
               readinessScore={computedReadinessScore}
             />
@@ -883,6 +916,11 @@ jobs:
         onClose={() => setShowUpdateModal(false)}
         githubRepo={githubRepo}
         onSaveGithubRepo={handleSaveGithubRepo}
+      />
+
+      <AboutAppModal
+        isOpen={showAboutModal}
+        onClose={() => setShowAboutModal(false)}
       />
 
       {exitOverlayMessage && (

@@ -84,6 +84,11 @@ namespace CS2CompReady.Windows
             headerGrid.Children.Add(titleStack);
 
             var topButtons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var btnPickSteam = MakeButton("📂 Папка Steam", Color.FromRgb(0x13, 0x25, 0x2C), Color.FromRgb(0x67, 0xE8, 0xF9), true);
+            btnPickSteam.Margin = new Thickness(0, 0, 6, 0);
+            btnPickSteam.ToolTip = "Указать папку Steam (steam.exe), если она находится на другом диске";
+            btnPickSteam.Click += async (_, _) => await PickSteamFolderAsync();
+
             var btnAddGame = MakeButton("+ Добавить игру (.exe)", Color.FromRgb(0x16, 0x26, 0x3B), Color.FromRgb(0x38, 0xBD, 0xF8), true);
             btnAddGame.Margin = new Thickness(0, 0, 6, 0);
             btnAddGame.Click += BtnAddCustomGame_Click;
@@ -95,6 +100,7 @@ namespace CS2CompReady.Windows
             var btnOptimizeAll = MakeButton("🚀 Автонастройка всех игр", Color.FromRgb(0xF5, 0x9E, 0x0B), Color.FromRgb(0x0B, 0x0D, 0x12), true);
             btnOptimizeAll.Click += async (_, _) => await OptimizeAllGamesAsync();
 
+            topButtons.Children.Add(btnPickSteam);
             topButtons.Children.Add(btnAddGame);
             topButtons.Children.Add(btnRescan);
             topButtons.Children.Add(btnOptimizeAll);
@@ -321,10 +327,17 @@ namespace CS2CompReady.Windows
         private async Task ScanGamesAsync()
         {
             _txtCountHeader.Text = "⏳ Поиск CS2 и игр на всех дисках...";
-            AppendLocalLog("[Scan] Глубокое сканирование CS2, Steam, Epic Games, Riot и добавленных .exe...");
+            AppendLocalLog("[Scan] Глубокое сканирование CS2, Steam, Epic Games, Riot, ярлыков и реестра...");
 
             string? previousId = _selectedGame?.Id;
-            _games = await Task.Run(() => _gameService.DiscoverAllGames());
+            var scanResult = await Task.Run(() =>
+            {
+                var libs = Cs2ConfigService.GetAllSteamLibraryPaths();
+                var list = _gameService.DiscoverAllGames();
+                return (Libs: libs, Games: list);
+            });
+
+            _games = scanResult.Games;
 
             RenderGamesList();
             if (!string.IsNullOrWhiteSpace(previousId))
@@ -336,7 +349,48 @@ namespace CS2CompReady.Windows
                 SelectGame(_games.FirstOrDefault());
             }
 
-            AppendLocalLog($"[Scan] Найдено игр: {_games.Count}. CS2 найден: {(_games.Any(g => g.IsCs2) ? "Да" : "Нет (укажите cs2.exe вручную)")}");
+            if (scanResult.Libs.Count > 0)
+            {
+                AppendLocalLog($"[Steam] Найдено папок Steam ({scanResult.Libs.Count}): {string.Join(" | ", scanResult.Libs)}");
+            }
+            else
+            {
+                AppendLocalLog("[Steam] Папка Steam не обнаружена автоматически — нажмите «📂 Папка Steam» вверху и выберите steam.exe.");
+            }
+
+            AppendLocalLog($"[Scan] Найдено игр: {_games.Count}. CS2 найден: {(_games.Any(g => g.IsCs2) ? "Да" : "Нет (укажите cs2.exe или папку Steam)")}");
+        }
+
+        private async Task PickSteamFolderAsync()
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Выберите steam.exe (или любой файл в папке Steam)",
+                Filter = "Steam (steam.exe)|steam.exe|Игры / файлы (*.*)|*.*",
+                CheckFileExists = true
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            string? dir = Path.GetDirectoryName(dlg.FileName);
+            while (!string.IsNullOrWhiteSpace(dir))
+            {
+                if (Directory.Exists(Path.Combine(dir, "steamapps")) || File.Exists(Path.Combine(dir, "steam.exe")))
+                {
+                    Cs2ConfigService.SaveCustomSteamPath(dir);
+                    AppendLocalLog($"[Steam] Сохранена папка Steam: {dir}");
+                    _onLog($"[BUSTGAME] Указана папка Steam: {dir}");
+                    await ScanGamesAsync();
+                    return;
+                }
+                dir = Path.GetDirectoryName(dir);
+            }
+
+            string? fallback = Path.GetDirectoryName(dlg.FileName);
+            if (!string.IsNullOrWhiteSpace(fallback))
+            {
+                Cs2ConfigService.SaveCustomSteamPath(fallback);
+                await ScanGamesAsync();
+            }
         }
 
         private void RenderGamesList()
@@ -465,8 +519,8 @@ namespace CS2CompReady.Windows
         {
             var dlg = new OpenFileDialog
             {
-                Title = "Выберите исполняемый файл игры (.exe)",
-                Filter = "Исполняемые файлы игр (*.exe)|*.exe|Все файлы (*.*)|*.*",
+                Title = "Выберите файл игры (.exe) или ярлык (.url / .lnk)",
+                Filter = "Игры и ярлыки (*.exe;*.url;*.lnk)|*.exe;*.url;*.lnk|Все файлы (*.*)|*.*",
                 CheckFileExists = true
             };
 

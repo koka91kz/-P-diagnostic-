@@ -1,5 +1,5 @@
 import React from 'react';
-import { Minus, X, Code2, Monitor, Download, ShieldCheck, RefreshCw, ClipboardList } from 'lucide-react';
+import { Minus, X, Code2, Monitor, Download, ShieldCheck, RefreshCw, ClipboardList, BookOpen } from 'lucide-react';
 
 interface HeaderBarProps {
   activeTab: 'app' | 'code' | 'scripts';
@@ -9,6 +9,7 @@ interface HeaderBarProps {
   isOptimized: boolean;
   onOpenAIModal: () => void;
   onOpenUpdateModal: () => void;
+  onOpenAboutModal: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -19,6 +20,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   isOptimized,
   onOpenAIModal,
   onOpenUpdateModal,
+  onOpenAboutModal,
 }) => {
   return (
     <header className="min-h-12 bg-[#0c0e14] border-b border-[#1e2330] flex flex-wrap items-center justify-between gap-2 px-4 py-2 select-none shrink-0">
@@ -105,6 +107,15 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <ClipboardList className="w-3.5 h-3.5" />
           </button>
         </div>
+
+        <button
+          onClick={onOpenAboutModal}
+          className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md bg-blue-500/15 text-blue-300 border border-blue-500/30 hover:bg-blue-500/25 transition-all cursor-pointer whitespace-nowrap"
+          title="Полное описание приложения CS2 CompReady и всех функций"
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>Описание</span>
+        </button>
 
         <button
           onClick={onOpenAIModal}

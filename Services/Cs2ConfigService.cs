@@ -14,6 +14,26 @@ namespace CS2CompReady.Services
             "CS2CompReady",
             "cs2_path.txt");
 
+        private static readonly string CustomSteamPathFile = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CS2CompReady",
+            "steam_path.txt");
+
+        public static void SaveCustomSteamPath(string steamFolder)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(steamFolder)) return;
+                string clean = steamFolder.Trim().Trim('"').Replace('/', '\\');
+                if (Directory.Exists(Path.Combine(clean, "steamapps")) || File.Exists(Path.Combine(clean, "steam.exe")))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(CustomSteamPathFile)!);
+                    File.WriteAllText(CustomSteamPathFile, clean, Encoding.UTF8);
+                }
+            }
+            catch { }
+        }
+
         public static List<string> GetAllSteamLibraryPaths()
         {
             var libraries = new List<string>();
@@ -22,59 +42,189 @@ namespace CS2CompReady.Services
             {
                 if (string.IsNullOrWhiteSpace(p)) return;
                 string clean = p.Replace('/', '\\').Trim().Trim('"');
+                if (clean.EndsWith("\\steamapps", StringComparison.OrdinalIgnoreCase))
+                {
+                    clean = Directory.GetParent(clean)?.FullName ?? clean;
+                }
                 if (Directory.Exists(clean) && !libraries.Contains(clean, StringComparer.OrdinalIgnoreCase))
                     libraries.Add(clean);
             }
 
+            void AddSteamExeOrCmd(string? raw)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) return;
+                var m = Regex.Match(raw, @"([A-Za-z]:\\[^""*?<>|\r\n]+?steam\.exe)", RegexOptions.IgnoreCase);
+                if (m.Success)
+                {
+                    AddIfDir(Path.GetDirectoryName(m.Groups[1].Value));
+                }
+                else
+                {
+                    AddIfDir(raw);
+                }
+            }
+
+            // 0. Пользовательский сохранённый путь к Steam
             try
             {
-                AddIfDir(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string);
-                string? steamExe = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamExe", null) as string;
-                if (!string.IsNullOrWhiteSpace(steamExe)) AddIfDir(Path.GetDirectoryName(steamExe));
-                AddIfDir(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath", null) as string);
-                AddIfDir(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Valve\Steam", "InstallPath", null) as string);
+                if (File.Exists(CustomSteamPathFile))
+                {
+                    AddIfDir(File.ReadAllText(CustomSteamPathFile).Trim());
+                }
             }
             catch { }
 
+            // 1. Запущенный процесс Steam (steam.exe / steamwebhelper.exe)
+            try
+            {
+                foreach (var procName in new[] { "steam", "steamwebhelper" })
+                {
+                    foreach (var proc in System.Diagnostics.Process.GetProcessesByName(procName))
+                    {
+                        try
+                        {
+                            string? exe = proc.MainModule?.FileName;
+                            if (!string.IsNullOrWhiteSpace(exe))
+                            {
+                                string? dir = Path.GetDirectoryName(exe);
+                                if (!string.IsNullOrWhiteSpace(dir))
+                                {
+                                    // steamwebhelper лежит в ...\Steam\bin\cef\...\steamwebhelper.exe
+                                    var cur = new DirectoryInfo(dir);
+                                    for (int up = 0; up < 5 && cur != null; up++)
+                                    {
+                                        if (Directory.Exists(Path.Combine(cur.FullName, "steamapps")) ||
+                                            File.Exists(Path.Combine(cur.FullName, "steam.exe")))
+                                        {
+                                            AddIfDir(cur.FullName);
+                                            break;
+                                        }
+                                        cur = cur.Parent;
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                        finally { proc.Dispose(); }
+                    }
+                }
+            }
+            catch { }
+
+            // 2. Реестр Windows (HKCU, HKLM, HKCR и все SID пользователей в HKEY_USERS на случай UAC-разделения)
+            try
+            {
+                AddIfDir(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string);
+                AddSteamExeOrCmd(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamExe", null) as string);
+                AddIfDir(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath", null) as string);
+                AddIfDir(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Valve\Steam", "InstallPath", null) as string);
+                AddSteamExeOrCmd(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Classes\steam\Shell\Open\Command", "", null) as string);
+                AddSteamExeOrCmd(Registry.GetValue(@"HKEY_CLASSES_ROOT\steam\Shell\Open\Command", "", null) as string);
+                AddSteamExeOrCmd(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam", "UninstallString", null) as string);
+                AddSteamExeOrCmd(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Steam", "UninstallString", null) as string);
+
+                foreach (var sid in Registry.Users.GetSubKeyNames())
+                {
+                    if (sid.StartsWith(".", StringComparison.OrdinalIgnoreCase) || sid.EndsWith("_Classes", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    try
+                    {
+                        using var uSteam = Registry.Users.OpenSubKey($@"{sid}\Software\Valve\Steam");
+                        if (uSteam != null)
+                        {
+                            AddIfDir(uSteam.GetValue("SteamPath") as string);
+                            AddSteamExeOrCmd(uSteam.GetValue("SteamExe") as string);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            // 3. Поиск папок Steam и steamapps на глубине 1-2 по всем готовым дискам
             try
             {
                 foreach (var drive in DriveInfo.GetDrives())
                 {
                     if (!drive.IsReady || (drive.DriveType != DriveType.Fixed && drive.DriveType != DriveType.Removable)) continue;
                     string root = drive.RootDirectory.FullName;
-                    AddIfDir(Path.Combine(root, "Steam"));
-                    AddIfDir(Path.Combine(root, "Program Files (x86)", "Steam"));
-                    AddIfDir(Path.Combine(root, "Program Files", "Steam"));
-                    AddIfDir(Path.Combine(root, "SteamLibrary"));
-                    AddIfDir(Path.Combine(root, "Games", "Steam"));
-                    AddIfDir(Path.Combine(root, "Games", "SteamLibrary"));
-                    AddIfDir(Path.Combine(root, "Игры", "Steam"));
-                    AddIfDir(Path.Combine(root, "Игры", "SteamLibrary"));
+
+                    string[] directCandidates =
+                    {
+                        Path.Combine(root, "Steam"),
+                        Path.Combine(root, "Program Files (x86)", "Steam"),
+                        Path.Combine(root, "Program Files", "Steam"),
+                        Path.Combine(root, "SteamLibrary"),
+                        Path.Combine(root, "SteamGames"),
+                        Path.Combine(root, "Games", "Steam"),
+                        Path.Combine(root, "Games", "SteamLibrary"),
+                        Path.Combine(root, "Game", "Steam"),
+                        Path.Combine(root, "Игры", "Steam"),
+                        Path.Combine(root, "Игры", "SteamLibrary")
+                    };
+                    foreach (var c in directCandidates)
+                    {
+                        if (Directory.Exists(Path.Combine(c, "steamapps")) || File.Exists(Path.Combine(c, "steam.exe")))
+                            AddIfDir(c);
+                    }
+
+                    // Если на диске в корне лежит сама папка steamapps
+                    if (Directory.Exists(Path.Combine(root, "steamapps")))
+                        AddIfDir(root);
+
+                    // Быстрый просмотр папок верхнего уровня (depth 1 и 2) только на наличие steamapps / steam.exe
+                    foreach (var dir in Directory.EnumerateDirectories(root))
+                    {
+                        string folderName = Path.GetFileName(dir);
+                        if (folderName.Equals("Windows", StringComparison.OrdinalIgnoreCase) ||
+                            folderName.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase) ||
+                            folderName.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        try
+                        {
+                            if (Directory.Exists(Path.Combine(dir, "steamapps")) || File.Exists(Path.Combine(dir, "steam.exe")))
+                                AddIfDir(dir);
+
+                            foreach (var sub in Directory.EnumerateDirectories(dir))
+                            {
+                                if (Directory.Exists(Path.Combine(sub, "steamapps")) || File.Exists(Path.Combine(sub, "steam.exe")))
+                                    AddIfDir(sub);
+                            }
+                        }
+                        catch { }
+                    }
                 }
             }
             catch { }
 
-            // Читаем libraryfolders.vdf из каждой найденной папки Steam
+            // 4. Читаем libraryfolders.vdf (и в steamapps/, и в config/) из каждой найденной папки Steam
             for (int i = 0; i < libraries.Count; i++)
             {
                 string lib = libraries[i];
-                string vdfPath = Path.Combine(lib, "steamapps", "libraryfolders.vdf");
-                if (!File.Exists(vdfPath)) continue;
-
-                try
+                string[] vdfCandidates =
                 {
-                    string vdf = File.ReadAllText(vdfPath);
-                    foreach (Match m in Regex.Matches(vdf, "\"path\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase))
+                    Path.Combine(lib, "steamapps", "libraryfolders.vdf"),
+                    Path.Combine(lib, "config", "libraryfolders.vdf")
+                };
+
+                foreach (var vdfPath in vdfCandidates)
+                {
+                    if (!File.Exists(vdfPath)) continue;
+                    try
                     {
-                        AddIfDir(m.Groups[1].Value.Replace("\\\\", "\\"));
+                        string vdf = File.ReadAllText(vdfPath);
+                        foreach (Match m in Regex.Matches(vdf, "\"path\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase))
+                        {
+                            AddIfDir(m.Groups[1].Value.Replace("\\\\", "\\"));
+                        }
+                        foreach (Match m in Regex.Matches(vdf, "\"\\d+\"\\s+\"([A-Za-z]:[^\"*?<>|\r\n]+)\""))
+                        {
+                            AddIfDir(m.Groups[1].Value.Replace("\\\\", "\\"));
+                        }
                     }
-                    // Поддержка старого формата libraryfolders.vdf ("1" "D:\\SteamLibrary")
-                    foreach (Match m in Regex.Matches(vdf, "\"\\d+\"\\s+\"([A-Za-z]:\\\\\\\\[^\"]+)\""))
-                    {
-                        AddIfDir(m.Groups[1].Value.Replace("\\\\", "\\"));
-                    }
+                    catch { }
                 }
-                catch { }
             }
 
             return libraries;

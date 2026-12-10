@@ -82,6 +82,7 @@ namespace CS2CompReady.Services
         {
             var games = new List<BustGameProfile>();
             var cs2Service = new Cs2ConfigService();
+            var steamLibs = Cs2ConfigService.GetAllSteamLibraryPaths();
 
             // 1. Всегда первым ищем Counter-Strike 2 максимально глубоко
             string? cs2Root = cs2Service.DetectCs2InstallDirectory();
@@ -101,8 +102,8 @@ namespace CS2CompReady.Services
                 games.Add(cs2);
             }
 
-            // 2. Все игры из библиотек Steam (libraryfolders.vdf + appmanifest_*.acf)
-            foreach (var lib in Cs2ConfigService.GetAllSteamLibraryPaths())
+            // 2. Все игры из библиотек Steam (appmanifest_*.acf + сканирование steamapps\common\*)
+            foreach (var lib in steamLibs)
             {
                 string steamapps = Path.Combine(lib, "steamapps");
                 if (!Directory.Exists(steamapps)) continue;
@@ -116,19 +117,29 @@ namespace CS2CompReady.Services
                         string name = ExtractAcfValue(content, "name");
                         string installDirName = ExtractAcfValue(content, "installdir");
 
-                        if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(installDirName))
+                        if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(name))
                             continue;
-                        if (appId == "730") continue; // CS2 уже добавлена выше
                         if (IgnoredSteamTitles.Any(k => name.Contains(k, StringComparison.OrdinalIgnoreCase)))
                             continue;
 
-                        string fullDir = Path.Combine(steamapps, "common", installDirName);
-                        if (!Directory.Exists(fullDir)) continue;
+                        string fullDir = !string.IsNullOrWhiteSpace(installDirName)
+                            ? Path.Combine(steamapps, "common", installDirName)
+                            : "";
+                        if (!Directory.Exists(fullDir))
+                            fullDir = Path.Combine(steamapps, "common", name);
 
-                        string exe = PickPrimaryGameExe(fullDir, name);
-                        if (string.IsNullOrWhiteSpace(exe)) continue;
+                        string exe = "";
+                        if (appId == "730" && Directory.Exists(fullDir))
+                        {
+                            string candidate = Path.Combine(fullDir, "game", "bin", "win64", "cs2.exe");
+                            if (File.Exists(candidate)) exe = candidate;
+                        }
+                        if (string.IsNullOrWhiteSpace(exe) && Directory.Exists(fullDir))
+                        {
+                            exe = PickPrimaryGameExe(fullDir, name);
+                        }
 
-                        if (games.Any(g => g.Id == $"steam_{appId}" || g.ExePath.Equals(exe, StringComparison.OrdinalIgnoreCase)))
+                        if (games.Any(g => g.Id == $"steam_{appId}" || (!string.IsNullOrWhiteSpace(exe) && g.ExePath.Equals(exe, StringComparison.OrdinalIgnoreCase))))
                             continue;
 
                         var gProfile = new BustGameProfile
@@ -137,7 +148,7 @@ namespace CS2CompReady.Services
                             Name = name,
                             Platform = "Steam",
                             SteamAppId = appId,
-                            InstallDir = fullDir,
+                            InstallDir = Directory.Exists(fullDir) ? fullDir : "",
                             ExePath = exe
                         };
                         RefreshStatus(gProfile);
@@ -145,7 +156,56 @@ namespace CS2CompReady.Services
                     }
                     catch { }
                 }
+
+                // 2б. Прямой обход папок внутри steamapps\common (на случай отсутствия/повреждения .acf)
+                string commonDir = Path.Combine(steamapps, "common");
+                if (Directory.Exists(commonDir))
+                {
+                    foreach (var gameDir in Directory.EnumerateDirectories(commonDir))
+                    {
+                        try
+                        {
+                            string folderName = Path.GetFileName(gameDir);
+                            if (IgnoredSteamTitles.Any(k => folderName.Contains(k, StringComparison.OrdinalIgnoreCase)) ||
+                                folderName.Equals("Steamworks Shared", StringComparison.OrdinalIgnoreCase) ||
+                                folderName.StartsWith("_", StringComparison.OrdinalIgnoreCase))
+                                continue;
+
+                            if (games.Any(g => !string.IsNullOrWhiteSpace(g.InstallDir) && g.InstallDir.Equals(gameDir, StringComparison.OrdinalIgnoreCase)))
+                                continue;
+
+                            string exe = folderName.Contains("Counter-Strike Global Offensive", StringComparison.OrdinalIgnoreCase)
+                                ? Path.Combine(gameDir, "game", "bin", "win64", "cs2.exe")
+                                : "";
+                            if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
+                                exe = PickPrimaryGameExe(gameDir, folderName);
+
+                            if (string.IsNullOrWhiteSpace(exe)) continue;
+                            if (games.Any(g => g.ExePath.Equals(exe, StringComparison.OrdinalIgnoreCase))) continue;
+
+                            bool looksLikeCs2 = Path.GetFileName(exe).Equals("cs2.exe", StringComparison.OrdinalIgnoreCase);
+                            var extraSteam = new BustGameProfile
+                            {
+                                Id = looksLikeCs2 ? "steam_730" : $"steam_dir_{SanitizeId(folderName)}",
+                                Name = looksLikeCs2 ? "Counter-Strike 2" : folderName,
+                                Platform = "Steam",
+                                SteamAppId = looksLikeCs2 ? "730" : "",
+                                InstallDir = gameDir,
+                                ExePath = exe
+                            };
+                            RefreshStatus(extraSteam);
+                            games.Add(extraSteam);
+                        }
+                        catch { }
+                    }
+                }
             }
+
+            // 2в. Реестр Windows Uninstall (Steam App *) — ловит игры даже если libraryfolders.vdf недоступен
+            TryAddSteamAppsFromUninstallRegistry(games);
+
+            // 2г. Ярлыки Steam (.url) на Рабочем столе (находит установленные ярлыки Steam игр)
+            TryAddSteamUrlShortcutsFromDesktop(games);
 
             // 3. Epic Games Store (Manifests\*.item)
             try
@@ -233,16 +293,54 @@ namespace CS2CompReady.Services
         public BustGameProfile AddCustomGame(string exePath, string? customName = null)
         {
             string fullPath = Path.GetFullPath(exePath.Trim());
+            string ext = Path.GetExtension(fullPath);
+
+            // Если пользователь выбрал обычный ярлык Windows (.lnk) — извлекаем целевой .exe
+            if (ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                string resolvedLnk = ResolveLnkTargetPath(fullPath);
+                if (!string.IsNullOrWhiteSpace(resolvedLnk) && File.Exists(resolvedLnk))
+                {
+                    fullPath = resolvedLnk;
+                    ext = Path.GetExtension(fullPath);
+                }
+            }
+
             string resolvedName = !string.IsNullOrWhiteSpace(customName)
                 ? customName.Trim()
                 : ResolveFriendlyExeName(fullPath);
+
+            // Если пользователь выбрал ярлык Steam (.url) с Рабочего стола — извлекаем AppID и ищем настоящий .exe
+            string steamAppId = "";
+            if (ext.Equals(".url", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    string urlText = File.ReadAllText(fullPath);
+                    var idMatch = Regex.Match(urlText, @"steam://rungameid/(\d+)", RegexOptions.IgnoreCase);
+                    if (idMatch.Success) steamAppId = idMatch.Groups[1].Value;
+                }
+                catch { }
+                resolvedName = !string.IsNullOrWhiteSpace(customName)
+                    ? customName.Trim()
+                    : Path.GetFileNameWithoutExtension(fullPath);
+            }
+
+            if (!string.IsNullOrWhiteSpace(steamAppId))
+            {
+                string? realExe = ResolveSteamExeByAppId(steamAppId, resolvedName);
+                if (!string.IsNullOrWhiteSpace(realExe) && File.Exists(realExe))
+                {
+                    fullPath = realExe;
+                }
+            }
 
             var list = LoadCustomEntries();
             list.RemoveAll(x => x.ExePath.Equals(fullPath, StringComparison.OrdinalIgnoreCase));
 
             var entry = new CustomSavedGameEntry
             {
-                Id = "custom_" + Guid.NewGuid().ToString("N")[..8],
+                Id = !string.IsNullOrWhiteSpace(steamAppId) ? $"steam_{steamAppId}" : "custom_" + Guid.NewGuid().ToString("N")[..8],
                 Name = resolvedName,
                 ExePath = fullPath
             };
@@ -258,7 +356,8 @@ namespace CS2CompReady.Services
             {
                 Id = entry.Id,
                 Name = entry.Name,
-                Platform = "Custom",
+                Platform = !string.IsNullOrWhiteSpace(steamAppId) ? "Steam" : "Custom",
+                SteamAppId = steamAppId,
                 InstallDir = Path.GetDirectoryName(fullPath) ?? "",
                 ExePath = fullPath,
                 IsCustomAdded = true
@@ -323,6 +422,13 @@ namespace CS2CompReady.Services
             var logs = new List<string>();
             if (string.IsNullOrWhiteSpace(game.ExePath) || !File.Exists(game.ExePath))
             {
+                if (!string.IsNullOrWhiteSpace(game.SteamAppId))
+                {
+                    logs.Add($"✓ [{game.Name}] Применены системные настройки буста (Steam AppID {game.SteamAppId}).");
+                    logs.Add($"ℹ Чтобы также привязать дискретную GPU и приоритет .exe, укажите файл игры через «📂 Указать .exe».");
+                    return logs;
+                }
+
                 logs.Add($"✕ Не найден .exe для {game.Name}. Укажите путь вручную через «+ Добавить игру».");
                 return logs;
             }
@@ -496,17 +602,221 @@ namespace CS2CompReady.Services
             return "Не удалось определить исполняемый файл для запуска.";
         }
 
+        private static void TryAddSteamAppsFromUninstallRegistry(List<BustGameProfile> games)
+        {
+            string[] roots =
+            {
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+            };
+
+            foreach (var rootPath in roots)
+            {
+                try
+                {
+                    using var uninstall = Registry.LocalMachine.OpenSubKey(rootPath);
+                    if (uninstall == null) continue;
+
+                    foreach (var subName in uninstall.GetSubKeyNames())
+                    {
+                        if (!subName.StartsWith("Steam App ", StringComparison.OrdinalIgnoreCase)) continue;
+                        try
+                        {
+                            using var appKey = uninstall.OpenSubKey(subName);
+                            if (appKey == null) continue;
+
+                            string appId = subName.Substring("Steam App ".Length).Trim();
+                            string name = appKey.GetValue("DisplayName")?.ToString()?.Trim() ?? "";
+                            string loc = appKey.GetValue("InstallLocation")?.ToString()?.Trim() ?? "";
+
+                            if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(name)) continue;
+                            if (IgnoredSteamTitles.Any(k => name.Contains(k, StringComparison.OrdinalIgnoreCase))) continue;
+
+                            string exe = "";
+                            if (appId == "730" && !string.IsNullOrWhiteSpace(loc))
+                            {
+                                string candidate = Path.Combine(loc, "game", "bin", "win64", "cs2.exe");
+                                if (File.Exists(candidate)) exe = candidate;
+                            }
+                            if (string.IsNullOrWhiteSpace(exe) && !string.IsNullOrWhiteSpace(loc) && Directory.Exists(loc))
+                            {
+                                exe = PickPrimaryGameExe(loc, name);
+                            }
+
+                            var existing = games.FirstOrDefault(g => g.Id == $"steam_{appId}");
+                            if (existing != null)
+                            {
+                                if (string.IsNullOrWhiteSpace(existing.ExePath) && !string.IsNullOrWhiteSpace(exe))
+                                    existing.ExePath = exe;
+                                if (string.IsNullOrWhiteSpace(existing.InstallDir) && Directory.Exists(loc))
+                                    existing.InstallDir = loc;
+                                continue;
+                            }
+
+                            var profile = new BustGameProfile
+                            {
+                                Id = $"steam_{appId}",
+                                Name = name,
+                                Platform = "Steam",
+                                SteamAppId = appId,
+                                InstallDir = Directory.Exists(loc) ? loc : "",
+                                ExePath = exe
+                            };
+                            RefreshStatus(profile);
+                            games.Add(profile);
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void TryAddSteamUrlShortcutsFromDesktop(List<BustGameProfile> games)
+        {
+            var desktopDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void AddDesk(string? d) { if (!string.IsNullOrWhiteSpace(d) && Directory.Exists(d)) desktopDirs.Add(d); }
+
+            AddDesk(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+            AddDesk(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
+            try
+            {
+                string usersRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "..", "Users");
+                usersRoot = Path.GetFullPath(usersRoot);
+                if (Directory.Exists(usersRoot))
+                {
+                    foreach (var uDir in Directory.EnumerateDirectories(usersRoot))
+                    {
+                        AddDesk(Path.Combine(uDir, "Desktop"));
+                    }
+                }
+            }
+            catch { }
+
+            foreach (var desk in desktopDirs)
+            {
+                try
+                {
+                    foreach (var urlFile in Directory.EnumerateFiles(desk, "*.url", SearchOption.TopDirectoryOnly))
+                    {
+                        try
+                        {
+                            string txt = File.ReadAllText(urlFile);
+                            var m = Regex.Match(txt, @"steam://rungameid/(\d+)", RegexOptions.IgnoreCase);
+                            if (!m.Success) continue;
+
+                            string appId = m.Groups[1].Value;
+                            string gameName = Path.GetFileNameWithoutExtension(urlFile);
+                            if (IgnoredSteamTitles.Any(k => gameName.Contains(k, StringComparison.OrdinalIgnoreCase))) continue;
+
+                            if (games.Any(g => g.Id == $"steam_{appId}" || g.SteamAppId == appId))
+                                continue;
+
+                            string resolvedExe = ResolveSteamExeByAppId(appId, gameName) ?? "";
+                            var profile = new BustGameProfile
+                            {
+                                Id = $"steam_{appId}",
+                                Name = gameName,
+                                Platform = "Steam",
+                                SteamAppId = appId,
+                                InstallDir = !string.IsNullOrWhiteSpace(resolvedExe) ? (Path.GetDirectoryName(resolvedExe) ?? "") : "",
+                                ExePath = resolvedExe
+                            };
+                            games.Add(profile);
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static string? ResolveSteamExeByAppId(string appId, string gameName)
+        {
+            if (appId == "730")
+            {
+                string? cs2 = new Cs2ConfigService().DetectCs2ExePath();
+                if (!string.IsNullOrWhiteSpace(cs2)) return cs2;
+            }
+
+            foreach (var regPath in new[]
+            {
+                $@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App {appId}",
+                $@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Steam App {appId}"
+            })
+            {
+                try
+                {
+                    string? loc = Registry.GetValue(regPath, "InstallLocation", null) as string;
+                    if (!string.IsNullOrWhiteSpace(loc) && Directory.Exists(loc))
+                    {
+                        string exe = PickPrimaryGameExe(loc, gameName);
+                        if (!string.IsNullOrWhiteSpace(exe)) return exe;
+                    }
+                }
+                catch { }
+            }
+
+            foreach (var lib in Cs2ConfigService.GetAllSteamLibraryPaths())
+            {
+                string acf = Path.Combine(lib, "steamapps", $"appmanifest_{appId}.acf");
+                if (!File.Exists(acf)) continue;
+                try
+                {
+                    string content = File.ReadAllText(acf);
+                    string installDirName = ExtractAcfValue(content, "installdir");
+                    if (!string.IsNullOrWhiteSpace(installDirName))
+                    {
+                        string fullDir = Path.Combine(lib, "steamapps", "common", installDirName);
+                        if (Directory.Exists(fullDir))
+                        {
+                            string exe = PickPrimaryGameExe(fullDir, gameName);
+                            if (!string.IsNullOrWhiteSpace(exe)) return exe;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            return null;
+        }
+
+        private static string ResolveLnkTargetPath(string lnkPath)
+        {
+            try
+            {
+                string safe = lnkPath.Replace("'", "''");
+                string ps = $"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{safe}'); Write-Output $s.TargetPath";
+                string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(ps));
+                using var p = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -EncodedCommand {encoded}")
+                {
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                if (p == null) return "";
+                string output = p.StandardOutput.ReadToEnd().Trim();
+                p.WaitForExit(2500);
+                return output;
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
         private static void TryAddRiotGames(List<BustGameProfile> games)
         {
             try
             {
-                string[] candidates =
+                var candidates = new List<string>();
+                foreach (var drive in DriveInfo.GetDrives())
                 {
-                    @"C:\Riot Games\VALORANT\live\ShooterGame\Binaries\Win64\VALORANT-Win64-Shipping.exe",
-                    @"D:\Riot Games\VALORANT\live\ShooterGame\Binaries\Win64\VALORANT-Win64-Shipping.exe",
-                    @"C:\Riot Games\League of Legends\Game\League of Legends.exe",
-                    @"D:\Riot Games\League of Legends\Game\League of Legends.exe"
-                };
+                    if (!drive.IsReady || drive.DriveType != DriveType.Fixed) continue;
+                    string r = drive.RootDirectory.FullName;
+                    candidates.Add(Path.Combine(r, "Riot Games", "VALORANT", "live", "ShooterGame", "Binaries", "Win64", "VALORANT-Win64-Shipping.exe"));
+                    candidates.Add(Path.Combine(r, "Riot Games", "League of Legends", "Game", "League of Legends.exe"));
+                }
 
                 foreach (var path in candidates)
                 {
@@ -529,40 +839,66 @@ namespace CS2CompReady.Services
 
         private static string PickPrimaryGameExe(string dir, string gameName)
         {
-            try
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return "";
+            var allExes = new List<string>();
+            var queue = new Queue<(string Path, int Depth)>();
+            queue.Enqueue((dir, 0));
+
+            while (queue.Count > 0 && allExes.Count < 120)
             {
-                var allExes = Directory.EnumerateFiles(dir, "*.exe", SearchOption.AllDirectories)
-                    .Where(p => !IgnoredExeKeywords.Any(k => Path.GetFileName(p).Contains(k, StringComparison.OrdinalIgnoreCase)))
-                    .Take(80)
-                    .ToList();
-
-                if (allExes.Count == 0) return "";
-
-                string cleanName = Regex.Replace(gameName, "[^A-Za-z0-9]", "");
-                var best = allExes
-                    .Select(p =>
+                var (curDir, depth) = queue.Dequeue();
+                try
+                {
+                    foreach (var file in Directory.EnumerateFiles(curDir, "*.exe", SearchOption.TopDirectoryOnly))
                     {
-                        string fn = Path.GetFileNameWithoutExtension(p);
-                        string cleanFn = Regex.Replace(fn, "[^A-Za-z0-9]", "");
-                        long sz = 0;
-                        try { sz = new FileInfo(p).Length; } catch { }
-                        int score = 0;
-                        if (cleanName.Length > 2 && cleanFn.Contains(cleanName, StringComparison.OrdinalIgnoreCase)) score += 100;
-                        if (fn.Contains("Win64-Shipping", StringComparison.OrdinalIgnoreCase)) score += 80;
-                        if (p.Count(c => c == '\\') <= dir.Count(c => c == '\\') + 2) score += 20;
-                        if (sz > 5 * 1024 * 1024) score += 25;
-                        return (Path: p, Score: score, Size: sz);
-                    })
-                    .OrderByDescending(x => x.Score)
-                    .ThenByDescending(x => x.Size)
-                    .FirstOrDefault();
+                        string fn = Path.GetFileName(file);
+                        if (IgnoredExeKeywords.Any(k => fn.Contains(k, StringComparison.OrdinalIgnoreCase)))
+                            continue;
+                        allExes.Add(file);
+                    }
 
-                return best.Path ?? "";
+                    if (depth < 4)
+                    {
+                        foreach (var sub in Directory.EnumerateDirectories(curDir))
+                        {
+                            string subName = Path.GetFileName(sub);
+                            if (subName.Equals("_CommonRedist", StringComparison.OrdinalIgnoreCase) ||
+                                subName.Equals("DirectX", StringComparison.OrdinalIgnoreCase) ||
+                                subName.Equals("EasyAntiCheat", StringComparison.OrdinalIgnoreCase) ||
+                                subName.Equals("BattlEye", StringComparison.OrdinalIgnoreCase) ||
+                                subName.Equals("Redist", StringComparison.OrdinalIgnoreCase) ||
+                                subName.Equals("Installers", StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            queue.Enqueue((sub, depth + 1));
+                        }
+                    }
+                }
+                catch { }
             }
-            catch
-            {
-                return "";
-            }
+
+            if (allExes.Count == 0) return "";
+
+            string cleanName = Regex.Replace(gameName, "[^A-Za-z0-9]", "");
+            var best = allExes
+                .Select(p =>
+                {
+                    string fn = Path.GetFileNameWithoutExtension(p);
+                    string cleanFn = Regex.Replace(fn, "[^A-Za-z0-9]", "");
+                    long sz = 0;
+                    try { sz = new FileInfo(p).Length; } catch { }
+                    int score = 0;
+                    if (fn.Equals("cs2", StringComparison.OrdinalIgnoreCase)) score += 200;
+                    if (cleanName.Length > 2 && cleanFn.Contains(cleanName, StringComparison.OrdinalIgnoreCase)) score += 100;
+                    if (fn.Contains("Win64-Shipping", StringComparison.OrdinalIgnoreCase)) score += 80;
+                    if (p.Count(c => c == '\\') <= dir.Count(c => c == '\\') + 2) score += 20;
+                    if (sz > 5 * 1024 * 1024) score += 25;
+                    return (Path: p, Score: score, Size: sz);
+                })
+                .OrderByDescending(x => x.Score)
+                .ThenByDescending(x => x.Size)
+                .FirstOrDefault();
+
+            return best.Path ?? "";
         }
 
         private static string ResolveFriendlyExeName(string exePath)

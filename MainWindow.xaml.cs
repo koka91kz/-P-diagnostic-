@@ -60,6 +60,12 @@ namespace CS2CompReady
             _lastSpecs = await _diagService.GetHardwareSpecsAsync();
             ApplySpecsToUi(_lastSpecs);
 
+            var savedProfile = _optService.LoadSavedPcProfile();
+            if (savedProfile != null)
+            {
+                AppendLog($"[Profile] Загружен сохранённый профиль ПК от {savedProfile.SavedAtLocal} (индекс: {savedProfile.ReadinessScore}%, схема: {savedProfile.PowerSchemeName}).");
+            }
+
             await RunNetworkTestAsync();
             UpdateReadinessDisplay();
 
@@ -93,11 +99,36 @@ namespace CS2CompReady
             UpdateToggleDriversButtonLabel();
             if (_isDriversDrawerOpen) RenderDriversDrawer();
 
-            _ = Task.Run(() => new Cs2ConfigService().DetectCs2InstallDirectory()).ContinueWith(t =>
+            _ = Task.Run(() =>
             {
-                if (t.Status == TaskStatus.RanToCompletion && !string.IsNullOrWhiteSpace(t.Result))
+                var libs = Cs2ConfigService.GetAllSteamLibraryPaths();
+                var discovered = new BustGameService().DiscoverAllGames();
+                return (Libs: libs, Games: discovered);
+            }).ContinueWith(t =>
+            {
+                if (t.Status == TaskStatus.RanToCompletion)
                 {
-                    Dispatcher.Invoke(() => AppendLog($"[CS2] Игра найдена автоматически: {t.Result}"));
+                    var libs = t.Result.Libs;
+                    var games = t.Result.Games;
+                    Dispatcher.Invoke(() =>
+                    {
+                        if (games.Count > 0)
+                        {
+                            BtnBustGame.Content = $"🚀 BUSTGAME ({games.Count})";
+                            string sample = string.Join(", ", games.Take(4).Select(g => g.Name));
+                            if (games.Count > 4) sample += $" и ещё {games.Count - 4}";
+                            AppendLog($"[BUSTGAME] Автоматически найдено игр: {games.Count} ({sample}). Нажмите «🚀 BUSTGAME ({games.Count})» чтобы бустить.");
+                        }
+                        if (libs.Count > 0)
+                        {
+                            AppendLog($"[Steam] Обнаружены папки Steam: {string.Join(" | ", libs)}");
+                        }
+                        var cs2 = games.FirstOrDefault(g => g.IsCs2);
+                        if (cs2 != null && !string.IsNullOrWhiteSpace(cs2.ExePath))
+                        {
+                            AppendLog($"[CS2] Игра найдена автоматически: {cs2.ExePath}");
+                        }
+                    });
                 }
             });
 
@@ -220,6 +251,7 @@ namespace CS2CompReady
                 || _lastSpecs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase);
 
             BtnBoostPc.IsEnabled = false;
+            BtnSaveAndExit.IsEnabled = false;
             BtnBoostPc.Content = "⏳ Ускорение ПК...";
             BtnFixAllDefects.IsEnabled = false;
             BtnExecuteOptimization.IsEnabled = false;
@@ -247,9 +279,11 @@ namespace CS2CompReady
             UpdateReadinessDisplay();
 
             int scoreAfter = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
-            AppendLog($"[TURBO BOOST] Готово! Индекс готовности: {scoreBefore}% → {scoreAfter}%.");
+            _optService.SavePcProfileSettings(_lastSpecs, scoreAfter);
+            AppendLog($"[TURBO BOOST] Готово! Индекс готовности: {scoreBefore}% → {scoreAfter}%. Профиль ПК сохранён.");
 
             BtnBoostPc.IsEnabled = true;
+            BtnSaveAndExit.IsEnabled = true;
             BtnFixAllDefects.IsEnabled = true;
             BtnExecuteOptimization.Visibility = Visibility.Collapsed;
             BtnLaunchCS2AndExit.Visibility = Visibility.Visible;
@@ -267,6 +301,63 @@ namespace CS2CompReady
                 "🚀 БУСТ ПК — Готово",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
+        }
+
+        private async void BtnSaveAndExit_Click(object sender, RoutedEventArgs e)
+        {
+            if (_lastSpecs == null) return;
+
+            bool hasBasicGpu = _lastSpecs.HasBasicMicrosoftAdapter
+                || _lastSpecs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase);
+
+            BtnSaveAndExit.IsEnabled = false;
+            BtnSaveAndExit.Content = "⏳ Сохранение...";
+            BtnBoostPc.IsEnabled = false;
+            BtnFixAllDefects.IsEnabled = false;
+            BtnExecuteOptimization.IsEnabled = false;
+
+            AppendLog("[Save & Exit] Применение и сохранение всех оптимизаций для этого ПК...");
+            var savedTuple = await Task.Run(() =>
+            {
+                _backupService.CreateFullBackup();
+                return _optService.SaveAndPersistAllForPc(_lastSpecs, _lastNetwork, 0, hasBasicGpu);
+            });
+
+            foreach (var line in savedTuple.BoostResult.AppliedTweaks)
+            {
+                AppendLog($"  ✓ {line}");
+            }
+
+            foreach (var icon in new[] { TxtStep1Icon, TxtStep2Icon, TxtStep3Icon, TxtStep4Icon, TxtStep5Icon })
+            {
+                icon.Text = "✓";
+                icon.Foreground = (SolidColorBrush)FindResource("SuccessGreen");
+            }
+
+            _lastSpecs = await _diagService.GetHardwareSpecsAsync();
+            ApplySpecsToUi(_lastSpecs);
+            UpdateReadinessDisplay();
+
+            int scoreAfter = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
+            _optService.SavePcProfileSettings(_lastSpecs, scoreAfter);
+            AppendLog($"[Save & Exit] Все настройки для этого ПК сохранены (индекс: {scoreAfter}%). Закрытие программы (0% нагрузки в фоне).");
+
+            string autoexecNote = !string.IsNullOrWhiteSpace(savedTuple.AutoexecPath)
+                ? $"\n• Конфиг CS2 сохранён: {savedTuple.AutoexecPath}"
+                : "";
+
+            MessageBox.Show(
+                $"Все настройки для этого ПК применены и сохранены!\n\n" +
+                $"• Индекс готовности: {scoreAfter}%\n" +
+                $"• Применено системных оптимизаций: {savedTuple.BoostResult.AppliedTweaks.Count}\n" +
+                $"• Профиль ПК и точка восстановления сохранены{autoexecNote}\n\n" +
+                $"Программа сейчас полностью закроется и не будет нагружать компьютер (0% нагрузки в фоне).",
+                "💾 Настройки сохранены — Выход",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+
+            Application.Current.Shutdown();
+            Environment.Exit(0);
         }
 
         private async void BtnExecuteOptimization_Click(object sender, RoutedEventArgs e)
@@ -530,10 +621,24 @@ namespace CS2CompReady
             win.ShowDialog();
         }
 
+        private void BtnAboutApp_Click(object sender, RoutedEventArgs e)
+        {
+            var win = new AboutAppWindow { Owner = this };
+            win.ShowDialog();
+        }
+
         private void BtnBustGame_Click(object sender, RoutedEventArgs e)
         {
             var win = new BustGameWindow(_lastSpecs, _lastNetwork, msg => AppendLog(msg)) { Owner = this };
             win.ShowDialog();
+
+            _ = Task.Run(() => new BustGameService().DiscoverAllGames().Count).ContinueWith(t =>
+            {
+                if (t.Status == TaskStatus.RanToCompletion && t.Result > 0)
+                {
+                    Dispatcher.Invoke(() => BtnBustGame.Content = $"🚀 BUSTGAME ({t.Result})");
+                }
+            });
         }
 
         private void BtnCs2FpsOptimizer_Click(object sender, RoutedEventArgs e)

@@ -121,7 +121,7 @@ namespace CS2CompReady.Services
                         long adapterRam = 0;
                         try { if (obj["AdapterRAM"] != null) adapterRam = Convert.ToInt64(obj["AdapterRAM"]); } catch { }
 
-                        bool isBasicMicrosoft = name.Contains("Basic", StringComparison.OrdinalIgnoreCase)
+                        bool isBasicMicrosoft = name.Contains("Basic Display Adapter", StringComparison.OrdinalIgnoreCase)
                                              || name.Contains("Базовый видеоадаптер", StringComparison.OrdinalIgnoreCase);
 
                         if (isBasicMicrosoft)
