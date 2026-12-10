@@ -1,12 +1,25 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace CS2CompReady.Services
 {
+    public sealed class RunningUserAppInfo
+    {
+        public string ProcessName { get; set; } = "";
+        public string FriendlyName { get; set; } = "";
+        public string Category { get; set; } = "Программа";
+        public string WindowTitle { get; set; } = "";
+        public long MemoryMb { get; set; }
+        public int ProcessCount { get; set; }
+        public bool RecommendClose { get; set; }
+        public string ImpactNote { get; set; } = "";
+    }
+
     public class SystemOptimizationService
     {
         private const int SystemMemoryListInformation = 80;
@@ -32,7 +45,71 @@ namespace CS2CompReady.Services
             public int Attributes;
         }
 
-        private static readonly string[] HeavyUserApps = { "chrome", "msedge", "firefox", "opera", "qbittorrent", "utorrent", "epicgameslauncher" };
+        private sealed record KnownAppMeta(string FriendlyName, string Category, bool RecommendClose, string ImpactNote);
+
+        private static readonly Dictionary<string, KnownAppMeta> KnownApps = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["msedge"] = new("Microsoft Edge (браузер)", "Браузер", true, "Фоновые вкладки и процессы браузера расходуют ОЗУ и сеть"),
+            ["chrome"] = new("Google Chrome (браузер)", "Браузер", true, "Потребляет много ОЗУ и фоновый трафик"),
+            ["firefox"] = new("Mozilla Firefox (браузер)", "Браузер", true, "Открытые вкладки и кэш браузера занимают память"),
+            ["opera"] = new("Opera (браузер)", "Браузер", true, "Фоновые вкладки расходуют ОЗУ"),
+            ["opera_gx"] = new("Opera GX (браузер)", "Браузер", true, "Фоновые вкладки расходуют ОЗУ"),
+            ["browser"] = new("Яндекс Браузер", "Браузер", true, "Занимает ОЗУ и обновляется в фоне"),
+            ["brave"] = new("Brave (браузер)", "Браузер", true, "Открытые вкладки занимают оперативную память"),
+            ["vivaldi"] = new("Vivaldi (браузер)", "Браузер", true, "Открытые вкладки занимают оперативную память"),
+            ["qbittorrent"] = new("qBittorrent (торрент-клиент)", "Торрент / Сеть", true, "Раздачи и загрузки сильно повышают пинг и джиттер в CS2"),
+            ["utorrent"] = new("uTorrent (торрент-клиент)", "Торрент / Сеть", true, "Раздачи и загрузки сильно повышают пинг и джиттер в CS2"),
+            ["bittorrent"] = new("BitTorrent (торрент-клиент)", "Торрент / Сеть", true, "Раздачи и загрузки нагружают сеть и диск"),
+            ["mediaget"] = new("MediaGet (загрузчик)", "Торрент / Сеть", true, "Фоновая загрузка нагружает сеть и диск"),
+            ["epicgameslauncher"] = new("Epic Games Launcher", "Игровой лаунчер", true, "Может скачивать обновления игр в фоне"),
+            ["eadesktop"] = new("EA App (лаунчер)", "Игровой лаунчер", true, "Фоновые сервисы и загрузки обновлений"),
+            ["origin"] = new("Origin (лаунчер)", "Игровой лаунчер", true, "Фоновые загрузки игр"),
+            ["ubisoftconnect"] = new("Ubisoft Connect", "Игровой лаунчер", true, "Фоновые загрузки и оверлей"),
+            ["upc"] = new("Ubisoft Connect", "Игровой лаунчер", true, "Фоновые загрузки и оверлей"),
+            ["battlenet"] = new("Battle.net", "Игровой лаунчер", true, "Фоновый агент обновлений Blizzard"),
+            ["riotclientservices"] = new("Riot Client", "Игровой лаунчер", true, "Фоновые процессы лаунчера Riot"),
+            ["discord"] = new("Discord (голосовая связь)", "Связь / Голос", false, "Обычно нужен для общения с тиммейтами — галочка снята по умолчанию"),
+            ["telegram"] = new("Telegram (мессенджер)", "Мессенджер", false, "Важные переписки — галочка снята по умолчанию"),
+            ["whatsapp"] = new("WhatsApp", "Мессенджер", false, "Мессенджер — галочка снята по умолчанию"),
+            ["viber"] = new("Viber", "Мессенджер", false, "Мессенджер — галочка снята по умолчанию"),
+            ["skype"] = new("Skype", "Связь", false, "Голосовая/видеосвязь — галочка снята по умолчанию"),
+            ["obs64"] = new("OBS Studio (запись / стрим)", "Запись / Стрим", false, "Может идти запись или трансляция — галочка снята по умолчанию"),
+            ["obs32"] = new("OBS Studio (запись / стрим)", "Запись / Стрим", false, "Может идти запись или трансляция — галочка снята по умолчанию"),
+            ["streamlabs obs"] = new("Streamlabs Desktop", "Запись / Стрим", false, "Может идти запись или стрим — галочка снята по умолчанию"),
+            ["spotify"] = new("Spotify (музыка)", "Медиа", false, "Фоновая музыка — закройте только если мешает или тратит трафик"),
+            ["yandexmusic"] = new("Яндекс Музыка", "Медиа", false, "Фоновая музыка — галочка снята по умолчанию"),
+            ["winword"] = new("Microsoft Word (документ)", "Работа / Документ", false, "Могут быть несохранённые документы — галочка снята по умолчанию"),
+            ["excel"] = new("Microsoft Excel (таблица)", "Работа / Документ", false, "Могут быть несохранённые таблицы — галочка снята по умолчанию"),
+            ["powerpnt"] = new("Microsoft PowerPoint", "Работа / Документ", false, "Могут быть несохранённые слайды — галочка снята по умолчанию"),
+            ["code"] = new("Visual Studio Code", "Работа / Код", false, "Редактор кода — галочка снята по умолчанию"),
+            ["devenv"] = new("Visual Studio", "Работа / Код", false, "Среда разработки — галочка снята по умолчанию"),
+            ["photoshop"] = new("Adobe Photoshop", "Работа / Графика", false, "Графический редактор — галочка снята по умолчанию"),
+            ["notepad"] = new("Блокнот (Notepad)", "Работа / Текст", false, "Могут быть открыты заметки — галочка снята по умолчанию"),
+            ["notepad++"] = new("Notepad++", "Работа / Текст", false, "Текстовый редактор — галочка снята по умолчанию"),
+            ["anydesk"] = new("AnyDesk (удалённый доступ)", "Удалённый доступ", false, "Активная сессия удалённого доступа — галочка снята"),
+            ["teamviewer"] = new("TeamViewer (удалённый доступ)", "Удалённый доступ", false, "Активная сессия удалённого доступа — галочка снята"),
+        };
+
+        private static readonly HashSet<string> CriticalExcludedProcesses = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "idle", "system", "registry", "smss", "csrss", "wininit", "services", "lsass",
+            "svchost", "dwm", "explorer", "winlogon", "fontdrvhost", "sihost", "ctfmon",
+            "taskhostw", "runtimebroker", "searchhost", "searchindexer", "searchapp",
+            "shellexperiencehost", "startmenuexperiencehost", "textinputhost", "conhost",
+            "audiodg", "spoolsv", "dllhost", "taskmgr", "applicationframehost",
+            "systemsettings", "msmpeng", "nissrv", "securityhealthservice", "securityhealthsystray",
+            "nvcontainer", "nvdisplay.container", "nvidia web helper", "amdfendrsr", "atiesrxx",
+            "atieclxx", "igfxem", "igfxhk", "igfxtray", "razer central", "lghub_agent",
+            "cs2", "csgo", "steam", "steamservice", "steamwebhelper", "gameoverlayui",
+            "faceit", "faceitclient", "faceitservice", "vgtray", "vgc", "cs2compready"
+        };
+
+        private static readonly string[] HeavyUserApps =
+        {
+            "chrome", "msedge", "firefox", "opera", "opera_gx", "browser", "brave",
+            "qbittorrent", "utorrent", "bittorrent", "mediaget", "epicgameslauncher",
+            "eadesktop", "ubisoftconnect", "battlenet"
+        };
 
         public void ApplyPowerPlanAndUnparkCores()
         {
@@ -93,21 +170,176 @@ namespace CS2CompReady.Services
             var found = new List<string>();
             foreach (var name in HeavyUserApps)
             {
-                if (Process.GetProcessesByName(name).Any())
-                    found.Add(name);
+                var procs = Process.GetProcessesByName(name);
+                try
+                {
+                    if (procs.Length > 0) found.Add(name);
+                }
+                finally
+                {
+                    foreach (var p in procs) p.Dispose();
+                }
             }
             return found;
         }
 
+        public List<RunningUserAppInfo> GetRunningHeavyUserAppsDetailed()
+        {
+            int currentPid = Process.GetCurrentProcess().Id;
+            var grouped = new Dictionary<string, (long Bytes, int Count, string Title, string Description, bool HasWindow, bool IsWindowsDir)>(
+                StringComparer.OrdinalIgnoreCase);
+
+            var allProcesses = Process.GetProcesses();
+            foreach (var proc in allProcesses)
+            {
+                try
+                {
+                    if (proc.Id == currentPid) continue;
+                    string procName = proc.ProcessName ?? "";
+                    if (string.IsNullOrWhiteSpace(procName) || CriticalExcludedProcesses.Contains(procName)) continue;
+
+                    long wsBytes = 0;
+                    try { wsBytes = proc.WorkingSet64; } catch { }
+
+                    string title = "";
+                    bool hasWindow = false;
+                    try
+                    {
+                        hasWindow = proc.MainWindowHandle != IntPtr.Zero;
+                        if (!string.IsNullOrWhiteSpace(proc.MainWindowTitle))
+                        {
+                            title = proc.MainWindowTitle.Trim();
+                        }
+                    }
+                    catch { }
+
+                    string desc = "";
+                    bool isWindowsDir = false;
+                    try
+                    {
+                        string? exePath = proc.MainModule?.FileName;
+                        if (!string.IsNullOrWhiteSpace(exePath))
+                        {
+                            isWindowsDir = exePath.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows), StringComparison.OrdinalIgnoreCase);
+                            string? fileDesc = proc.MainModule?.FileVersionInfo?.FileDescription;
+                            if (!string.IsNullOrWhiteSpace(fileDesc)) desc = fileDesc.Trim();
+                        }
+                    }
+                    catch { }
+
+                    if (grouped.TryGetValue(procName, out var cur))
+                    {
+                        grouped[procName] = (
+                            cur.Bytes + wsBytes,
+                            cur.Count + 1,
+                            !string.IsNullOrWhiteSpace(cur.Title) ? cur.Title : title,
+                            !string.IsNullOrWhiteSpace(cur.Description) ? cur.Description : desc,
+                            cur.HasWindow || hasWindow,
+                            cur.IsWindowsDir && isWindowsDir
+                        );
+                    }
+                    else
+                    {
+                        grouped[procName] = (wsBytes, 1, title, desc, hasWindow, isWindowsDir);
+                    }
+                }
+                catch { }
+                finally
+                {
+                    try { proc.Dispose(); } catch { }
+                }
+            }
+
+            var result = new List<RunningUserAppInfo>();
+            foreach (var kv in grouped)
+            {
+                string procName = kv.Key;
+                var info = kv.Value;
+                long memoryMb = Math.Max(1, info.Bytes / (1024 * 1024));
+
+                bool isKnown = KnownApps.TryGetValue(procName, out var meta);
+                if (!isKnown)
+                {
+                    // Показываем неизвестные программы, только если у них есть открытое окно пользователя
+                    // или это ощутимое пользовательское приложение (>= 90 МБ ОЗУ не из системной папки Windows).
+                    if (!info.HasWindow && (info.IsWindowsDir || memoryMb < 90)) continue;
+                    if (info.IsWindowsDir && string.IsNullOrWhiteSpace(info.Title)) continue;
+                }
+
+                string friendly = meta != null
+                    ? meta.FriendlyName
+                    : (!string.IsNullOrWhiteSpace(info.Description) ? $"{info.Description} ({procName})" : procName);
+
+                string category = meta?.Category ?? (info.HasWindow ? "Открытое окно / Программа" : "Фоновая программа");
+                bool recommend = meta?.RecommendClose ?? false;
+                string note = meta?.ImpactNote ?? (info.HasWindow
+                    ? "Открытая программа — галочка снята по умолчанию, чтобы не потерять важные данные"
+                    : "Потребляет ОЗУ в фоне — отметьте галочкой только если хотите закрыть");
+
+                result.Add(new RunningUserAppInfo
+                {
+                    ProcessName = procName,
+                    FriendlyName = friendly,
+                    Category = category,
+                    WindowTitle = info.Title,
+                    MemoryMb = memoryMb,
+                    ProcessCount = info.Count,
+                    RecommendClose = recommend,
+                    ImpactNote = note
+                });
+            }
+
+            return result
+                .OrderByDescending(a => a.RecommendClose)
+                .ThenByDescending(a => a.MemoryMb)
+                .Take(25)
+                .ToList();
+        }
+
         public void CleanMemoryStandbyList(bool closeApprovedHeavyUserApps)
         {
-            if (closeApprovedHeavyUserApps)
+            CleanMemoryStandbyList(closeApprovedHeavyUserApps ? HeavyUserApps : Array.Empty<string>());
+        }
+
+        public (int ClosedCount, List<string> ClosedNames) CleanMemoryStandbyList(IEnumerable<string>? approvedProcessNamesToClose)
+        {
+            var closedNames = new List<string>();
+            int closedProcesses = 0;
+
+            if (approvedProcessNamesToClose != null)
             {
-                foreach (var name in HeavyUserApps)
+                var targets = approvedProcessNamesToClose
+                    .Where(n => !string.IsNullOrWhiteSpace(n) && !CriticalExcludedProcesses.Contains(n.Trim()))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                foreach (var name in targets)
                 {
-                    foreach (var p in Process.GetProcessesByName(name))
+                    bool sentToApp = false;
+                    var procs = Process.GetProcessesByName(name);
+                    try
                     {
-                        try { p.CloseMainWindow(); } catch { }
+                        foreach (var p in procs)
+                        {
+                            try
+                            {
+                                if (p.MainWindowHandle != IntPtr.Zero && p.CloseMainWindow())
+                                {
+                                    sentToApp = true;
+                                    closedProcesses++;
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                    finally
+                    {
+                        foreach (var p in procs) p.Dispose();
+                    }
+
+                    if (sentToApp)
+                    {
+                        closedNames.Add(name);
                     }
                 }
             }
@@ -117,6 +349,8 @@ namespace CS2CompReady.Services
                 int purgeCmd = MemoryPurgeStandbyList;
                 NtSetSystemInformation(SystemMemoryListInformation, ref purgeCmd, sizeof(int));
             }
+
+            return (closedProcesses, closedNames);
         }
 
         public void ApplyMMCSSAndMouseTweaks()

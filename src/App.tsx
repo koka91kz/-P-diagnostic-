@@ -74,7 +74,7 @@ const INITIAL_STEPS: OptimizationStep[] = [
     id: 4,
     title: 'Очистка кэша ОЗУ (Standby List) и мягкое освобождение фона',
     subtitle: 'Чистая память без системных конфликтов',
-    technicalDetails: 'Вызов NtSetSystemInformation (MemoryPurgeStandbyList) в C# или GC/WorkingSet и мягкое закрытие лишнего фона с подтверждением.',
+    technicalDetails: 'Показывает список открытых программ с размером ОЗУ и даёт выбрать галочками, что закрыть (а что оставить открытым), затем очищает Standby List.',
     status: 'pending',
     commandPreview: `NtSetSystemInformation(SystemMemoryListInformation, MemoryPurgeStandbyList)`,
     durationMs: 450,

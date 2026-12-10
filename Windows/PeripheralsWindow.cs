@@ -474,7 +474,8 @@ namespace CS2CompReady.Windows
 
             var drvBottom = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
             drvBottom.Children.Add(CreateActionButton("↻ Пересканировать устройства", Color.FromRgb(0x1B, 0x22, 0x32), Colors.White, async () => await RescanDriversAsync()));
-            drvBottom.Children.Add(CreateActionButton("🌐 Скачать драйвер в Microsoft Catalog (выбранное)", Color.FromRgb(0x16, 0x26, 0x3B), Color.FromRgb(0x38, 0xBD, 0xF8), () => OpenCatalogForSelected()));
+            drvBottom.Children.Add(CreateActionButton("🌐 Сайт производителя (скачать)", Color.FromRgb(0x16, 0x2C, 0x46), Color.FromRgb(0x34, 0xD3, 0x99), () => OpenVendorSiteForSelected()));
+            drvBottom.Children.Add(CreateActionButton("📁 Catalog (выбранное)", Color.FromRgb(0x16, 0x26, 0x3B), Color.FromRgb(0x38, 0xBD, 0xF8), () => OpenCatalogForSelected()));
 
             _btnUpdateAllDrivers = CreateActionButton("⬇ Обновить ВСЕ драйверы (Мышь, Клава, Монитор, Наушники)", Color.FromRgb(0x10, 0xB9, 0x81), Colors.White, async () => await UpdateAllPeripheralDriversAsync());
             _btnUpdateAllDrivers.FontWeight = FontWeights.Bold;
@@ -600,7 +601,7 @@ namespace CS2CompReady.Windows
                     Foreground = d.NeedsAttention
                         ? new SolidColorBrush(Color.FromRgb(0xF8, 0x71, 0x71))
                         : new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0)),
-                    Content = $"{mark} [{d.Category}] {d.DeviceName} | Версия: {d.DriverVersion} ({d.DriverDate}) | {d.HardwareId} | {d.StatusLabel}{extra}"
+                    Content = $"{d.DeviceIcon} {mark} [{d.Category}] {d.DeviceName} | Версия: {d.DriverVersion} ({d.DriverDate}) | {d.HardwareId} | {d.StatusLabel}{extra}"
                 });
             }
 
@@ -615,6 +616,25 @@ namespace CS2CompReady.Windows
             RenderDriverList();
             LoadAllCurrentSettings();
             await _onRefreshMain();
+        }
+
+        private void OpenVendorSiteForSelected()
+        {
+            var filtered = GetFilteredDevices();
+            DetectedDeviceInfo? dev = null;
+            if (_lstDrivers.SelectedItem is ListBoxItem item && item.Tag is DetectedDeviceInfo info)
+                dev = info;
+            else
+                dev = filtered.FirstOrDefault(d => d.NeedsAttention) ?? filtered.FirstOrDefault();
+
+            if (dev == null)
+            {
+                MessageBox.Show("Устройство не найдено.", "Ссылка на драйвер", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            string url = string.IsNullOrWhiteSpace(dev.VendorDownloadUrl) ? dev.CatalogSearchUrl : dev.VendorDownloadUrl;
+            OpenExternal(url);
+            _onLog($"[Peripherals Drivers] Открыта страница скачивания драйвера для {dev.DeviceName}: {url}");
         }
 
         private void OpenCatalogForSelected()

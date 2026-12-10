@@ -1,6 +1,21 @@
 import React, { useState } from 'react';
-import { CheckCircle2, AlertCircle, RefreshCw, Layers, Upload } from 'lucide-react';
+import { CheckCircle2, AlertCircle, RefreshCw, ChevronDown, ChevronUp, Upload, Keyboard, Mouse, Monitor, Headphones, Wifi, Cpu, Gamepad2 } from 'lucide-react';
 import { DriverCenterState } from '../types';
+
+function getDeviceIcon(name: string) {
+  const n = name.toLowerCase();
+  if (n.includes('keyboard') || n.includes('клав')) return <Keyboard className="w-3.5 h-3.5 text-sky-400 shrink-0" />;
+  if (n.includes('mouse') || n.includes('мыш')) return <Mouse className="w-3.5 h-3.5 text-emerald-400 shrink-0" />;
+  if (n.includes('monitor') || n.includes('монит') || n.includes('display') && !n.includes('nvidia') && !n.includes('radeon') && !n.includes('intel'))
+    return <Monitor className="w-3.5 h-3.5 text-violet-400 shrink-0" />;
+  if (n.includes('nvidia') || n.includes('radeon') || n.includes('geforce') || n.includes('graphics') || n.includes('gpu'))
+    return <Gamepad2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />;
+  if (n.includes('audio') || n.includes('sound') || n.includes('realtek') || n.includes('head'))
+    return <Headphones className="w-3.5 h-3.5 text-pink-400 shrink-0" />;
+  if (n.includes('wi-fi') || n.includes('wifi') || n.includes('wireless') || n.includes('ethernet') || n.includes('lan'))
+    return <Wifi className="w-3.5 h-3.5 text-cyan-400 shrink-0" />;
+  return <Cpu className="w-3.5 h-3.5 text-slate-400 shrink-0" />;
+}
 
 interface DriverCenterBlockProps {
   driverState: DriverCenterState;
@@ -98,10 +113,10 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
           {driverState.items.length > 0 && (
             <button
               onClick={() => setShowDetails(!showDetails)}
-              className="text-[11px] text-slate-400 hover:text-slate-200 flex items-center gap-1 px-2.5 py-1 rounded hover:bg-[#1a202d] transition-colors cursor-pointer whitespace-nowrap"
+              className="text-[11px] text-sky-300 hover:text-white flex items-center gap-1 px-2.5 py-1 rounded bg-[#162235] hover:bg-[#1e2d45] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Layers className="w-3 h-3" />
-              <span>{showDetails ? 'Скрыть' : `Устройства (${driverState.items.length})`}</span>
+              {showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              <span>{showDetails ? 'Скрыть список' : `Драйверы (${driverState.items.length})`}</span>
             </button>
           )}
         </div>
@@ -115,13 +130,16 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
               className="bg-[#161a24] p-2.5 rounded-lg border border-[#202737] flex flex-col justify-between"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-slate-200 truncate" title={item.name}>
-                  {item.name}
-                </span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {getDeviceIcon(item.name)}
+                  <span className="font-semibold text-slate-200 truncate" title={item.name}>
+                    {item.name}
+                  </span>
+                </div>
                 {item.isUpToDate ? (
                   <span className="text-[10px] text-emerald-400 font-mono shrink-0">WHQL OK</span>
                 ) : (
-                  <span className="text-[10px] text-amber-400 font-mono shrink-0">Апдейт</span>
+                  <span className="text-[10px] text-amber-400 font-mono shrink-0">Обновить</span>
                 )}
               </div>
               <div className="text-[10px] text-slate-400 mt-1 flex justify-between">

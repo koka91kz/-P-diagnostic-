@@ -39,6 +39,10 @@ namespace CS2CompReady
         }
 
         private List<DetectedDeviceInfo> _lastDevices = new();
+        private List<string> _pendingWhqlNames = new();
+        private bool _isUpdatingWhql;
+        private bool _isDriversDrawerOpen;
+        private bool _showOnlyAttentionInDrawer;
 
         private async Task RunInitialDiagnosticsAsync()
         {
@@ -53,18 +57,20 @@ namespace CS2CompReady
             int issueDevices = _lastDevices.Count(d => d.NeedsAttention);
 
             var driverState = await _driverService.CheckDriversAsync();
+            _pendingWhqlNames = driverState.HasUpdates ? driverState.DeviceNames.ToList() : new List<string>();
             if (driverState.HasUpdates)
             {
                 TxtDriverIcon.Text = "▲";
                 TxtDriverIcon.Foreground = (SolidColorBrush)FindResource("WarningAmber");
                 TxtDriverSummary.Text = $"Устройств: {_lastDevices.Count} | Доступно {driverState.Updates.Count} WHQL обновлений: {string.Join(", ", driverState.DeviceNames)}";
                 BtnUpdateDrivers.Visibility = Visibility.Visible;
+                BtnUpdateDrivers.Content = $"⬇ Установить WHQL ({driverState.Updates.Count})";
             }
             else if (issueDevices > 0)
             {
                 TxtDriverIcon.Text = "!";
                 TxtDriverIcon.Foreground = (SolidColorBrush)FindResource("DangerRed");
-                TxtDriverSummary.Text = $"Распознано устройств: {_lastDevices.Count} · ВНИМАНИЕ: {issueDevices} без/со старым драйвером (откройте «Все драйверы»)";
+                TxtDriverSummary.Text = $"Распознано устройств: {_lastDevices.Count} · ВНИМАНИЕ: {issueDevices} без/со старым драйвером";
             }
             else
             {
@@ -72,6 +78,9 @@ namespace CS2CompReady
                 TxtDriverIcon.Foreground = (SolidColorBrush)FindResource("SuccessGreen");
                 TxtDriverSummary.Text = $"Распознано устройств (от мыши до монитора): {_lastDevices.Count} · GPU {_lastSpecs.GpuDriverVersion} · WHQL актуален";
             }
+
+            UpdateToggleDriversButtonLabel();
+            if (_isDriversDrawerOpen) RenderDriversDrawer();
 
             _ = PrefetchLatestReleaseInfoAsync();
         }
@@ -161,18 +170,28 @@ namespace CS2CompReady
             await ExecuteStepAsync(3, TxtStep3Icon, "Отключение NetworkThrottling, энергосбережения NIC, QoS DSCP 46 и DNS Flush",
                 () => _optService.ApplyNetworkQoSOptimizations());
 
-            var runningHeavyApps = _optService.GetRunningHeavyUserApps();
-            bool closeHeavyApps = false;
-            if (runningHeavyApps.Count > 0)
+            var runningApps = _optService.GetRunningHeavyUserAppsDetailed();
+            var appsToClose = new List<string>();
+            if (runningApps.Count > 0)
             {
-                var res = MessageBox.Show(
-                    $"Обнаружены фоновые программы, потребляющие ОЗУ/сеть:\n{string.Join(", ", runningHeavyApps)}\n\nМягко закрыть их перед очисткой кэша памяти?",
-                    "Подтверждение пользователя", MessageBoxButton.YesNo, MessageBoxImage.Question);
-                closeHeavyApps = res == MessageBoxResult.Yes;
+                var dlg = new BackgroundAppsWindow(runningApps) { Owner = this };
+                if (dlg.ShowDialog() == true)
+                {
+                    appsToClose = dlg.SelectedProcessNamesToClose;
+                }
+            }
+
+            if (appsToClose.Count > 0)
+            {
+                AppendLog($"[Step 4/5] Выбраны для мягкого закрытия: {string.Join(", ", appsToClose)}");
+            }
+            else if (runningApps.Count > 0)
+            {
+                AppendLog("[Step 4/5] Все фоновые программы оставлены открытыми по вашему выбору.");
             }
 
             await ExecuteStepAsync(4, TxtStep4Icon, "Очистка кэша Standby List (NtSetSystemInformation) и освобождение ОЗУ",
-                () => _optService.CleanMemoryStandbyList(closeHeavyApps));
+                () => _optService.CleanMemoryStandbyList(appsToClose));
 
             await ExecuteStepAsync(5, TxtStep5Icon, "Настройка MMCSS Games, Raw Input и отключение GameDVR",
                 () => _optService.ApplyMMCSSAndMouseTweaks());
@@ -400,18 +419,234 @@ namespace CS2CompReady
             win.ShowDialog();
         }
 
+        private void UpdateToggleDriversButtonLabel()
+        {
+            int updatesCount = _pendingWhqlNames.Count + _lastDevices.Count(d => d.NeedsAttention);
+            string arrow = _isDriversDrawerOpen ? "▴" : "▾";
+            if (_isUpdatingWhql)
+            {
+                BtnToggleDriversList.Content = $"{arrow} Обновляется ({_pendingWhqlNames.Count})";
+                BtnToggleDriversList.Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8));
+            }
+            else if (updatesCount > 0)
+            {
+                BtnToggleDriversList.Content = $"{arrow} Обновления ({updatesCount})";
+                BtnToggleDriversList.Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+            }
+            else
+            {
+                BtnToggleDriversList.Content = $"{arrow} Список ({_lastDevices.Count})";
+                BtnToggleDriversList.Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8));
+            }
+        }
+
+        private void BtnToggleDriversList_Click(object sender, RoutedEventArgs e)
+        {
+            _isDriversDrawerOpen = !_isDriversDrawerOpen;
+            DriversExpandPanel.Visibility = _isDriversDrawerOpen ? Visibility.Visible : Visibility.Collapsed;
+            UpdateToggleDriversButtonLabel();
+            if (_isDriversDrawerOpen) RenderDriversDrawer();
+        }
+
+        private void BtnFilterUpdatesOnly_Click(object sender, RoutedEventArgs e)
+        {
+            _showOnlyAttentionInDrawer = true;
+            RenderDriversDrawer();
+        }
+
+        private void BtnFilterAllDrivers_Click(object sender, RoutedEventArgs e)
+        {
+            _showOnlyAttentionInDrawer = false;
+            RenderDriversDrawer();
+        }
+
+        private void RenderDriversDrawer()
+        {
+            DriversDrawerListPanel.Children.Clear();
+
+            int attentionDevices = _lastDevices.Count(d => d.NeedsAttention);
+            int totalUpdates = _pendingWhqlNames.Count + attentionDevices;
+
+            TxtDriversDrawerInfo.Text = _isUpdatingWhql
+                ? $"Идёт обновление WHQL-драйверов ({_pendingWhqlNames.Count})... Не закрывайте программу."
+                : totalUpdates > 0
+                    ? $"Требуют внимания/обновления: {totalUpdates} | Всего устройств: {_lastDevices.Count}"
+                    : $"Все драйверы актуальны ✓ | Всего устройств: {_lastDevices.Count}";
+
+            BtnFilterUpdatesOnly.Background = new SolidColorBrush(_showOnlyAttentionInDrawer
+                ? Color.FromRgb(0x38, 0x29, 0x10)
+                : Color.FromRgb(0x1E, 0x29, 0x3B));
+            BtnFilterAllDrivers.Background = new SolidColorBrush(!_showOnlyAttentionInDrawer
+                ? Color.FromRgb(0x16, 0x2C, 0x46)
+                : Color.FromRgb(0x1E, 0x29, 0x3B));
+
+            foreach (var whqlName in _pendingWhqlNames)
+            {
+                string icon = DriverUpdateService.ResolveDeviceIcon("", "", whqlName);
+                string badge = _isUpdatingWhql ? "🔄 ОБНОВЛЯЕТСЯ СЕЙЧАС" : "⬇ НУЖНО ОБНОВИТЬ (WHQL)";
+                Color badgeColor = _isUpdatingWhql ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0xF5, 0x9E, 0x0B);
+                DriversDrawerListPanel.Children.Add(BuildDrawerRow(
+                    icon,
+                    whqlName,
+                    "Windows Update WHQL · готов к установке",
+                    badge,
+                    badgeColor,
+                    $"https://www.catalog.update.microsoft.com/Search.aspx?q={Uri.EscapeDataString(whqlName)}"));
+            }
+
+            var list = _showOnlyAttentionInDrawer
+                ? _lastDevices.Where(d => d.NeedsAttention).ToList()
+                : _lastDevices;
+
+            foreach (var d in list)
+            {
+                string badge = d.NeedsAttention ? "⚠ ТРЕБУЕТ ВНИМАНИЯ" : "✓ АКТУАЛЕН";
+                Color badgeColor = d.NeedsAttention
+                    ? Color.FromRgb(0xF8, 0x71, 0x71)
+                    : Color.FromRgb(0x10, 0xB9, 0x81);
+                string sub = $"[{d.Category}] Версия: {d.DriverVersion} ({d.DriverDate}) · {d.StatusLabel}";
+                string url = string.IsNullOrWhiteSpace(d.VendorDownloadUrl) ? d.CatalogSearchUrl : d.VendorDownloadUrl;
+                DriversDrawerListPanel.Children.Add(BuildDrawerRow(d.DeviceIcon, d.DeviceName, sub, badge, badgeColor, url));
+            }
+
+            if (DriversDrawerListPanel.Children.Count == 0)
+            {
+                DriversDrawerListPanel.Children.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = "Отлично! Драйверов, требующих срочного обновления, не найдено. Нажмите «Показать все устройства», чтобы увидеть полный список.",
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)),
+                    FontSize = 11.5,
+                    Margin = new Thickness(4, 6, 4, 6)
+                });
+            }
+        }
+
+        private System.Windows.Controls.Border BuildDrawerRow(
+            string icon,
+            string title,
+            string subtitle,
+            string badgeText,
+            Color badgeColor,
+            string downloadUrl)
+        {
+            var card = new System.Windows.Controls.Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(0x13, 0x17, 0x22)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x20, 0x27, 0x38)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(8, 5, 8, 5),
+                Margin = new Thickness(0, 0, 0, 4)
+            };
+
+            var row = new System.Windows.Controls.Grid();
+            row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+
+            var iconBox = new System.Windows.Controls.Border
+            {
+                Width = 26,
+                Height = 24,
+                CornerRadius = new CornerRadius(5),
+                Background = new SolidColorBrush(Color.FromRgb(0x1A, 0x22, 0x33)),
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            iconBox.Child = new System.Windows.Controls.TextBlock
+            {
+                Text = icon,
+                FontSize = 13,
+                Foreground = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            System.Windows.Controls.Grid.SetColumn(iconBox, 0);
+            row.Children.Add(iconBox);
+
+            var textStack = new System.Windows.Controls.StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            textStack.Children.Add(new System.Windows.Controls.TextBlock
+            {
+                Text = title,
+                Foreground = Brushes.White,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 11.5,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            textStack.Children.Add(new System.Windows.Controls.TextBlock
+            {
+                Text = subtitle,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
+                FontSize = 10,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            System.Windows.Controls.Grid.SetColumn(textStack, 1);
+            row.Children.Add(textStack);
+
+            var badgeTxt = new System.Windows.Controls.TextBlock
+            {
+                Text = badgeText,
+                Foreground = new SolidColorBrush(badgeColor),
+                FontSize = 10,
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 8, 0)
+            };
+            System.Windows.Controls.Grid.SetColumn(badgeTxt, 2);
+            row.Children.Add(badgeTxt);
+
+            var btnLink = new System.Windows.Controls.Button
+            {
+                Content = "🌐",
+                ToolTip = $"Открыть страницу скачивания: {downloadUrl}",
+                Width = 26,
+                Height = 22,
+                Padding = new Thickness(0),
+                Background = new SolidColorBrush(Color.FromRgb(0x16, 0x26, 0x3B)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)),
+                BorderThickness = new Thickness(0),
+                FontSize = 11
+            };
+            btnLink.Click += (_, _) =>
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(downloadUrl) { UseShellExecute = true });
+                    AppendLog($"[Drivers] Открыта ссылка для {title}: {downloadUrl}");
+                }
+                catch { }
+            };
+            System.Windows.Controls.Grid.SetColumn(btnLink, 3);
+            row.Children.Add(btnLink);
+
+            card.Child = row;
+            return card;
+        }
+
         private async void BtnUpdateDrivers_Click(object sender, RoutedEventArgs e)
         {
             BtnUpdateDrivers.IsEnabled = false;
+            BtnUpdateDrivers.Content = "⏳ Установка WHQL...";
             PrgDriverUpdate.Visibility = Visibility.Visible;
+            _isUpdatingWhql = true;
+            _isDriversDrawerOpen = true;
+            DriversExpandPanel.Visibility = Visibility.Visible;
+            UpdateToggleDriversButtonLabel();
+            RenderDriversDrawer();
+
             AppendLog("[Driver Center] Скачивание и установка WHQL пакетов через Windows Update API...");
 
             bool ok = await _driverService.DownloadAndInstallPendingDriversAsync(
                 p => Dispatcher.Invoke(() => PrgDriverUpdate.Value = p));
 
             PrgDriverUpdate.Visibility = Visibility.Collapsed;
+            _isUpdatingWhql = false;
+            _lastDevices = await _driverService.ScanAllDevicesAsync();
+
             if (ok)
             {
+                _pendingWhqlNames.Clear();
                 BtnUpdateDrivers.Visibility = Visibility.Collapsed;
                 TxtDriverIcon.Text = "✓";
                 TxtDriverIcon.Foreground = (SolidColorBrush)FindResource("SuccessGreen");
@@ -421,8 +656,12 @@ namespace CS2CompReady
             else
             {
                 BtnUpdateDrivers.IsEnabled = true;
+                BtnUpdateDrivers.Content = "↻ Повторить WHQL";
                 AppendLog("[Driver Center] Не удалось установить часть обновлений (возможно, требуется перезагрузка).");
             }
+
+            UpdateToggleDriversButtonLabel();
+            RenderDriversDrawer();
         }
 
         private void BtnLaunchCS2AndExit_Click(object sender, RoutedEventArgs e)
