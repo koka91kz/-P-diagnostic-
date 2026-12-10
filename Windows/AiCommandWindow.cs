@@ -1,255 +1,704 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using CS2CompReady.Services;
 
-namespace CS2CompReady.Windows
+namespace CS2CompReady.Services
 {
-    public class AiCommandWindow : Window
+    public sealed class AiProviderSettings
     {
-        private readonly AiAnalysisService _aiService;
-        private readonly SafeCommandService _cmdService;
-        private readonly DriverUpdateService _driverService;
-        private readonly HardwareSpecsResult? _specs;
-        private readonly NetworkJitterResult? _net;
-        private readonly List<DetectedDeviceInfo> _devices;
-        private readonly Func<Task> _onSystemChanged;
+        public bool GeminiEnabled { get; set; } = true;
+        public string GeminiApiKey { get; set; } = "";
+        public string GeminiModel { get; set; } = "gemini-2.5-flash";
 
-        private readonly TextBox _chatHistory;
-        private readonly TextBox _inputBox;
-        private readonly Border _proposalCard;
-        private readonly TextBlock _proposalTitle;
-        private readonly TextBlock _proposalCmd;
-        private SafeCommandProposal? _activeProposal;
+        public bool OpenAiEnabled { get; set; } = true;
+        public string OpenAiApiKey { get; set; } = "";
+        public string OpenAiBaseUrl { get; set; } = "https://api.openai.com/v1";
+        public string OpenAiModel { get; set; } = "gpt-4o-mini";
 
-        public AiCommandWindow(
-            AiAnalysisService aiService,
-            SafeCommandService cmdService,
-            DriverUpdateService driverService,
+        public bool OllamaEnabled { get; set; } = true;
+        public string OllamaBaseUrl { get; set; } = "http://localhost:11434";
+        public string OllamaModel { get; set; } = "llama3.2";
+    }
+
+    public class AiAnalysisService
+    {
+        private static readonly HttpClient Http = new()
+        {
+            Timeout = TimeSpan.FromSeconds(20)
+        };
+
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            WriteIndented = true
+        };
+
+        private static string SettingsDirectory =>
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "CS2CompReady");
+
+        private static string SettingsFilePath =>
+            Path.Combine(SettingsDirectory, "ai-providers.json");
+
+        public static AiProviderSettings LoadProviderSettings()
+        {
+            AiProviderSettings settings = new();
+
+            try
+            {
+                if (File.Exists(SettingsFilePath))
+                {
+                    string json = File.ReadAllText(SettingsFilePath);
+                    settings = JsonSerializer.Deserialize<AiProviderSettings>(json, JsonOptions)
+                               ?? new AiProviderSettings();
+                }
+            }
+            catch
+            {
+                settings = new AiProviderSettings();
+            }
+
+            // Сохраняем совместимость со старой версией приложения,
+            // которая записывала ключ в gemini_key.txt рядом с программой.
+            if (string.IsNullOrWhiteSpace(settings.GeminiApiKey))
+            {
+                try
+                {
+                    string legacyKeyPath = Path.Combine(AppContext.BaseDirectory, "gemini_key.txt");
+                    if (File.Exists(legacyKeyPath))
+                    {
+                        settings.GeminiApiKey = File.ReadAllText(legacyKeyPath).Trim();
+                    }
+                }
+                catch
+                {
+                    // Если старый файл недоступен, пробуем переменную окружения ниже.
+                }
+            }
+
+            settings.GeminiApiKey = FirstNonEmpty(
+                settings.GeminiApiKey,
+                Environment.GetEnvironmentVariable("GEMINI_API_KEY"));
+
+            settings.OpenAiApiKey = FirstNonEmpty(
+                settings.OpenAiApiKey,
+                Environment.GetEnvironmentVariable("OPENAI_API_KEY"));
+
+            settings.OpenAiBaseUrl = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("OPENAI_BASE_URL"),
+                settings.OpenAiBaseUrl,
+                "https://api.openai.com/v1");
+
+            settings.OpenAiModel = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("OPENAI_MODEL"),
+                settings.OpenAiModel,
+                "gpt-4o-mini");
+
+            settings.OllamaBaseUrl = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("OLLAMA_BASE_URL"),
+                settings.OllamaBaseUrl,
+                "http://localhost:11434");
+
+            settings.OllamaModel = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("OLLAMA_MODEL"),
+                settings.OllamaModel,
+                "llama3.2");
+
+            settings.GeminiModel = FirstNonEmpty(settings.GeminiModel, "gemini-2.5-flash");
+
+            return settings;
+        }
+
+        public static void SaveProviderSettings(AiProviderSettings settings)
+        {
+            if (settings == null)
+            {
+                throw new ArgumentNullException(nameof(settings));
+            }
+
+            Directory.CreateDirectory(SettingsDirectory);
+            string json = JsonSerializer.Serialize(settings, JsonOptions);
+            File.WriteAllText(SettingsFilePath, json, new UTF8Encoding(false));
+        }
+
+        public string BuildLocalReport(
             HardwareSpecsResult? specs,
             NetworkJitterResult? net,
-            List<DetectedDeviceInfo> devices,
-            Func<Task> onSystemChanged)
+            List<DetectedDeviceInfo>? devices = null)
         {
-            _aiService = aiService;
-            _cmdService = cmdService;
-            _driverService = driverService;
-            _specs = specs;
-            _net = net;
-            _devices = devices;
-            _onSystemChanged = onSystemChanged;
-
-            Title = "CS2 CompReady // Помощник ИИ и Команды (Safe-by-Design)";
-            Width = 820;
-            Height = 620;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x11, 0x17));
-
-            var root = new Grid { Margin = new Thickness(16) };
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            var quickPanel = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
-            AddQuickButton(quickPanel, "Помоги найти драйвер", "не могу найти драйвер помоги");
-            AddQuickButton(quickPanel, "Устранить все дефекты", "устрани все дефекты");
-            AddQuickButton(quickPanel, "Список программ", "покажи список программ");
-            AddQuickButton(quickPanel, "Полезное ПО (DX/C++)", "покажи полезные программы");
-            AddQuickButton(quickPanel, "Очистить TEMP-мусор", "очисти временные файлы");
-            AddQuickButton(quickPanel, "Автозагрузка", "проверь автозагрузку");
-            AddQuickButton(quickPanel, "Проверка Windows (SFC)", "проверь целостность windows");
-            AddQuickButton(quickPanel, "Откл. GameDVR", "отключи gamedvr");
-            AddQuickButton(quickPanel, "Очистить ОЗУ", "очисти озу");
-            AddQuickButton(quickPanel, "Разбор BIOS", "покажи bios");
-
-            var btnApiKey = new Button
+            if (specs == null)
             {
-                Content = "🔑 API-ключ Gemini",
-                Margin = new Thickness(0, 0, 6, 6),
-                Padding = new Thickness(10, 5, 10, 5),
-                Background = new SolidColorBrush(Color.FromRgb(0x23, 0x1C, 0x10)),
-                Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
-                BorderThickness = new Thickness(0)
-            };
-            btnApiKey.Click += (_, _) => PromptGeminiKey();
-            quickPanel.Children.Add(btnApiKey);
+                return "Диагностика еще не завершена.";
+            }
 
-            Grid.SetRow(quickPanel, 0);
-            root.Children.Add(quickPanel);
+            var sb = new StringBuilder();
+            sb.AppendLine("=== ПЕРСОНАЛЬНЫЙ ИИ-ПОМОЩНИК ПК И CS2 (SAFE-BY-DESIGN) ===");
+            sb.AppendLine($"CPU: {specs.Cpu} ({specs.CpuCores} физ. / {specs.LogicalProcessors} лог.)");
+            sb.AppendLine($"GPU: {specs.Gpu} ({specs.Vram}, Drv {specs.GpuDriverVersion})");
+            sb.AppendLine(
+                $"RAM: {specs.RamTotalGb} GB @ {specs.RamSpeedMhz} MHz " +
+                $"(свободно {specs.RamFreeGb:F1} GB) | Диск C: свободно {specs.SystemDriveFreeGb} GB");
+            sb.AppendLine($"Плата: {specs.Motherboard} | BIOS: {specs.BiosVersion}");
+            sb.AppendLine(
+                $"Windows: Питание={specs.ActivePowerSchemeName} | " +
+                $"GameDVR={(specs.GameDvrEnabled ? "ВКЛ" : "Выкл")} | " +
+                $"HAGS={(specs.HagsEnabled ? "ВКЛ" : "Выкл")}");
 
-            _chatHistory = new TextBox
+            if (net != null && net.SuccessfulProbes > 0)
             {
-                IsReadOnly = true,
-                TextWrapping = TextWrapping.Wrap,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Background = new SolidColorBrush(Color.FromRgb(0x0A, 0x0D, 0x12)),
-                Foreground = new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0x22, 0x29, 0x3A)),
-                FontFamily = new FontFamily("Consolas"),
-                FontSize = 12,
-                Padding = new Thickness(10),
-                Text = _aiService.BuildLocalReport(_specs, _net, _devices)
-            };
-            Grid.SetRow(_chatHistory, 1);
-            root.Children.Add(_chatHistory);
+                sb.AppendLine(
+                    $"Сеть ({specs.NetworkType}): Пинг {net.AvgPing:F1}ms | " +
+                    $"Jitter ±{net.Jitter:F2}ms | Потери {net.PacketLossPercent:F1}%");
+            }
 
-            _proposalCard = new Border
+            if (devices != null && devices.Count > 0)
             {
-                Visibility = Visibility.Collapsed,
-                Margin = new Thickness(0, 10, 0, 0),
-                Padding = new Thickness(12),
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromRgb(0x16, 0x1D, 0x2B)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
-                BorderThickness = new Thickness(1)
-            };
-            var cardGrid = new Grid();
-            cardGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            cardGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                List<DetectedDeviceInfo> broken = devices
+                    .Where(d => d.NeedsAttention)
+                    .ToList();
 
-            var cardInfo = new StackPanel();
-            _proposalTitle = new TextBlock { Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 12 };
-            _proposalCmd = new TextBlock { Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)), FontFamily = new FontFamily("Consolas"), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 10, 0) };
-            cardInfo.Children.Add(_proposalTitle);
-            cardInfo.Children.Add(_proposalCmd);
-            Grid.SetColumn(cardInfo, 0);
-            cardGrid.Children.Add(cardInfo);
+                sb.AppendLine(
+                    $"Распознано PnP-устройств (от мыши до монитора): {devices.Count} | " +
+                    $"Требуют внимания: {broken.Count}");
 
-            var btnExec = new Button
-            {
-                Content = "▶ Выполнить команду",
-                Background = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)),
-                Foreground = Brushes.White,
-                FontWeight = FontWeights.Bold,
-                Padding = new Thickness(14, 8, 14, 8),
-                BorderThickness = new Thickness(0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            btnExec.Click += async (_, _) => await ExecuteActiveProposalAsync();
-            Grid.SetColumn(btnExec, 1);
-            cardGrid.Children.Add(btnExec);
-            _proposalCard.Child = cardGrid;
-            Grid.SetRow(_proposalCard, 2);
-            root.Children.Add(_proposalCard);
+                foreach (DetectedDeviceInfo device in broken.Take(4))
+                {
+                    sb.AppendLine(
+                        $"  • [{device.Category}] {device.DeviceName} " +
+                        $"(ID: {device.HardwareId}) -> {device.StatusLabel}");
+                }
+            }
 
-            var inputGrid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
-            inputGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            inputGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            sb.AppendLine();
+            sb.AppendLine("ЧТО Я УМЕЮ (напишите простым языком ниже):");
+            sb.AppendLine(
+                "• Настройки ПК: «устрани все дефекты», «очисти мусор», " +
+                "«проверь автозагрузку», «проверь целостность windows»");
+            sb.AppendLine(
+                "• Установка только полезного/чистого ПО: «установи directx», " +
+                "«установи c++», «установи 7zip», «установи hwmonitor», " +
+                "«покажи полезные программы»");
+            sb.AppendLine("• Удаление лишнего: «список программ», «удали <название программы>»");
+            sb.AppendLine("• Драйверы: «не могу найти драйвер», «помоги с nvidia/мышкой/монитором»");
+            sb.AppendLine(
+                "• Защита: майнеры, вирусы, взломы и левые сайты ЗАБЛОКИРОВАНЫ " +
+                "на уровне ядра программы.");
 
-            _inputBox = new TextBox
-            {
-                Background = new SolidColorBrush(Color.FromRgb(0x13, 0x17, 0x22)),
-                Foreground = Brushes.White,
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0x2A, 0x34, 0x4B)),
-                Padding = new Thickness(10, 8, 10, 8),
-                FontSize = 12
-            };
-            _inputBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await SendPromptAsync(_inputBox.Text); };
-            Grid.SetColumn(_inputBox, 0);
-            inputGrid.Children.Add(_inputBox);
-
-            var btnSend = new Button
-            {
-                Content = "Спросить / Дать команду",
-                Margin = new Thickness(8, 0, 0, 0),
-                Padding = new Thickness(14, 8, 14, 8),
-                Background = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
-                Foreground = Brushes.Black,
-                FontWeight = FontWeights.Bold,
-                BorderThickness = new Thickness(0)
-            };
-            btnSend.Click += async (_, _) => await SendPromptAsync(_inputBox.Text);
-            Grid.SetColumn(btnSend, 1);
-            inputGrid.Children.Add(btnSend);
-
-            Grid.SetRow(inputGrid, 3);
-            root.Children.Add(inputGrid);
-
-            Content = root;
+            return sb.ToString();
         }
 
-        private void PromptGeminiKey()
+        public async Task<(string Reply, SafeCommandProposal? Suggested)> AskInteractiveAsync(
+            string question,
+            HardwareSpecsResult? specs,
+            NetworkJitterResult? net,
+            SafeCommandService cmdService,
+            List<DetectedDeviceInfo>? devices = null)
         {
-            string keyPath = Path.Combine(AppContext.BaseDirectory, "gemini_key.txt");
-            var dlg = new Window
+            string lower = question.ToLowerInvariant();
+
+            string? violation = cmdService.CheckSafetyViolation(question);
+            if (violation != null)
             {
-                Title = "Ключ Gemini AI (необязательно)",
-                Width = 440,
-                Height = 180,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Owner = this,
-                ResizeMode = ResizeMode.NoResize,
-                Background = new SolidColorBrush(Color.FromRgb(0x12, 0x15, 0x1D))
-            };
-            var p = new StackPanel { Margin = new Thickness(16) };
-            p.Children.Add(new TextBlock { Text = "Вставьте бесплатный Gemini API Key для живого ИИ-ответа прямо в окне:", Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
-            var tb = new TextBox { Text = File.Exists(keyPath) ? File.ReadAllText(keyPath).Trim() : "", Padding = new Thickness(6), Background = Brushes.Black, Foreground = Brushes.White };
-            p.Children.Add(tb);
-            var ok = new Button { Content = "Сохранить", Margin = new Thickness(0, 10, 0, 0), Padding = new Thickness(14, 6, 14, 6), HorizontalAlignment = HorizontalAlignment.Right, Background = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)), Foreground = Brushes.Black, FontWeight = FontWeights.Bold };
-            ok.Click += (_, _) => { File.WriteAllText(keyPath, tb.Text.Trim()); dlg.Close(); };
-            p.Children.Add(ok);
-            dlg.Content = p;
-            dlg.ShowDialog();
-        }
+                return ($"[ЗАЩИТА SAFE-BY-DESIGN]: {violation}", null);
+            }
 
-        private void AddQuickButton(WrapPanel panel, string label, string prompt)
-        {
-            var btn = new Button
+            AiProviderSettings settings = LoadProviderSettings();
+            SafeCommandProposal? proposal = null;
+            string driverDetails = "";
+
+            bool isDriverHelp =
+                lower.Contains("драйвер") ||
+                lower.Contains("не могу найти") ||
+                lower.Contains("помог") ||
+                lower.Contains("мыш") ||
+                lower.Contains("монитор") ||
+                lower.Contains("видео");
+
+            if (isDriverHelp &&
+                !lower.StartsWith("установ", StringComparison.Ordinal) &&
+                !lower.StartsWith("удал", StringComparison.Ordinal) &&
+                !lower.Contains("настройк"))
             {
-                Content = label,
-                Margin = new Thickness(0, 0, 6, 6),
-                Padding = new Thickness(10, 5, 10, 5),
-                Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x22, 0x32)),
-                Foreground = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1)),
-                BorderThickness = new Thickness(0)
-            };
-            btn.Click += async (_, _) => await SendPromptAsync(prompt);
-            panel.Children.Add(btn);
-        }
+                DetectedDeviceInfo? gpuIssue = devices?.FirstOrDefault(
+                    d => d.NeedsAttention && d.Category == "Видеокарта");
 
-        private async Task SendPromptAsync(string text)
-        {
-            string q = text.Trim();
-            if (string.IsNullOrWhiteSpace(q)) return;
-            _inputBox.Text = "";
-            AppendChat($"\n> Вы: {q}");
+                if (devices != null && devices.Count > 0)
+                {
+                    IEnumerable<DetectedDeviceInfo> relevant = devices
+                        .Where(d =>
+                            d.NeedsAttention ||
+                            d.Category == "Видеокарта" ||
+                            d.Category == "Монитор" ||
+                            d.Category == "Мышь / Клавиатура")
+                        .Take(6);
 
-            var (reply, suggested) = await _aiService.AskInteractiveAsync(q, _specs, _net, _cmdService, _devices);
-            AppendChat($"[ИИ-Помощник]:\n{reply}");
+                    driverDetails =
+                        "\nНайденные устройства на вашем ПК:\n" +
+                        string.Join(
+                            "\n",
+                            relevant.Select(
+                                d => $"- [{d.Category}] {d.DeviceName} " +
+                                     $"(ID: {d.HardwareId}, Версия: {d.DriverVersion}) — {d.StatusLabel}"));
+                }
 
-            if (suggested != null)
-            {
-                _activeProposal = suggested;
-                _proposalTitle.Text = suggested.Title;
-                _proposalCmd.Text = suggested.CommandPreview;
-                _proposalCard.Visibility = Visibility.Visible;
+                if (gpuIssue != null &&
+                    !string.IsNullOrWhiteSpace(gpuIssue.SuggestedWingetId))
+                {
+                    proposal = new SafeCommandProposal
+                    {
+                        Title = $"Установить официальный драйвер ({gpuIssue.SuggestedWingetId})",
+                        Description =
+                            $"Обнаружено устройство {gpuIssue.DeviceName} ({gpuIssue.HardwareId}). " +
+                            "Установка будет предложена через официальный каталог Winget.",
+                        CommandPreview =
+                            $"winget install --id {gpuIssue.SuggestedWingetId} -e --silent",
+                        PowerShellCommand =
+                            $"winget install --id {gpuIssue.SuggestedWingetId} -e " +
+                            "--accept-package-agreements --accept-source-agreements"
+                    };
+                }
+                else
+                {
+                    proposal = new SafeCommandProposal
+                    {
+                        Title = "Сканировать оборудование и проверить WHQL-драйверы Windows",
+                        Description =
+                            "Запускает pnputil /scan-devices и поиск драйверов " +
+                            "в Центре обновлений Windows.",
+                        CommandPreview = "pnputil /scan-devices; UsoClient StartScan",
+                        PowerShellCommand =
+                            "pnputil /scan-devices; UsoClient StartScan; " +
+                            "Start-Process 'ms-settings:windowsupdate'; " +
+                            "Write-Output 'Сканирование драйверов запущено'"
+                    };
+                }
             }
             else
             {
-                _proposalCard.Visibility = Visibility.Collapsed;
+                proposal = cmdService.InterpretUserPrompt(question, specs, net);
             }
+
+            string context = BuildLocalReport(specs, net, devices);
+
+            string systemPrompt =
+                "Ты — персональный системный администратор Windows и CS2-инженер для пользователя.\n" +
+                "Помогай объяснять диагностику, настройки ПК, драйверы и официальное ПО.\n" +
+                "ЖЕСТКОЕ ПРАВИЛО БЕЗОПАСНОСТИ: не предлагай майнеры, вирусы, взломы, " +
+                "скрытые загрузчики, отключение антивируса, удаление системных файлов, " +
+                "загрузку и запуск скриптов с неизвестных сайтов.\n" +
+                "Не утверждай, что команда безопасна, если не уверен. Не проси раскрыть секреты, " +
+                "пароли или API-ключи.\n" +
+                "Если нужна команда для выполнения на ПК пользователя, добавь в конце ответа " +
+                "ровно один блок [CMD]команда[/CMD]. Команда должна быть короткой и понятной. " +
+                "Если команда не нужна, не выводи блок [CMD].\n\n" +
+                $"Контекст ПК:\n{context}\n\n" +
+                $"Найденные устройства:\n{driverDetails}\n\n" +
+                $"Запрос пользователя: {question}";
+
+            var providerErrors = new List<string>();
+
+            if (settings.GeminiEnabled &&
+                !string.IsNullOrWhiteSpace(settings.GeminiApiKey))
+            {
+                try
+                {
+                    string? response = await AskGeminiAsync(
+                        settings.GeminiApiKey,
+                        settings.GeminiModel,
+                        systemPrompt,
+                        question);
+
+                    if (!string.IsNullOrWhiteSpace(response))
+                    {
+                        return ProcessAiResponse(response, proposal, cmdService);
+                    }
+
+                    providerErrors.Add("Gemini: пустой ответ");
+                }
+                catch (Exception ex)
+                {
+                    providerErrors.Add($"Gemini: {GetShortError(ex)}");
+                }
+            }
+
+            if (settings.OpenAiEnabled &&
+                !string.IsNullOrWhiteSpace(settings.OpenAiApiKey))
+            {
+                try
+                {
+                    string? response = await AskOpenAiCompatibleAsync(
+                        settings.OpenAiBaseUrl,
+                        settings.OpenAiApiKey,
+                        settings.OpenAiModel,
+                        systemPrompt,
+                        question);
+
+                    if (!string.IsNullOrWhiteSpace(response))
+                    {
+                        return ProcessAiResponse(response, proposal, cmdService);
+                    }
+
+                    providerErrors.Add("OpenAI-совместимый API: пустой ответ");
+                }
+                catch (Exception ex)
+                {
+                    providerErrors.Add($"OpenAI-совместимый API: {GetShortError(ex)}");
+                }
+            }
+
+            if (settings.OllamaEnabled)
+            {
+                try
+                {
+                    string? response = await AskOpenAiCompatibleAsync(
+                        settings.OllamaBaseUrl,
+                        "",
+                        settings.OllamaModel,
+                        systemPrompt,
+                        question);
+
+                    if (!string.IsNullOrWhiteSpace(response))
+                    {
+                        return ProcessAiResponse(response, proposal, cmdService);
+                    }
+
+                    providerErrors.Add("Ollama: пустой ответ");
+                }
+                catch (Exception ex)
+                {
+                    providerErrors.Add($"Ollama: {GetShortError(ex)}");
+                }
+            }
+
+            if (proposal != null && proposal.IsBlocked)
+            {
+                return (proposal.Description, null);
+            }
+
+            if (proposal != null && proposal.IsInfoOnly)
+            {
+                return ($"{proposal.Title}:\n{proposal.Description}", null);
+            }
+
+            string providerStatus = providerErrors.Count > 0
+                ? "\n\nПровайдеры ИИ недоступны: " + string.Join("; ", providerErrors)
+                : "\n\nНе настроен ни один доступный провайдер. " +
+                  "Проверьте параметры кнопкой «⚙ ИИ-провайдеры».";
+
+            if (proposal != null)
+            {
+                return (
+                    $"Подготовлено безопасное действие: {proposal.Title}\n" +
+                    $"{proposal.Description}\n" +
+                    "Нажмите кнопку «▶ Выполнить команду», чтобы выполнить действие." +
+                    providerStatus,
+                    proposal);
+            }
+
+            return (
+                "Не удалось получить ответ от настроенных ИИ-провайдеров." +
+                providerStatus,
+                null);
         }
 
-        private async Task ExecuteActiveProposalAsync()
+        private static async Task<string?> AskGeminiAsync(
+            string apiKey,
+            string model,
+            string systemPrompt,
+            string question)
         {
-            if (_activeProposal == null) return;
-            AppendChat("[Выполнение] Подождите...");
-            var (ok, output) = await _cmdService.ExecuteProposalAsync(_activeProposal);
-            AppendChat(ok ? $"[Выполнено ✓]:\n{output}" : $"[Ошибка ✕]:\n{output}");
-            _proposalCard.Visibility = Visibility.Collapsed;
-            await _onSystemChanged();
+            string selectedModel = FirstNonEmpty(model, "gemini-2.5-flash");
+            string url =
+                "https://generativelanguage.googleapis.com/v1beta/models/" +
+                Uri.EscapeDataString(selectedModel) +
+                ":generateContent?key=" +
+                Uri.EscapeDataString(apiKey);
+
+            var payload = new
+            {
+                systemInstruction = new
+                {
+                    parts = new[]
+                    {
+                        new { text = systemPrompt }
+                    }
+                },
+                contents = new[]
+                {
+                    new
+                    {
+                        role = "user",
+                        parts = new[]
+                        {
+                            new { text = question }
+                        }
+                    }
+                }
+            };
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(payload),
+                    Encoding.UTF8,
+                    "application/json")
+            };
+
+            using HttpResponseMessage response = await Http.SendAsync(request);
+            string responseText = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new HttpRequestException(
+                    $"HTTP {(int)response.StatusCode}: {LimitText(responseText, 240)}");
+            }
+
+            using JsonDocument document = JsonDocument.Parse(responseText);
+
+            if (!document.RootElement.TryGetProperty("candidates", out JsonElement candidates) ||
+                candidates.ValueKind != JsonValueKind.Array ||
+                candidates.GetArrayLength() == 0)
+            {
+                throw new InvalidOperationException("Gemini не вернул candidates.");
+            }
+
+            JsonElement candidate = candidates[0];
+
+            if (!candidate.TryGetProperty("content", out JsonElement content) ||
+                !content.TryGetProperty("parts", out JsonElement parts) ||
+                parts.ValueKind != JsonValueKind.Array)
+            {
+                throw new InvalidOperationException("В ответе Gemini отсутствует текст.");
+            }
+
+            var text = new StringBuilder();
+
+            foreach (JsonElement part in parts.EnumerateArray())
+            {
+                if (part.TryGetProperty("text", out JsonElement textElement) &&
+                    textElement.ValueKind == JsonValueKind.String)
+                {
+                    text.AppendLine(textElement.GetString());
+                }
+            }
+
+            string result = text.ToString().Trim();
+            return string.IsNullOrWhiteSpace(result) ? null : result;
         }
 
-        private void AppendChat(string text)
+        private static async Task<string?> AskOpenAiCompatibleAsync(
+            string baseUrl,
+            string apiKey,
+            string model,
+            string systemPrompt,
+            string question)
         {
-            _chatHistory.AppendText("\n" + text + "\n");
-            _chatHistory.ScrollToEnd();
+            string selectedModel = FirstNonEmpty(model, "gpt-4o-mini");
+            string url = BuildChatCompletionsUrl(baseUrl);
+
+            var payload = new
+            {
+                model = selectedModel,
+                messages = new[]
+                {
+                    new
+                    {
+                        role = "system",
+                        content = systemPrompt
+                    },
+                    new
+                    {
+                        role = "user",
+                        content = question
+                    }
+                }
+            };
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(payload),
+                    Encoding.UTF8,
+                    "application/json")
+            };
+
+            if (!string.IsNullOrWhiteSpace(apiKey))
+            {
+                request.Headers.Authorization =
+                    new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+            }
+
+            using HttpResponseMessage response = await Http.SendAsync(request);
+            string responseText = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new HttpRequestException(
+                    $"HTTP {(int)response.StatusCode}: {LimitText(responseText, 240)}");
+            }
+
+            using JsonDocument document = JsonDocument.Parse(responseText);
+
+            if (!document.RootElement.TryGetProperty("choices", out JsonElement choices) ||
+                choices.ValueKind != JsonValueKind.Array ||
+                choices.GetArrayLength() == 0)
+            {
+                throw new InvalidOperationException("API не вернул choices.");
+            }
+
+            JsonElement choice = choices[0];
+
+            if (!choice.TryGetProperty("message", out JsonElement message) ||
+                !message.TryGetProperty("content", out JsonElement content))
+            {
+                throw new InvalidOperationException("В ответе API отсутствует message.content.");
+            }
+
+            string? result = ReadMessageContent(content);
+            return string.IsNullOrWhiteSpace(result) ? null : result.Trim();
+        }
+
+        private static string BuildChatCompletionsUrl(string baseUrl)
+        {
+            string value = FirstNonEmpty(baseUrl, "https://api.openai.com/v1")
+                .Trim()
+                .TrimEnd('/');
+
+            if (!Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                throw new InvalidOperationException(
+                    "Адрес API должен быть абсолютным HTTP- или HTTPS-URL.");
+            }
+
+            if (value.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
+            {
+                return value;
+            }
+
+            if (value.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
+            {
+                return value + "/chat/completions";
+            }
+
+            return value + "/v1/chat/completions";
+        }
+
+        private static string? ReadMessageContent(JsonElement content)
+        {
+            if (content.ValueKind == JsonValueKind.String)
+            {
+                return content.GetString();
+            }
+
+            // Поддерживаем API, которые возвращают content как массив текстовых частей.
+            if (content.ValueKind == JsonValueKind.Array)
+            {
+                var result = new StringBuilder();
+
+                foreach (JsonElement item in content.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.String)
+                    {
+                        result.AppendLine(item.GetString());
+                    }
+                    else if (item.ValueKind == JsonValueKind.Object &&
+                             item.TryGetProperty("text", out JsonElement text) &&
+                             text.ValueKind == JsonValueKind.String)
+                    {
+                        result.AppendLine(text.GetString());
+                    }
+                }
+
+                return result.ToString().Trim();
+            }
+
+            return null;
+        }
+
+        private static (string Reply, SafeCommandProposal? Suggested) ProcessAiResponse(
+            string aiText,
+            SafeCommandProposal? existingProposal,
+            SafeCommandService cmdService)
+        {
+            Match match = Regex.Match(
+                aiText,
+                @"\[CMD\](.*?)\[/CMD\]",
+                RegexOptions.Singleline | RegexOptions.IgnoreCase);
+
+            if (match.Success)
+            {
+                string rawCommand = match.Groups[1].Value.Trim();
+
+                SafeCommandProposal? checkedProposal =
+                    cmdService.ValidateExternalCommand(
+                        "Команда, предложенная ИИ-помощником",
+                        rawCommand);
+
+                string cleanText = Regex.Replace(
+                    aiText,
+                    @"\[CMD\].*?\[/CMD\]",
+                    "",
+                    RegexOptions.Singleline | RegexOptions.IgnoreCase).Trim();
+
+                if (checkedProposal != null && checkedProposal.IsBlocked)
+                {
+                    return (
+                        $"{cleanText}\n\n[Защита]: {checkedProposal.Description}",
+                        null);
+                }
+
+                return (cleanText, checkedProposal ?? existingProposal);
+            }
+
+            return (
+                aiText,
+                existingProposal != null && !existingProposal.IsInfoOnly
+                    ? existingProposal
+                    : null);
+        }
+
+        private static string GetShortError(Exception exception)
+        {
+            string message = exception.Message;
+
+            if (string.IsNullOrWhiteSpace(message))
+            {
+                message = exception.GetType().Name;
+            }
+
+            return LimitText(message.Replace('\r', ' ').Replace('\n', ' '), 240);
+        }
+
+        private static string LimitText(string value, int maxLength)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length <= maxLength)
+            {
+                return value;
+            }
+
+            return value.Substring(0, maxLength) + "...";
+        }
+
+        private static string FirstNonEmpty(params string?[] values)
+        {
+            foreach (string? value in values)
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    return value.Trim();
+                }
+            }
+
+            return "";
         }
     }
 }
