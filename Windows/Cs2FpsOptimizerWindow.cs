@@ -1,43 +1,57 @@
-private async Task ApplyNetworkOptimizationsAsync()
+private async Task ApplyFpsOptimizationsAsync()
 {
-    _logBox.Text = "[Network Engine] Применение сетевых твиков и QoS для CS2...\n";
+    _logBox.Text = "[FPS Engine] Применение настроек плавности и FPS для CS2...\n";
 
     await Task.Run(() =>
     {
-        _optService.ApplyNetworkQoSOptimizations();
-        AppendLog("✓ Сетевые параметры (NetworkThrottlingIndex, QoS DSCP 46, DNS Flush, энергосбережение NIC) применены.");
-
-        AppendLog("[Test] Замер пинга и джиттера до игровых узлов Valve (15 ICMP зондов)...");
-
-        var result = _jitterService
-            .Run15ProbeJitterTestAsync()
-            .GetAwaiter()
-            .GetResult();
-
-        string verdict;
-
-        if (result.SuccessfulProbes == 0)
+        if (_chkAutoexec.IsChecked == true)
         {
-            verdict = "Нет успешных ICMP-ответов";
-        }
-        else if (result.PacketLossPercent > 0)
-        {
-            verdict = "Есть потери пакетов";
-        }
-        else if (result.Jitter > 2.5)
-        {
-            verdict = "Повышенный джиттер";
-        }
-        else
-        {
-            verdict = "Стабильное соединение";
+            string? cfgDir = _configService.DetectCs2CfgDirectory();
+
+            if (string.IsNullOrWhiteSpace(cfgDir))
+            {
+                AppendLog("✕ Не удалось найти папку CS2 для autoexec.cfg.");
+            }
+            else
+            {
+                string content = _configService.BuildAutoexec(
+                    specs: null,
+                    net: null,
+                    fpsMax: 300,
+                    maxPing: 80);
+
+                string savedPath = _configService.SaveAutoexecWithBackup(cfgDir, content);
+                AppendLog($"✓ autoexec.cfg успешно сохранён: {savedPath}");
+            }
         }
 
-        AppendLog(
-            $"[Результат] Пинг: {result.AvgPing:F1}ms | " +
-            $"Jitter: ±{result.Jitter:F2}ms | " +
-            $"Потери: {result.PacketLossPercent:F1}% ({verdict})");
+        if (_chkRawInput.IsChecked == true)
+        {
+            _optService.ApplyMMCSSAndMouseTweaks();
+            AppendLog("✓ Raw Input 1:1 применен, мышиное ускорение отключено.");
+        }
+
+        if (_chkMaxPower.IsChecked == true)
+        {
+            _optService.ApplyPowerPlanAndUnparkCores();
+            _optService.ApplyMMCSSAndMouseTweaks();
+            AppendLog("✓ Производительность CPU и MMCSS Games (приоритет CS2) активированы.");
+        }
+
+        if (_chkGameDvrOff.IsChecked == true)
+        {
+            _optService.DisableGameDvr();
+            AppendLog("✓ Фоновая запись GameDVR полностью отключена (устранены микрофризы).");
+        }
+
+        if (_chkLaunchOptions.IsChecked == true)
+        {
+            AppendLog(
+                "✓ Рекомендуемые параметры запуска Steam для CS2:\n" +
+                "-high -threads 4 -novid -nojoy -allow_third_party_software");
+        }
     });
 
-    _onLog("[Network] Сеть полностью оптимизирована.");
+    AppendLog("\n[Готово!] Настройки плавности и FPS для CS2 применены.");
+    _onLog("[CS2 FPS] Применены твики плавности и autoexec.cfg.");
 }
