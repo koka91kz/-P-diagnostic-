@@ -373,7 +373,7 @@ namespace CS2CompReady.Services
             SaveCustomEntries(list);
         }
 
-        public void RefreshStatus(BustGameProfile game)
+        public static void RefreshStatus(BustGameProfile game)
         {
             if (string.IsNullOrWhiteSpace(game.ExePath))
             {
