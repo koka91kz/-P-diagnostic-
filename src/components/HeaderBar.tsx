@@ -1,5 +1,5 @@
 import React from 'react';
-import { Minus, X, Code2, Monitor, Download, ShieldCheck, RefreshCw } from 'lucide-react';
+import { Minus, X, Code2, Monitor, Download, ShieldCheck, RefreshCw, ClipboardList } from 'lucide-react';
 
 interface HeaderBarProps {
   activeTab: 'app' | 'code' | 'scripts';
@@ -84,14 +84,24 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
       {/* Update, AI Assistant & Window Controls */}
       <div className="flex items-center gap-1.5 shrink-0">
-        <button
-          onClick={onOpenUpdateModal}
-          className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition-all cursor-pointer whitespace-nowrap"
-          title="Проверить и установить обновление с GitHub"
-        >
-          <RefreshCw className="w-3 h-3" />
-          <span>Обновить</span>
-        </button>
+        <div className="flex items-center">
+          <button
+            onClick={onOpenUpdateModal}
+            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-l-md bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition-all cursor-pointer whitespace-nowrap"
+            title="Проверить и установить обновление с GitHub"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>Обновить</span>
+          </button>
+          <button
+            onClick={onOpenUpdateModal}
+            className="flex items-center justify-center px-2 py-1 text-xs font-semibold rounded-r-md bg-amber-500/15 text-amber-300 border border-l-0 border-sky-500/30 hover:bg-amber-500/25 transition-all cursor-pointer"
+            title="Что нового в последнем обновлении: дата, время, полный список изменений"
+            aria-label="Описание последнего обновления"
+          >
+            <ClipboardList className="w-3.5 h-3.5" />
+          </button>
+        </div>
 
         <button
           onClick={onOpenAIModal}

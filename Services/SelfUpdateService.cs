@@ -1,28 +1,49 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace CS2CompReady.Services
 {
+    public class CommitHistoryItem
+    {
+        public string ShaShort { get; set; } = "";
+        public string DateLocal { get; set; } = "";
+        public string Author { get; set; } = "";
+        public string Message { get; set; } = "";
+    }
+
     public class ReleaseCheckResult
     {
         public bool Success { get; set; }
         public bool IsNewer { get; set; }
+        public string RepoSlug { get; set; } = "";
         public string TagName { get; set; } = "";
+        public string ReleaseName { get; set; } = "";
+        public string ReleaseBody { get; set; } = "";
         public string PublishedAt { get; set; } = "";
+        public string PublishedLocalFormatted { get; set; } = "";
+        public string RelativeAgeText { get; set; } = "";
+        public long FileSizeBytes { get; set; }
         public string DownloadUrl { get; set; } = "";
         public string ErrorMessage { get; set; } = "";
+        public List<CommitHistoryItem> RecentCommits { get; set; } = new();
     }
 
     public class SelfUpdateService
     {
+        public const string DefaultRepo = "koka91kz/-P-diagnostic-";
+
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
         private static readonly string RepoConfigPath = Path.Combine(AppContext.BaseDirectory, "github_repo.txt");
         private static readonly string UpdateStatePath = Path.Combine(AppContext.BaseDirectory, "update_state.txt");
+        private static readonly string UpdateHistoryPath = Path.Combine(AppContext.BaseDirectory, "update_history.txt");
 
         static SelfUpdateService()
         {
@@ -36,11 +57,34 @@ namespace CS2CompReady.Services
             return NormalizeRepo(File.ReadAllText(RepoConfigPath));
         }
 
+        public string GetEffectiveRepo() => GetSavedRepo() ?? DefaultRepo;
+
         public void SaveRepo(string input)
         {
             string? clean = NormalizeRepo(input);
             if (!string.IsNullOrWhiteSpace(clean))
                 File.WriteAllText(RepoConfigPath, clean);
+        }
+
+        public string GetLastInstalledInfoText()
+        {
+            try
+            {
+                if (File.Exists(UpdateHistoryPath))
+                    return File.ReadAllText(UpdateHistoryPath, Encoding.UTF8).Trim();
+            }
+            catch { }
+
+            string exeDate = "неизвестно";
+            try
+            {
+                string? exe = Environment.ProcessPath;
+                if (!string.IsNullOrWhiteSpace(exe) && File.Exists(exe))
+                    exeDate = File.GetLastWriteTime(exe).ToString("dd.MM.yyyy HH:mm:ss");
+            }
+            catch { }
+
+            return $"Текущая версия файла на ПК (дата файла .exe): {exeDate}\nВстроенный набор модулей: v1.4 (Периферия & Экран + Автонастройка CS2, Анализ BIOS, ИИ-FPS CS2, Сеть & Wi-Fi, Драйверы WHQL, ИИ-Чат, Safe-by-Design).";
         }
 
         public static string? NormalizeRepo(string raw)
@@ -65,6 +109,7 @@ namespace CS2CompReady.Services
                     return new ReleaseCheckResult
                     {
                         Success = false,
+                        RepoSlug = repo,
                         ErrorMessage = $"Релиз не найден ({(int)resp.StatusCode}). Проверьте, что репозиторий публичный и GitHub Actions завершил сборку Release."
                     };
                 }
@@ -72,9 +117,13 @@ namespace CS2CompReady.Services
                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
                 var root = doc.RootElement;
                 string tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "latest" : "latest";
+                string releaseName = root.TryGetProperty("name", out var n) ? n.GetString() ?? "Latest Release" : "Latest Release";
+                string releaseBody = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
                 string published = root.TryGetProperty("published_at", out var p) ? p.GetString() ?? "" : "";
 
                 string exeUrl = "";
+                long exeSize = 0;
+                string assetUpdated = "";
                 if (root.TryGetProperty("assets", out var assets))
                 {
                     foreach (var asset in assets.EnumerateArray())
@@ -83,30 +132,100 @@ namespace CS2CompReady.Services
                         if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                         {
                             exeUrl = asset.GetProperty("browser_download_url").GetString() ?? "";
+                            if (asset.TryGetProperty("size", out var sz)) exeSize = sz.GetInt64();
+                            if (asset.TryGetProperty("updated_at", out var ua)) assetUpdated = ua.GetString() ?? "";
                             break;
                         }
                     }
                 }
 
                 if (string.IsNullOrWhiteSpace(exeUrl))
-                    return new ReleaseCheckResult { Success = false, ErrorMessage = "В последнем релизе GitHub не найден файл .exe." };
+                    return new ReleaseCheckResult { Success = false, RepoSlug = repo, ErrorMessage = "В последнем релизе GitHub не найден файл .exe." };
+
+                string effectiveIso = !string.IsNullOrWhiteSpace(assetUpdated) ? assetUpdated : published;
+                var (localFormatted, relAge) = FormatIsoToLocal(effectiveIso);
+
+                var commits = await FetchRecentCommitsAsync(repo);
 
                 string prevState = File.Exists(UpdateStatePath) ? File.ReadAllText(UpdateStatePath).Trim() : "";
-                string currentStamp = $"{tag}|{published}";
+                string currentStamp = $"{tag}|{effectiveIso}";
 
                 return new ReleaseCheckResult
                 {
                     Success = true,
                     IsNewer = prevState != currentStamp,
+                    RepoSlug = repo,
                     TagName = tag,
-                    PublishedAt = published,
-                    DownloadUrl = exeUrl
+                    ReleaseName = releaseName,
+                    ReleaseBody = releaseBody.Trim(),
+                    PublishedAt = effectiveIso,
+                    PublishedLocalFormatted = localFormatted,
+                    RelativeAgeText = relAge,
+                    FileSizeBytes = exeSize,
+                    DownloadUrl = exeUrl,
+                    RecentCommits = commits
                 };
             }
             catch (Exception ex)
             {
-                return new ReleaseCheckResult { Success = false, ErrorMessage = $"Ошибка сети: {ex.Message}" };
+                return new ReleaseCheckResult { Success = false, RepoSlug = repo, ErrorMessage = $"Ошибка сети: {ex.Message}" };
             }
+        }
+
+        private async Task<List<CommitHistoryItem>> FetchRecentCommitsAsync(string repo)
+        {
+            var list = new List<CommitHistoryItem>();
+            try
+            {
+                var resp = await Http.GetAsync($"https://api.github.com/repos/{repo}/commits?per_page=8");
+                if (!resp.IsSuccessStatusCode) return list;
+
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                foreach (var item in doc.RootElement.EnumerateArray())
+                {
+                    string sha = item.TryGetProperty("sha", out var s) ? s.GetString() ?? "" : "";
+                    string shaShort = sha.Length >= 7 ? sha.Substring(0, 7) : sha;
+                    string msg = "";
+                    string author = "";
+                    string dateIso = "";
+
+                    if (item.TryGetProperty("commit", out var c))
+                    {
+                        msg = c.TryGetProperty("message", out var m) ? (m.GetString() ?? "").Trim() : "";
+                        if (c.TryGetProperty("author", out var a))
+                        {
+                            author = a.TryGetProperty("name", out var an) ? an.GetString() ?? "" : "";
+                            dateIso = a.TryGetProperty("date", out var ad) ? ad.GetString() ?? "" : "";
+                        }
+                    }
+
+                    var (localDt, _) = FormatIsoToLocal(dateIso);
+                    list.Add(new CommitHistoryItem
+                    {
+                        ShaShort = shaShort,
+                        DateLocal = localDt,
+                        Author = author,
+                        Message = msg
+                    });
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        private static (string LocalFormatted, string RelativeText) FormatIsoToLocal(string iso)
+        {
+            if (DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto))
+            {
+                var local = dto.ToLocalTime();
+                var span = DateTimeOffset.Now - local;
+                string rel = span.TotalMinutes < 2 ? "только что"
+                    : span.TotalHours < 1 ? $"{(int)span.TotalMinutes} мин. назад"
+                    : span.TotalDays < 1 ? $"{(int)span.TotalHours} ч. назад"
+                    : $"{(int)span.TotalDays} дн. назад";
+                return (local.ToString("dd.MM.yyyy HH:mm:ss"), rel);
+            }
+            return (iso, "");
         }
 
         public async Task<bool> DownloadAndApplyUpdateAsync(ReleaseCheckResult release)
@@ -130,6 +249,15 @@ namespace CS2CompReady.Services
                 await File.WriteAllBytesAsync(newExe, data);
                 File.Copy(currentExe, backupExe, true);
                 File.WriteAllText(UpdateStatePath, $"{release.TagName}|{release.PublishedAt}");
+
+                var hist = new StringBuilder();
+                hist.AppendLine($"Обновлено на ПК: {DateTime.Now:dd.MM.yyyy HH:mm:ss}");
+                hist.AppendLine($"Релиз GitHub: {release.ReleaseName} ({release.TagName}) от {release.PublishedLocalFormatted}");
+                if (!string.IsNullOrWhiteSpace(release.ReleaseBody))
+                    hist.AppendLine($"Описание:\n{release.ReleaseBody}");
+                if (release.RecentCommits.Count > 0)
+                    hist.AppendLine($"Последний коммит: [{release.RecentCommits[0].ShaShort}] {release.RecentCommits[0].Message}");
+                File.WriteAllText(UpdateHistoryPath, hist.ToString(), Encoding.UTF8);
 
                 string batPath = Path.Combine(Path.GetTempPath(), "cs2_compready_swap.cmd");
                 string bat = $"@echo off\r\ntimeout /t 2 /nobreak >nul\r\nmove /y \"{newExe}\" \"{currentExe}\" >nul\r\nstart \"\" \"{currentExe}\"\r\ndel \"%~f0\"\r\n";

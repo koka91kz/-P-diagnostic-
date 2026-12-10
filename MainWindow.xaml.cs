@@ -24,6 +24,7 @@ namespace CS2CompReady
 
         private HardwareSpecsResult? _lastSpecs;
         private NetworkJitterResult? _lastNetwork;
+        private ReleaseCheckResult? _latestReleaseCache;
 
         public MainWindow()
         {
@@ -71,6 +72,32 @@ namespace CS2CompReady
                 TxtDriverIcon.Foreground = (SolidColorBrush)FindResource("SuccessGreen");
                 TxtDriverSummary.Text = $"Распознано устройств (от мыши до монитора): {_lastDevices.Count} · GPU {_lastSpecs.GpuDriverVersion} · WHQL актуален";
             }
+
+            _ = PrefetchLatestReleaseInfoAsync();
+        }
+
+        private async Task PrefetchLatestReleaseInfoAsync()
+        {
+            try
+            {
+                string repo = _updateService.GetEffectiveRepo();
+                _latestReleaseCache = await _updateService.CheckLatestReleaseAsync(repo);
+                if (_latestReleaseCache.Success)
+                {
+                    string lastCommit = _latestReleaseCache.RecentCommits.Count > 0
+                        ? _latestReleaseCache.RecentCommits[0].Message
+                        : _latestReleaseCache.ReleaseName;
+                    BtnUpdateInfo.ToolTip = $"Последнее обновление: {_latestReleaseCache.PublishedLocalFormatted} ({_latestReleaseCache.RelativeAgeText})\nЧто нового: {lastCommit}\n\nНажмите, чтобы открыть полное описание.";
+                    if (_latestReleaseCache.IsNewer)
+                    {
+                        BtnUpdateInfo.Content = "📋!";
+                        BtnUpdateInfo.Background = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+                        BtnUpdateInfo.Foreground = new SolidColorBrush(Color.FromRgb(0x0B, 0x0D, 0x12));
+                        AppendLog($"[Updater] Доступно обновление на GitHub ({_latestReleaseCache.PublishedLocalFormatted}): {lastCommit}");
+                    }
+                }
+            }
+            catch { }
         }
 
         private async Task RunNetworkTestAsync()
@@ -360,6 +387,19 @@ namespace CS2CompReady
             win.ShowDialog();
         }
 
+        private void BtnPeripherals_Click(object sender, RoutedEventArgs e)
+        {
+            var win = new PeripheralsWindow(_driverService, _lastDevices, msg => AppendLog(msg), async () =>
+            {
+                _lastSpecs = await _diagService.GetHardwareSpecsAsync();
+                _lastDevices = await _driverService.ScanAllDevicesAsync();
+                ApplySpecsToUi(_lastSpecs);
+                UpdateReadinessDisplay();
+            })
+            { Owner = this };
+            win.ShowDialog();
+        }
+
         private async void BtnUpdateDrivers_Click(object sender, RoutedEventArgs e)
         {
             BtnUpdateDrivers.IsEnabled = false;
@@ -414,12 +454,26 @@ namespace CS2CompReady
             }
         }
 
+        private void BtnUpdateInfo_Click(object sender, RoutedEventArgs e)
+        {
+            var win = new UpdateInfoWindow(_updateService, _latestReleaseCache, msg => AppendLog(msg), RunUpdateFlowAsync)
+            {
+                Owner = this
+            };
+            win.ShowDialog();
+        }
+
         private async void BtnUpdateApp_Click(object sender, RoutedEventArgs e)
+        {
+            await RunUpdateFlowAsync();
+        }
+
+        private async Task RunUpdateFlowAsync()
         {
             string? repo = _updateService.GetSavedRepo();
             if (string.IsNullOrWhiteSpace(repo))
             {
-                repo = PromptForGitHubRepo();
+                repo = PromptForGitHubRepo(_updateService.GetEffectiveRepo());
                 if (string.IsNullOrWhiteSpace(repo)) return;
                 _updateService.SaveRepo(repo);
             }
@@ -431,6 +485,7 @@ namespace CS2CompReady
             try
             {
                 var info = await _updateService.CheckLatestReleaseAsync(repo);
+                _latestReleaseCache = info;
                 if (!info.Success)
                 {
                     AppendLog($"[Updater] {info.ErrorMessage}");
@@ -447,9 +502,17 @@ namespace CS2CompReady
                     return;
                 }
 
+                string latestCommitLine = info.RecentCommits.Count > 0
+                    ? $"\nПоследнее изменение: {info.RecentCommits[0].Message}"
+                    : "";
+                string releaseNotesPreview = string.IsNullOrWhiteSpace(info.ReleaseBody)
+                    ? latestCommitLine
+                    : $"\n\nОписание обновления:\n{info.ReleaseBody}";
+                string sizeInfo = info.FileSizeBytes > 0 ? $" · {info.FileSizeBytes / (1024.0 * 1024.0):F1} MB" : "";
+
                 string msg = info.IsNewer
-                    ? $"Найдено обновление на GitHub ({info.TagName}, {info.PublishedAt})!\n\nСкачать и перезапустить программу?"
-                    : $"У вас уже установлена последняя версия ({info.TagName}).\n\nВсё равно перекачать свежий файл с GitHub?";
+                    ? $"Найдено обновление на GitHub ({info.TagName}{sizeInfo})!\nДата и время выхода: {info.PublishedLocalFormatted} ({info.RelativeAgeText}){releaseNotesPreview}\n\nСкачать и перезапустить программу?"
+                    : $"У вас уже установлена последняя версия ({info.TagName}{sizeInfo}).\nДата сборки: {info.PublishedLocalFormatted} ({info.RelativeAgeText}){releaseNotesPreview}\n\nВсё равно перекачать свежий файл с GitHub?";
 
                 if (MessageBox.Show(msg, "Обновление с GitHub", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
                 {

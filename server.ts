@@ -26,8 +26,40 @@ const ai = new GoogleGenAI({
   },
 });
 
-// Free-tier model for general text and system analysis
-const FREE_AI_MODEL = 'gemini-4-hydrogen';
+// Free-tier model chain with automatic failover when tokens/quota (429/503) run out
+const GEMINI_MODEL_CHAIN = [
+  'gemini-4-hydrogen',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash',
+];
+
+async function generateContentWithFallback(
+  params: Omit<Parameters<typeof ai.models.generateContent>[0], 'model'>
+) {
+  let lastError: unknown = null;
+  for (const model of GEMINI_MODEL_CHAIN) {
+    try {
+      const response = await ai.models.generateContent({ ...params, model });
+      return { response, usedModel: model };
+    } catch (err: unknown) {
+      lastError = err;
+      const msg = String((err as { message?: string })?.message || err || '');
+      const status = (err as { status?: number })?.status;
+      const isQuotaOrTransient =
+        status === 429 ||
+        status === 503 ||
+        status === 500 ||
+        status === 404 ||
+        /429|503|quota|resource_exhausted|rate|limit|unavailable|not found/i.test(msg);
+      if (!isQuotaOrTransient) {
+        throw err;
+      }
+      console.warn(`[AI Failover] Model ${model} failed (${msg.slice(0, 120)}), switching to next...`);
+    }
+  }
+  throw lastError;
+}
 
 let cachedSetupCmd: string | null = null;
 
@@ -131,8 +163,7 @@ ${customQuery ? `Вопрос пользователя: "${customQuery}"` : ''}
 1. Дай честную инженерную оценку системы БЕЗ выдумывания несуществующих проблем. Если какие-то поля в браузере еще не считаны ("Не определено"), честно укажи это и предложи запустить скрипт диагностики Windows для чтения SMBIOS/WMI.
 2. Обязательно проведи разбор BIOS и сформируй ПОПУНКТНУЮ инструкцию (biosRecommendations): что именно проверить и включить/выключить в BIOS (XMP/EXPO, Resizable BAR / Above 4G Decoding, Secure Boot, Global C-States / PBO / Intel Turbo, SVM/VT-x, HPET), указывая точные названия разделов меню именно под обнаруженного производителя материнской платы (${bios.motherboardVendor || 'ASUS / MSI / GIGABYTE / ASRock'}).`;
 
-    const response = await ai.models.generateContent({
-      model: FREE_AI_MODEL,
+    const { response, usedModel } = await generateContentWithFallback({
       contents: userPrompt,
       config: {
         systemInstruction: systemPrompt,
@@ -223,7 +254,7 @@ ${customQuery ? `Вопрос пользователя: "${customQuery}"` : ''}
     });
 
     const parsed = JSON.parse(response.text || '{}');
-    return res.json({ success: true, data: parsed });
+    return res.json({ success: true, model: usedModel, data: parsed });
   } catch (error: unknown) {
     const err = error as Error;
     console.error('Gemini System Analysis Error:', err);
@@ -281,8 +312,7 @@ app.post('/api/ai/chat', async (req, res) => {
       parts: [{ text: message }],
     });
 
-    const response = await ai.models.generateContent({
-      model: FREE_AI_MODEL,
+    const { response, usedModel } = await generateContentWithFallback({
       contents,
       config: {
         systemInstruction,
@@ -291,6 +321,7 @@ app.post('/api/ai/chat', async (req, res) => {
 
     return res.json({
       success: true,
+      model: usedModel,
       reply: response.text,
     });
   } catch (error: unknown) {

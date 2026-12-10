@@ -38,11 +38,26 @@ jobs:
           name: CS2CompReady-Windows-EXE
           path: ./publish/CS2CompReady.exe
 
+      - name: Generate Release Notes with Changelog & Timestamp
+        shell: pwsh
+        run: |
+          $buildTime = (Get-Date).ToUniversalTime().ToString("dd.MM.yyyy HH:mm:ss 'UTC'")
+          $commits = git log -n 8 --pretty=format:"- %ad | %s (%h)" --date=format:"%d.%m.%Y %H:%M"
+          $notes = @"
+          ## CS2 CompReady Latest Build
+          - **Дата и время сборки:** $buildTime
+          - **Коммит:** $($env:GITHUB_SHA.Substring(0, 7))
+
+          ### Что обновилось в последних изменениях:
+          $($commits -join "`n")
+          "@
+          $notes | Out-File -FilePath release_notes.md -Encoding utf8
+
       - name: Publish Public Latest Release for 1-Click Updater
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: "CS2 CompReady Latest Build"
-          body: "Автоматическая сборка CS2CompReady.exe из последнего коммита (${{ github.sha }})."
+          body_path: release_notes.md
           files: ./publish/CS2CompReady.exe
           make_latest: true

@@ -308,24 +308,43 @@ namespace CS2CompReady.Services
             if (settings.GeminiEnabled &&
                 !string.IsNullOrWhiteSpace(settings.GeminiApiKey))
             {
-                try
+                var geminiModels = new List<string>();
+                string primaryModel = FirstNonEmpty(settings.GeminiModel, "gemini-2.5-flash");
+                geminiModels.Add(primaryModel);
+                foreach (string fallback in new[] { "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.5-pro" })
                 {
-                    string? response = await AskGeminiAsync(
-                        settings.GeminiApiKey,
-                        settings.GeminiModel,
-                        systemPrompt,
-                        question);
-
-                    if (!string.IsNullOrWhiteSpace(response))
-                    {
-                        return ProcessAiResponse(response, proposal, cmdService);
-                    }
-
-                    providerErrors.Add("Gemini: пустой ответ");
+                    if (!geminiModels.Contains(fallback, StringComparer.OrdinalIgnoreCase))
+                        geminiModels.Add(fallback);
                 }
-                catch (Exception ex)
+
+                foreach (string candidateModel in geminiModels)
                 {
-                    providerErrors.Add($"Gemini: {GetShortError(ex)}");
+                    try
+                    {
+                        string? response = await AskGeminiAsync(
+                            settings.GeminiApiKey,
+                            candidateModel,
+                            systemPrompt,
+                            question);
+
+                        if (!string.IsNullOrWhiteSpace(response))
+                        {
+                            var processed = ProcessAiResponse(response, proposal, cmdService);
+                            if (!string.Equals(candidateModel, primaryModel, StringComparison.OrdinalIgnoreCase))
+                            {
+                                return (
+                                    $"[Авто-переключение Gemini: {primaryModel} → {candidateModel}]\n\n{processed.Reply}",
+                                    processed.Suggested);
+                            }
+                            return processed;
+                        }
+
+                        providerErrors.Add($"Gemini ({candidateModel}): пустой ответ");
+                    }
+                    catch (Exception ex)
+                    {
+                        providerErrors.Add($"Gemini ({candidateModel}): {GetShortError(ex)}");
+                    }
                 }
             }
 

@@ -141,7 +141,7 @@ namespace CS2CompReady.Services
                 "MONITOR" => "Монитор",
                 "MOUSE" or "KEYBOARD" or "HIDCLASS" => "Мышь / Клавиатура",
                 "NET" => "Сеть / Wi-Fi",
-                "MEDIA" or "AUDIOENDPOINT" => "Звук",
+                "MEDIA" or "AUDIOENDPOINT" or "SOUND" => "Звук",
                 "USB" or "SYSTEM" or "BLUETOOTH" => "Чипсет / USB",
                 _ => ""
             };
@@ -164,6 +164,7 @@ namespace CS2CompReady.Services
             if (combined.Contains("VID_046D") || combined.Contains("LOGITECH")) return "Logitech.GHUB";
             if (combined.Contains("VID_1532") || combined.Contains("RAZER")) return "RazerInc.RazerInstaller";
             if (combined.Contains("VID_1038") || combined.Contains("STEELSERIES")) return "SteelSeries.GG";
+            if (combined.Contains("VID_1B1C") || combined.Contains("CORSAIR")) return "Corsair.iCUE.5";
             return null;
         }
 
