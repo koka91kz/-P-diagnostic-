@@ -142,7 +142,7 @@ namespace CS2CompReady.Windows
 
                 AppendLog("[Test] Замер пинга и джиттера до игровых узлов Valve (15 ICMP зондов)...");
                 var result = _jitterService.Run15ProbeJitterTestAsync().GetAwaiter().GetResult();
-                AppendLog($"[Результат] Пинг: {result.AvgPing:F1}ms | Jitter: ±{result.Jitter:F2}ms | Потери: {result.PacketLossPercent:F1}% ({result.Verdict})");
+                AppendLog($"[Результат] Пинг: {result.AvgPing:F1}ms | Jitter: ±{result.Jitter:F2}ms | Потери: {result.PacketLossPercent:F1}%");
             });
 
             _onLog("[Network] Сеть полностью оптимизирована.");
