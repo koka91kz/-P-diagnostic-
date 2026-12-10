@@ -557,7 +557,7 @@ namespace CS2CompReady.Windows
             {
                 _gameService.AddCustomGame(dlg.FileName, _selectedGame.Name);
             }
-            _gameService.RefreshStatus(_selectedGame);
+            BustGameService.RefreshStatus(_selectedGame);
             SelectGame(_selectedGame);
             RenderGamesList();
             AppendLocalLog($"[Path] Обновлён путь к игре: {dlg.FileName}");
