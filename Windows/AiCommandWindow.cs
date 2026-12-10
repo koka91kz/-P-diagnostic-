@@ -47,11 +47,30 @@ namespace CS2CompReady.Windows
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x11, 0x17));
 
-            var root = new Grid { Margin = new Thickness(16) };
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var root = new Grid
+            {
+                Margin = new Thickness(16)
+            };
+
+            root.RowDefinitions.Add(new RowDefinition
+            {
+                Height = GridLength.Auto
+            });
+
+            root.RowDefinitions.Add(new RowDefinition
+            {
+                Height = new GridLength(1, GridUnitType.Star)
+            });
+
+            root.RowDefinitions.Add(new RowDefinition
+            {
+                Height = GridLength.Auto
+            });
+
+            root.RowDefinitions.Add(new RowDefinition
+            {
+                Height = GridLength.Auto
+            });
 
             var quickPanel = new WrapPanel
             {
@@ -296,7 +315,7 @@ namespace CS2CompReady.Windows
                 Text =
                     "Порядок: Gemini → OpenAI-совместимый API → Ollama.\n" +
                     "Ключи сохраняются локально в профиле Windows.",
-                Foreground = new SolidColorBrush(Color.FromRgb(0xCBD5E1)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1)),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 14)
             });
@@ -304,22 +323,22 @@ namespace CS2CompReady.Windows
             var geminiEnabled = new CheckBox
             {
                 Content = "Включить Google Gemini",
-                IsChecked = settings.GeminiEnabled,
+                IsChecked = true,
                 Foreground = Brushes.White,
                 Margin = new Thickness(0, 0, 0, 8)
             };
 
             form.Children.Add(geminiEnabled);
 
-            PasswordBox geminiKey = AddPasswordField(
+            var geminiKey = AddPasswordField(
                 form,
                 "Gemini API key",
-                settings.GeminiApiKey);
+                "");
 
-            TextBox geminiModel = AddTextField(
+            var geminiModel = AddTextField(
                 form,
                 "Gemini model",
-                settings.GeminiModel,
+                "gemini-2.5-flash",
                 "gemini-2.5-flash");
 
             AddSeparator(form);
@@ -327,28 +346,28 @@ namespace CS2CompReady.Windows
             var openAiEnabled = new CheckBox
             {
                 Content = "Включить OpenAI-совместимый API",
-                IsChecked = settings.OpenAiEnabled,
+                IsChecked = true,
                 Foreground = Brushes.White,
                 Margin = new Thickness(0, 0, 0, 8)
             };
 
             form.Children.Add(openAiEnabled);
 
-            PasswordBox openAiKey = AddPasswordField(
+            var openAiKey = AddPasswordField(
                 form,
                 "OpenAI API key",
-                settings.OpenAiApiKey);
+                "");
 
-            TextBox openAiBaseUrl = AddTextField(
+            var openAiBaseUrl = AddTextField(
                 form,
                 "OpenAI-compatible Base URL",
-                settings.OpenAiBaseUrl,
+                "https://api.openai.com/v1",
                 "https://api.openai.com/v1");
 
-            TextBox openAiModel = AddTextField(
+            var openAiModel = AddTextField(
                 form,
                 "OpenAI-compatible model",
-                settings.OpenAiModel,
+                "gpt-4o-mini",
                 "gpt-4o-mini");
 
             AddSeparator(form);
@@ -356,23 +375,23 @@ namespace CS2CompReady.Windows
             var ollamaEnabled = new CheckBox
             {
                 Content = "Включить локальный Ollama",
-                IsChecked = settings.OllamaEnabled,
+                IsChecked = true,
                 Foreground = Brushes.White,
                 Margin = new Thickness(0, 0, 0, 8)
             };
 
             form.Children.Add(ollamaEnabled);
 
-            TextBox ollamaBaseUrl = AddTextField(
+            var ollamaBaseUrl = AddTextField(
                 form,
                 "Ollama Base URL",
-                settings.OllamaBaseUrl,
+                "http://localhost:11434",
                 "http://localhost:11434");
 
-            TextBox ollamaModel = AddTextField(
+            var ollamaModel = AddTextField(
                 form,
-                "Описанная в Ollama модель",
-                settings.OllamaModel,
+                "Установленная модель Ollama",
+                "llama3.2",
                 "llama3.2");
 
             form.Children.Add(new TextBlock
@@ -389,20 +408,23 @@ namespace CS2CompReady.Windows
             {
                 try
                 {
-                    settings.GeminiEnabled = geminiEnabled.IsChecked == true;
-                    settings.GeminiApiKey = geminiKey.Password.Trim();
-                    settings.GeminiModel = geminiModel.Text.Trim();
+                    var updatedSettings = new AiProviderSettings
+                    {
+                        GeminiEnabled = geminiEnabled.IsChecked == true,
+                        GeminiApiKey = geminiKey.Password.Trim(),
+                        GeminiModel = geminiModel.Text.Trim(),
 
-                    settings.OpenAiEnabled = openAiEnabled.IsChecked == true;
-                    settings.OpenAiApiKey = openAiKey.Password.Trim();
-                    settings.OpenAiBaseUrl = openAiBaseUrl.Text.Trim();
-                    settings.OpenAiModel = openAiModel.Text.Trim();
+                        OpenAiEnabled = openAiEnabled.IsChecked == true,
+                        OpenAiApiKey = openAiKey.Password.Trim(),
+                        OpenAiBaseUrl = openAiBaseUrl.Text.Trim(),
+                        OpenAiModel = openAiModel.Text.Trim(),
 
-                    settings.OllamaEnabled = ollamaEnabled.IsChecked == true;
-                    settings.OllamaBaseUrl = ollamaBaseUrl.Text.Trim();
-                    settings.OllamaModel = ollamaModel.Text.Trim();
+                        OllamaEnabled = ollamaEnabled.IsChecked == true,
+                        OllamaBaseUrl = ollamaBaseUrl.Text.Trim(),
+                        OllamaModel = ollamaModel.Text.Trim()
+                    };
 
-                    AiAnalysisService.SaveProviderSettings(settings);
+                    AiAnalysisService.SaveProviderSettings(updatedSettings);
 
                     MessageBox.Show(
                         dialog,
@@ -424,12 +446,13 @@ namespace CS2CompReady.Windows
                 }
             };
 
-            root.Children.Add(new ScrollViewer
-            {
-                Content = form,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-            });
+            root.Children.Add(
+                new ScrollViewer
+                {
+                    Content = form,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+                });
 
             dialog.Content = root;
             dialog.ShowDialog();
@@ -440,12 +463,13 @@ namespace CS2CompReady.Windows
             string label,
             string value)
         {
-            parent.Children.Add(new TextBlock
-            {
-                Text = label,
-                Foreground = new SolidColorBrush(Color.FromRgb(0xCBD5E1)),
-                Margin = new Thickness(0, 0, 0, 4)
-            });
+            parent.Children.Add(
+                new TextBlock
+                {
+                    Text = label,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1)),
+                    Margin = new Thickness(0, 0, 0, 4)
+                });
 
             var box = new PasswordBox
             {
@@ -467,12 +491,13 @@ namespace CS2CompReady.Windows
             string value,
             string placeholder)
         {
-            parent.Children.Add(new TextBlock
-            {
-                Text = label,
-                Foreground = new SolidColorBrush(Color.FromRgb(0xCBD5E1)),
-                Margin = new Thickness(0, 0, 0, 4)
-            });
+            parent.Children.Add(
+                new TextBlock
+                {
+                    Text = label,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1)),
+                    Margin = new Thickness(0, 0, 0, 4)
+                });
 
             var box = new TextBox
             {
@@ -490,12 +515,13 @@ namespace CS2CompReady.Windows
 
         private static void AddSeparator(Panel parent)
         {
-            parent.Children.Add(new Border
-            {
-                Height = 1,
-                Background = new SolidColorBrush(Color.FromRgb(0x2B, 0x34, 0x47)),
-                Margin = new Thickness(0, 4, 0, 12)
-            });
+            parent.Children.Add(
+                new Border
+                {
+                    Height = 1,
+                    Background = new SolidColorBrush(Color.FromRgb(0x2B, 0x34, 0x47)),
+                    Margin = new Thickness(0, 4, 0, 12)
+                });
         }
 
         private void AddQuickButton(WrapPanel panel, string label, string prompt)
