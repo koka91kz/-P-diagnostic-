@@ -24,8 +24,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     <header className="min-h-12 bg-[#0c0e14] border-b border-[#1e2330] flex flex-wrap items-center justify-between gap-2 px-4 py-2 select-none shrink-0">
       {/* Brand & Title */}
       <div className="flex items-center gap-2.5 shrink-0">
-        <div className="w-7 h-7 rounded-md bg-amber-500/10 border border-amber-500/30 flex items-center justify-center">
-          <span className="text-amber-400 font-extrabold text-xs tracking-tight">CS</span>
+        <div className="w-7 h-7 rounded-lg bg-[#0d121f] border border-amber-500/70 flex items-center justify-center shadow-xs">
+          <svg viewBox="0 0 32 32" className="w-5 h-5" aria-hidden="true">
+            <circle cx="16" cy="16" r="10.5" fill="none" stroke="#38bdf8" strokeWidth="1.6" strokeDasharray="5 3" />
+            <path d="M17.5 5.5L10.5 17h5l-1.5 9.5L22 14.5h-5z" fill="#fbbf24" />
+          </svg>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-slate-100 font-bold text-xs tracking-wider uppercase font-mono whitespace-nowrap">

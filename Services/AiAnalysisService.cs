@@ -17,12 +17,12 @@ namespace CS2CompReady.Services
         public string GeminiApiKey { get; set; } = "";
         public string GeminiModel { get; set; } = "gemini-2.5-flash";
 
-        public bool OpenAiEnabled { get; set; } = true;
+        public bool OpenAiEnabled { get; set; } = false;
         public string OpenAiApiKey { get; set; } = "";
         public string OpenAiBaseUrl { get; set; } = "https://api.openai.com/v1";
         public string OpenAiModel { get; set; } = "gpt-4o-mini";
 
-        public bool OllamaEnabled { get; set; } = true;
+        public bool OllamaEnabled { get; set; } = false;
         public string OllamaBaseUrl { get; set; } = "http://localhost:11434";
         public string OllamaModel { get; set; } = "llama3.2";
     }
@@ -305,45 +305,51 @@ namespace CS2CompReady.Services
 
             var providerErrors = new List<string>();
 
-            if (settings.GeminiEnabled &&
-                !string.IsNullOrWhiteSpace(settings.GeminiApiKey))
+            if (settings.GeminiEnabled)
             {
-                var geminiModels = new List<string>();
-                string primaryModel = FirstNonEmpty(settings.GeminiModel, "gemini-2.5-flash");
-                geminiModels.Add(primaryModel);
-                foreach (string fallback in new[] { "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.5-pro" })
+                if (string.IsNullOrWhiteSpace(settings.GeminiApiKey))
                 {
-                    if (!geminiModels.Contains(fallback, StringComparer.OrdinalIgnoreCase))
-                        geminiModels.Add(fallback);
+                    providerErrors.Add("Google Gemini (основной): не указан API-ключ — нажмите «⚙ ИИ-провайдеры» и вставьте ключ Gemini");
                 }
-
-                foreach (string candidateModel in geminiModels)
+                else
                 {
-                    try
+                    var geminiModels = new List<string>();
+                    string primaryModel = FirstNonEmpty(settings.GeminiModel, "gemini-2.5-flash");
+                    geminiModels.Add(primaryModel);
+                    foreach (string fallback in new[] { "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.5-pro" })
                     {
-                        string? response = await AskGeminiAsync(
-                            settings.GeminiApiKey,
-                            candidateModel,
-                            systemPrompt,
-                            question);
-
-                        if (!string.IsNullOrWhiteSpace(response))
-                        {
-                            var processed = ProcessAiResponse(response, proposal, cmdService);
-                            if (!string.Equals(candidateModel, primaryModel, StringComparison.OrdinalIgnoreCase))
-                            {
-                                return (
-                                    $"[Авто-переключение Gemini: {primaryModel} → {candidateModel}]\n\n{processed.Reply}",
-                                    processed.Suggested);
-                            }
-                            return processed;
-                        }
-
-                        providerErrors.Add($"Gemini ({candidateModel}): пустой ответ");
+                        if (!geminiModels.Contains(fallback, StringComparer.OrdinalIgnoreCase))
+                            geminiModels.Add(fallback);
                     }
-                    catch (Exception ex)
+
+                    foreach (string candidateModel in geminiModels)
                     {
-                        providerErrors.Add($"Gemini ({candidateModel}): {GetShortError(ex)}");
+                        try
+                        {
+                            string? response = await AskGeminiAsync(
+                                settings.GeminiApiKey,
+                                candidateModel,
+                                systemPrompt,
+                                question);
+
+                            if (!string.IsNullOrWhiteSpace(response))
+                            {
+                                var processed = ProcessAiResponse(response, proposal, cmdService);
+                                if (!string.Equals(candidateModel, primaryModel, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    return (
+                                        $"[Авто-переключение Gemini: {primaryModel} → {candidateModel}]\n\n{processed.Reply}",
+                                        processed.Suggested);
+                                }
+                                return processed;
+                            }
+
+                            providerErrors.Add($"Gemini ({candidateModel}): пустой ответ");
+                        }
+                        catch (Exception ex)
+                        {
+                            providerErrors.Add($"Gemini ({candidateModel}): {GetShortError(ex)}");
+                        }
                     }
                 }
             }

@@ -667,6 +667,7 @@ jobs:
               onRetestNetwork={handleRetestNetwork}
               onOpenImportModal={() => setShowImportModal(true)}
               onResetWindowsReport={handleResetWindowsReport}
+              onBoostPc={handleStartOptimization}
               isOptimized={isOptimized}
               readinessScore={computedReadinessScore}
             />

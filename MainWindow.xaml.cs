@@ -29,6 +29,13 @@ namespace CS2CompReady
         public MainWindow()
         {
             InitializeComponent();
+            try
+            {
+                Icon = System.Windows.Media.Imaging.BitmapFrame.Create(
+                    new Uri("pack://application:,,,/Assets/app_icon.ico", UriKind.Absolute));
+            }
+            catch { }
+            StateChanged += MainWindow_StateChanged;
             Loaded += MainWindow_Loaded;
         }
 
@@ -43,9 +50,12 @@ namespace CS2CompReady
         private bool _isUpdatingWhql;
         private bool _isDriversDrawerOpen;
         private bool _showOnlyAttentionInDrawer;
+        private bool _isScanningDevices = true;
 
         private async Task RunInitialDiagnosticsAsync()
         {
+            _isScanningDevices = true;
+            UpdateToggleDriversButtonLabel();
             AppendLog("[Diag] Сканирование железа, BIOS, GameDVR, HAGS, схемы питания и ОЗУ...");
             _lastSpecs = await _diagService.GetHardwareSpecsAsync();
             ApplySpecsToUi(_lastSpecs);
@@ -57,6 +67,7 @@ namespace CS2CompReady
             int issueDevices = _lastDevices.Count(d => d.NeedsAttention);
 
             var driverState = await _driverService.CheckDriversAsync();
+            _isScanningDevices = false;
             _pendingWhqlNames = driverState.HasUpdates ? driverState.DeviceNames.ToList() : new List<string>();
             if (driverState.HasUpdates)
             {
@@ -81,6 +92,14 @@ namespace CS2CompReady
 
             UpdateToggleDriversButtonLabel();
             if (_isDriversDrawerOpen) RenderDriversDrawer();
+
+            _ = Task.Run(() => new Cs2ConfigService().DetectCs2InstallDirectory()).ContinueWith(t =>
+            {
+                if (t.Status == TaskStatus.RanToCompletion && !string.IsNullOrWhiteSpace(t.Result))
+                {
+                    Dispatcher.Invoke(() => AppendLog($"[CS2] Игра найдена автоматически: {t.Result}"));
+                }
+            });
 
             _ = PrefetchLatestReleaseInfoAsync();
         }
@@ -131,6 +150,9 @@ namespace CS2CompReady
                 TxtAvgPing.Text = $"{_lastNetwork.AvgPing:F1} ms";
                 TxtJitter.Text = $"±{_lastNetwork.Jitter:F2} ms";
                 TxtPacketLoss.Text = $"{_lastNetwork.PacketLossPercent:F1}%";
+                TxtPacketLoss.Foreground = _lastNetwork.PacketLossPercent > 0
+                    ? (SolidColorBrush)FindResource("DangerRed")
+                    : (SolidColorBrush)FindResource("SuccessGreen");
 
                 if (_lastNetwork.Jitter > 2.5 || _lastNetwork.PacketLossPercent > 0)
                 {
@@ -151,9 +173,100 @@ namespace CS2CompReady
         {
             if (_lastSpecs == null) return;
             int score = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
+            int predicted = _diagService.CalculatePredictedBoostScore(_lastSpecs, _lastNetwork);
+            var bottlenecks = _diagService.GetReadinessBottlenecks(_lastSpecs, _lastNetwork);
+
+            var greenBrush = (SolidColorBrush)FindResource("SuccessGreen");
+            var goldBrush = (SolidColorBrush)FindResource("AccentGold");
+            var redBrush = (SolidColorBrush)FindResource("DangerRed");
+            var scoreBrush = score >= 82 ? greenBrush : score >= 65 ? goldBrush : redBrush;
+
             TxtReadinessScore.Text = $"{score}%";
-            int predicted = Math.Min(98, score + (_lastSpecs.IsUltimatePowerActive ? 8 : 22) + (_lastSpecs.IsNetworkThrottled ? 12 : 0));
-            TxtPredictedScore.Text = score >= 90 ? "Система близка к идеалу" : $"Прогноз после твика: {predicted}%";
+            TxtReadinessScore.Foreground = scoreBrush;
+            ReadinessCircleBorder.BorderBrush = scoreBrush;
+            TxtReadinessSubLabel.Text = _lastSpecs.IsTurboBoostActive ? "TURBO BOOST" : "CS2 READY";
+            TxtReadinessSubLabel.Foreground = _lastSpecs.IsTurboBoostActive
+                ? greenBrush
+                : (SolidColorBrush)FindResource("TextMuted");
+
+            if (predicted > score)
+            {
+                TxtPredictedScore.Text = $"После буста будет: {predicted}%";
+                TxtPredictedScore.Foreground = greenBrush;
+                BtnBoostPc.Content = $"🚀 БУСТ ПК → {predicted}%";
+                BtnBoostPc.Background = goldBrush;
+                BtnBoostPc.Foreground = new SolidColorBrush(Color.FromRgb(0x0B, 0x0D, 0x12));
+            }
+            else
+            {
+                TxtPredictedScore.Text = score >= 90 ? "Система в макс. режиме ✓" : "Программный буст активен ✓";
+                TxtPredictedScore.Foreground = greenBrush;
+                BtnBoostPc.Content = "⚡ ОСВЕЖИТЬ БУСТ";
+                BtnBoostPc.Background = new SolidColorBrush(Color.FromRgb(0x13, 0x31, 0x26));
+                BtnBoostPc.Foreground = new SolidColorBrush(Color.FromRgb(0x34, 0xD3, 0x99));
+            }
+
+            BtnReadinessBreakdown.Content = bottlenecks.Count > 0
+                ? $"🔍 Что мешает 100%? ({bottlenecks.Count})"
+                : "✓ Узких мест не найдено";
+        }
+
+        private async void BtnBoostPc_Click(object sender, RoutedEventArgs e)
+        {
+            if (_lastSpecs == null) return;
+
+            int scoreBefore = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
+            bool hasBasicGpu = _lastSpecs.HasBasicMicrosoftAdapter
+                || _lastSpecs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase);
+
+            BtnBoostPc.IsEnabled = false;
+            BtnBoostPc.Content = "⏳ Ускорение ПК...";
+            BtnFixAllDefects.IsEnabled = false;
+            BtnExecuteOptimization.IsEnabled = false;
+
+            AppendLog("[TURBO BOOST] Запуск автоматического буста ПК для CS2...");
+            PcBoostResult boostResult = await Task.Run(() =>
+            {
+                _backupService.CreateFullBackup();
+                return _optService.BoostPcForGaming(hasBasicGpu);
+            });
+
+            foreach (var line in boostResult.AppliedTweaks)
+            {
+                AppendLog($"  ✓ {line}");
+            }
+
+            foreach (var icon in new[] { TxtStep1Icon, TxtStep2Icon, TxtStep3Icon, TxtStep4Icon, TxtStep5Icon })
+            {
+                icon.Text = "✓";
+                icon.Foreground = (SolidColorBrush)FindResource("SuccessGreen");
+            }
+
+            _lastSpecs = await _diagService.GetHardwareSpecsAsync();
+            ApplySpecsToUi(_lastSpecs);
+            UpdateReadinessDisplay();
+
+            int scoreAfter = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
+            AppendLog($"[TURBO BOOST] Готово! Индекс готовности: {scoreBefore}% → {scoreAfter}%.");
+
+            BtnBoostPc.IsEnabled = true;
+            BtnFixAllDefects.IsEnabled = true;
+            BtnExecuteOptimization.Visibility = Visibility.Collapsed;
+            BtnLaunchCS2AndExit.Visibility = Visibility.Visible;
+
+            var remaining = _diagService.GetReadinessBottlenecks(_lastSpecs, _lastNetwork);
+            string remainingNote = remaining.Count > 0
+                ? "\n\nЧто осталось на стороне сети/железа:\n• " + string.Join("\n• ", remaining.Take(4))
+                : "\n\nСистема переведена на максимум готовности к CS2!";
+
+            MessageBox.Show(
+                $"Автоматический БУСТ ПК выполнен!\n\nИндекс готовности: {scoreBefore}% → {scoreAfter}%\n" +
+                $"• Применено оптимизаций: {boostResult.AppliedTweaks.Count}\n" +
+                $"• Очищено кэша DirectX/Temp: {boostResult.DeletedCacheFiles} файлов (~{boostResult.FreedDiskMb:F1} МБ)\n" +
+                $"• Резервная копия сохранена (можно откатить кнопкой внизу).{remainingNote}",
+                "🚀 БУСТ ПК — Готово",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
         }
 
         private async void BtnExecuteOptimization_Click(object sender, RoutedEventArgs e)
@@ -249,13 +362,36 @@ namespace CS2CompReady
         {
             TxtCpu.Text = $"CPU: {specs.Cpu} ({specs.CpuCores} физ. / {specs.LogicalProcessors} лог.)";
             TxtGpu.Text = $"GPU: {specs.Gpu} ({specs.Vram}) [Drv {specs.GpuDriverVersion}]";
-            TxtGpu.Foreground = specs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase)
+            bool gpuNeedsAttention = specs.HasBasicMicrosoftAdapter || specs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase);
+            TxtGpu.Foreground = gpuNeedsAttention
                 ? (SolidColorBrush)FindResource("DangerRed")
                 : (SolidColorBrush)FindResource("TextPrimary");
 
+            if (!string.IsNullOrWhiteSpace(specs.SecondaryGpuWarning))
+            {
+                TxtGpuWarning.Text = specs.SecondaryGpuWarning;
+                TxtGpuWarning.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                TxtGpuWarning.Text = "";
+                TxtGpuWarning.Visibility = Visibility.Collapsed;
+            }
+
             TxtRam.Text = $"RAM: {specs.RamTotalGb} GB ({specs.RamSpeedMhz} MHz, свободно {specs.RamFreeGb:F1} GB) · C: {specs.SystemDriveFreeGb} GB";
             TxtBiosInfo.Text = $"Плата: {specs.Motherboard} | BIOS: {specs.BiosVersion}";
-            TxtGamingFlags.Text = $"Питание: {specs.ActivePowerSchemeName} | GameDVR: {(specs.GameDvrEnabled ? "Вкл(лаг)" : "Выкл")} | HAGS: {(specs.HagsEnabled ? "Вкл" : "Выкл")} | Троттлинг: {(specs.IsNetworkThrottled ? "Да" : "Нет")}";
+            TxtGamingFlags.Text = $"Питание: {specs.ActivePowerSchemeName} | GameDVR: {(specs.GameDvrEnabled ? "Вкл(лаг)" : "Выкл")} | HAGS: {(specs.HagsEnabled ? "Вкл" : "Выкл")}";
+
+            string acStatus = !specs.HasBattery
+                ? "ПК от сети"
+                : specs.IsPluggedIn
+                    ? $"Зарядка подключена ({specs.BatteryPercent}%)"
+                    : $"⚠ ОТ БАТАРЕИ ({specs.BatteryPercent}%) — подключите кабель!";
+            TxtPowerAndGpuFlags.Text = $"Троттлинг сети: {(specs.IsNetworkThrottled ? "Да (мешает)" : "Нет")} | {acStatus}";
+            TxtPowerAndGpuFlags.Foreground = (specs.HasBattery && !specs.IsPluggedIn)
+                ? (SolidColorBrush)FindResource("DangerRed")
+                : (SolidColorBrush)FindResource("TextMuted");
+
             TxtNetworkType.Text = $"Сеть: {specs.NetworkType} ({specs.NetworkAdapterName})";
             TxtNetworkWarning.Text = specs.NetworkType == "Wi-Fi"
                 ? "Wi-Fi дает скачки джиттера и потери пакетов. По возможности подключите Ethernet."
@@ -394,9 +530,15 @@ namespace CS2CompReady
             win.ShowDialog();
         }
 
+        private void BtnBustGame_Click(object sender, RoutedEventArgs e)
+        {
+            var win = new BustGameWindow(_lastSpecs, _lastNetwork, msg => AppendLog(msg)) { Owner = this };
+            win.ShowDialog();
+        }
+
         private void BtnCs2FpsOptimizer_Click(object sender, RoutedEventArgs e)
         {
-            var win = new Cs2FpsOptimizerWindow(msg => AppendLog(msg)) { Owner = this };
+            var win = new Cs2FpsOptimizerWindow(msg => AppendLog(msg), _lastSpecs, _lastNetwork) { Owner = this };
             win.ShowDialog();
         }
 
@@ -423,7 +565,12 @@ namespace CS2CompReady
         {
             int updatesCount = _pendingWhqlNames.Count + _lastDevices.Count(d => d.NeedsAttention);
             string arrow = _isDriversDrawerOpen ? "▴" : "▾";
-            if (_isUpdatingWhql)
+            if (_isScanningDevices && _lastDevices.Count == 0)
+            {
+                BtnToggleDriversList.Content = $"{arrow} Сканирование...";
+                BtnToggleDriversList.Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8));
+            }
+            else if (_isUpdatingWhql)
             {
                 BtnToggleDriversList.Content = $"{arrow} Обновляется ({_pendingWhqlNames.Count})";
                 BtnToggleDriversList.Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8));
@@ -511,10 +658,15 @@ namespace CS2CompReady
 
             if (DriversDrawerListPanel.Children.Count == 0)
             {
+                string emptyMsg = (_isScanningDevices && _lastDevices.Count == 0)
+                    ? "⏳ Идёт сканирование устройств (клавиатура, мышь, наушники, монитор, GPU) и проверка WHQL..."
+                    : "Отлично! Драйверов, требующих срочного обновления, не найдено. Нажмите «Показать все устройства», чтобы увидеть полный список.";
                 DriversDrawerListPanel.Children.Add(new System.Windows.Controls.TextBlock
                 {
-                    Text = "Отлично! Драйверов, требующих срочного обновления, не найдено. Нажмите «Показать все устройства», чтобы увидеть полный список.",
-                    Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)),
+                    Text = emptyMsg,
+                    Foreground = new SolidColorBrush((_isScanningDevices && _lastDevices.Count == 0)
+                        ? Color.FromRgb(0x38, 0xBD, 0xF8)
+                        : Color.FromRgb(0x10, 0xB9, 0x81)),
                     FontSize = 11.5,
                     Margin = new Thickness(4, 6, 4, 6)
                 });
@@ -677,6 +829,50 @@ namespace CS2CompReady
             Environment.Exit(0);
         }
 
+        private void BtnReadinessBreakdown_Click(object sender, RoutedEventArgs e)
+        {
+            if (_lastSpecs == null) return;
+            var bottlenecks = _diagService.GetReadinessBottlenecks(_lastSpecs, _lastNetwork);
+            if (bottlenecks.Count == 0)
+            {
+                MessageBox.Show(
+                    "Поздравляем! Критических и программных узких мест не найдено — система максимально готова к CS2.",
+                    "Разбор индекса готовности",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            string text = "Что сейчас снижает индекс готовности и FPS/регистрацию в CS2:\n\n• " +
+                          string.Join("\n• ", bottlenecks) +
+                          "\n\nСовет: используйте «Устранить все дефекты», проверьте дискретный драйвер видеокарты и по возможности подключите LAN-кабель.";
+            MessageBox.Show(text, "Почему индекс не 100% — разбор", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private async void BtnCleanCache_Click(object sender, RoutedEventArgs e)
+        {
+            BtnCleanCache.IsEnabled = false;
+            BtnCleanCache.Content = "⏳ Очистка...";
+            AppendLog("[Cleaner] Безопасная очистка TEMP, кэша шейдеров DirectX/NVIDIA/AMD и дампов падений Steam...");
+
+            var (deleted, freedMb) = await Task.Run(() => _optService.CleanCs2AndSystemCaches());
+            string gpuMsg = await Task.Run(() => _optService.SetCs2HighPerformanceGpuPreference());
+
+            _lastSpecs = await _diagService.GetHardwareSpecsAsync();
+            ApplySpecsToUi(_lastSpecs);
+            UpdateReadinessDisplay();
+
+            AppendLog($"[Cleaner] Удалено временных файлов: {deleted} (освобождено ~{freedMb:F1} МБ). {gpuMsg}");
+            MessageBox.Show(
+                $"Очистка завершена безопасно (личные файлы не затронуты):\n\n• Удалено временных файлов и кэша: {deleted}\n• Освобождено места: ~{freedMb:F1} МБ\n• {gpuMsg}",
+                "Очистка кэша CS2 и DirectX",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+
+            BtnCleanCache.Content = "🧹 Очистить кэш CS2 / DirectX / Temp";
+            BtnCleanCache.IsEnabled = true;
+        }
+
         private async void BtnRevertSettings_Click(object sender, RoutedEventArgs e)
         {
             if (MessageBox.Show("Восстановить исходные параметры Windows из Backups?", "Откат настроек", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
@@ -830,6 +1026,30 @@ namespace CS2CompReady
 
         private async void BtnRetestNetwork_Click(object sender, RoutedEventArgs e) => await RunNetworkTestAsync();
         private void BtnMinimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+        private void BtnMaximize_Click(object sender, RoutedEventArgs e)
+        {
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        }
+
+        private void MainWindow_StateChanged(object? sender, EventArgs e)
+        {
+            if (WindowState == WindowState.Maximized)
+            {
+                MaxHeight = SystemParameters.WorkArea.Height + 14;
+                MaxWidth = SystemParameters.WorkArea.Width + 14;
+                RootGrid.Margin = new Thickness(26);
+                BtnMaximize.Content = "❐";
+            }
+            else
+            {
+                MaxHeight = double.PositiveInfinity;
+                MaxWidth = double.PositiveInfinity;
+                RootGrid.Margin = new Thickness(20);
+                BtnMaximize.Content = "□";
+            }
+        }
+
         private void BtnClose_Click(object sender, RoutedEventArgs e) => Environment.Exit(0);
     }
 }

@@ -313,18 +313,19 @@ namespace CS2CompReady.Windows
             form.Children.Add(new TextBlock
             {
                 Text =
-                    "Порядок: Gemini → OpenAI-совместимый API → Ollama.\n" +
-                    "Ключи сохраняются локально в профиле Windows.",
+                    "Основной ИИ: Google Gemini (с авто-переключением моделей при лимите токенов).\n" +
+                    "Резервные (по желанию): OpenAI-совместимый API → локальный Ollama.",
                 Foreground = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1)),
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 14)
+                Margin = new Thickness(0, 0, 0, 12)
             });
 
             var geminiEnabled = new CheckBox
             {
-                Content = "Включить Google Gemini",
-                IsChecked = true,
+                Content = "Включить Google Gemini (основной ИИ)",
+                IsChecked = settings.GeminiEnabled,
                 Foreground = Brushes.White,
+                FontWeight = FontWeights.Bold,
                 Margin = new Thickness(0, 0, 0, 8)
             };
 
@@ -332,21 +333,45 @@ namespace CS2CompReady.Windows
 
             var geminiKey = AddPasswordField(
                 form,
-                "Gemini API key",
-                "");
+                "Gemini API key (введите ваш ключ Google AI Studio)",
+                settings.GeminiApiKey);
+
+            var btnGetGeminiKey = new Button
+            {
+                Content = "🔑 Получить бесплатный ключ Gemini (Google AI Studio)",
+                Background = new SolidColorBrush(Color.FromRgb(0x16, 0x26, 0x3B)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)),
+                Padding = new Thickness(10, 5, 10, 5),
+                BorderThickness = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, -4, 0, 10),
+                FontSize = 11
+            };
+            btnGetGeminiKey.Click += (_, _) =>
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://aistudio.google.com/app/apikey")
+                    {
+                        UseShellExecute = true
+                    });
+                }
+                catch { }
+            };
+            form.Children.Add(btnGetGeminiKey);
 
             var geminiModel = AddTextField(
                 form,
-                "Gemini model",
-                "gemini-2.5-flash",
+                "Основная модель Gemini (при лимите сама переключится на flash-lite / 2.0-flash)",
+                settings.GeminiModel,
                 "gemini-2.5-flash");
 
             AddSeparator(form);
 
             var openAiEnabled = new CheckBox
             {
-                Content = "Включить OpenAI-совместимый API",
-                IsChecked = true,
+                Content = "Резерв: OpenAI-совместимый API (необязательно)",
+                IsChecked = settings.OpenAiEnabled,
                 Foreground = Brushes.White,
                 Margin = new Thickness(0, 0, 0, 8)
             };
@@ -356,26 +381,26 @@ namespace CS2CompReady.Windows
             var openAiKey = AddPasswordField(
                 form,
                 "OpenAI API key",
-                "");
+                settings.OpenAiApiKey);
 
             var openAiBaseUrl = AddTextField(
                 form,
                 "OpenAI-compatible Base URL",
-                "https://api.openai.com/v1",
+                settings.OpenAiBaseUrl,
                 "https://api.openai.com/v1");
 
             var openAiModel = AddTextField(
                 form,
                 "OpenAI-compatible model",
-                "gpt-4o-mini",
+                settings.OpenAiModel,
                 "gpt-4o-mini");
 
             AddSeparator(form);
 
             var ollamaEnabled = new CheckBox
             {
-                Content = "Включить локальный Ollama",
-                IsChecked = true,
+                Content = "Резерв: локальный Ollama (только если установлен на ПК)",
+                IsChecked = settings.OllamaEnabled,
                 Foreground = Brushes.White,
                 Margin = new Thickness(0, 0, 0, 8)
             };
@@ -385,20 +410,19 @@ namespace CS2CompReady.Windows
             var ollamaBaseUrl = AddTextField(
                 form,
                 "Ollama Base URL",
-                "http://localhost:11434",
+                settings.OllamaBaseUrl,
                 "http://localhost:11434");
 
             var ollamaModel = AddTextField(
                 form,
                 "Установленная модель Ollama",
-                "llama3.2",
+                settings.OllamaModel,
                 "llama3.2");
 
             form.Children.Add(new TextBlock
             {
                 Text =
-                    "Для Ollama предварительно выполните:\n" +
-                    "ollama pull llama3.2",
+                    "Включайте Ollama только если у вас локально запущен сервер Ollama (ollama pull llama3.2).",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 2, 0, 12)

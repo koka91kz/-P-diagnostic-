@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Management;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
@@ -16,6 +18,9 @@ namespace CS2CompReady.Services
         public int CpuCores { get; set; }
         public int LogicalProcessors { get; set; }
         public string Gpu { get; set; } = "Не определен";
+        public string SecondaryGpuWarning { get; set; } = "";
+        public List<string> AllGpus { get; set; } = new();
+        public bool HasBasicMicrosoftAdapter { get; set; }
         public string Vram { get; set; } = "Не определено";
         public string GpuDriverVersion { get; set; } = "N/A";
         public int RamTotalGb { get; set; }
@@ -34,7 +39,16 @@ namespace CS2CompReady.Services
         public bool GameModeEnabled { get; set; }
         public bool HagsEnabled { get; set; }
         public bool VbsHvciEnabled { get; set; }
+        public bool IsWin32PriorityBoosted { get; set; }
+        public bool IsMmcssOptimized { get; set; }
+        public bool IsTcpNoDelayActive { get; set; }
+        public bool IsTurboBoostActive =>
+            IsUltimatePowerActive && !IsNetworkThrottled && !GameDvrEnabled &&
+            GameModeEnabled && HagsEnabled && IsWin32PriorityBoosted && IsMmcssOptimized;
         public int SystemDriveFreeGb { get; set; }
+        public bool HasBattery { get; set; }
+        public bool IsPluggedIn { get; set; } = true;
+        public int BatteryPercent { get; set; } = 100;
     }
 
     public class HardwareDiagnosticService
@@ -53,9 +67,24 @@ namespace CS2CompReady.Services
             public ulong ullAvailExtendedVirtual;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SYSTEM_POWER_STATUS
+        {
+            public byte ACLineStatus;
+            public byte BatteryFlag;
+            public byte BatteryLifePercent;
+            public byte SystemStatusFlag;
+            public int BatteryLifeTime;
+            public int BatteryFullLifeTime;
+        }
+
         [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GlobalMemoryStatusEx([In, Out] MEMORYSTATUSEX lpBuffer);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
 
         public Task<HardwareSpecsResult> GetHardwareSpecsAsync()
         {
@@ -75,44 +104,78 @@ namespace CS2CompReady.Services
                     }
                 }
 
-                // 2. GPU + Проверка на Базовый видеоадаптер (Майкрософт)
+                // 2. GPU: сканируем ВСЕ видеоадаптеры (важно для ноутбуков Optimus Intel + NVIDIA/AMD)
+                var discreteCandidates = new List<(string Name, string Driver, long VramBytes)>();
+                var integratedCandidates = new List<(string Name, string Driver, long VramBytes)>();
+                string? basicName = null;
+                string basicDriver = "N/A";
+
                 using (var searcher = new ManagementObjectSearcher("SELECT Name, DriverVersion, AdapterRAM FROM Win32_VideoController"))
                 {
-                    string? fallbackName = null;
-                    string fallbackDriver = "N/A";
                     foreach (var obj in searcher.Get())
                     {
-                        var name = obj["Name"]?.ToString();
+                        var name = obj["Name"]?.ToString()?.Trim();
                         if (string.IsNullOrEmpty(name)) continue;
+
+                        string drv = obj["DriverVersion"]?.ToString() ?? "N/A";
+                        long adapterRam = 0;
+                        try { if (obj["AdapterRAM"] != null) adapterRam = Convert.ToInt64(obj["AdapterRAM"]); } catch { }
 
                         bool isBasicMicrosoft = name.Contains("Basic", StringComparison.OrdinalIgnoreCase)
                                              || name.Contains("Базовый видеоадаптер", StringComparison.OrdinalIgnoreCase);
+
                         if (isBasicMicrosoft)
                         {
-                            fallbackName ??= name;
-                            fallbackDriver = obj["DriverVersion"]?.ToString() ?? fallbackDriver;
+                            result.HasBasicMicrosoftAdapter = true;
+                            basicName ??= name;
+                            basicDriver = drv;
+                            result.AllGpus.Add($"{name} (нужен драйвер!)");
                             continue;
                         }
 
-                        result.Gpu = name;
-                        result.GpuDriverVersion = obj["DriverVersion"]?.ToString() ?? "N/A";
-                        long vramBytes = GetExactGpuVramBytes();
-                        if (vramBytes <= 0 && obj["AdapterRAM"] != null)
-                        {
-                            vramBytes = Convert.ToInt64(obj["AdapterRAM"]);
-                        }
-                        if (vramBytes > 0)
-                        {
-                            result.Vram = $"{Math.Round(vramBytes / (1024.0 * 1024.0 * 1024.0))} GB";
-                        }
-                        break;
-                    }
+                        result.AllGpus.Add(name);
+                        bool isDiscrete = name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)
+                                       || name.Contains("GeForce", StringComparison.OrdinalIgnoreCase)
+                                       || name.Contains("RTX", StringComparison.OrdinalIgnoreCase)
+                                       || name.Contains("GTX", StringComparison.OrdinalIgnoreCase)
+                                       || (name.Contains("Radeon", StringComparison.OrdinalIgnoreCase) && !name.Contains("Vega", StringComparison.OrdinalIgnoreCase) && !name.Contains("Graphics", StringComparison.OrdinalIgnoreCase))
+                                       || name.Contains("Radeon RX", StringComparison.OrdinalIgnoreCase);
 
-                    if (result.Gpu == "Не определен" && !string.IsNullOrEmpty(fallbackName))
-                    {
-                        result.Gpu = fallbackName + " (нужен драйвер GPU!)";
-                        result.GpuDriverVersion = fallbackDriver;
+                        if (isDiscrete)
+                            discreteCandidates.Add((name, drv, adapterRam));
+                        else
+                            integratedCandidates.Add((name, drv, adapterRam));
                     }
+                }
+
+                long regVram = GetExactGpuVramBytes();
+                if (discreteCandidates.Count > 0)
+                {
+                    var main = discreteCandidates[0];
+                    long vram = regVram > 0 ? regVram : main.VramBytes;
+                    result.Gpu = integratedCandidates.Count > 0
+                        ? $"{main.Name} (+ {integratedCandidates[0].Name})"
+                        : main.Name;
+                    result.GpuDriverVersion = main.Driver;
+                    if (vram > 0) result.Vram = $"{Math.Round(vram / (1024.0 * 1024.0 * 1024.0))} GB";
+                }
+                else if (integratedCandidates.Count > 0)
+                {
+                    var main = integratedCandidates[0];
+                    long vram = main.VramBytes > 0 ? main.VramBytes : regVram;
+                    result.Gpu = main.Name;
+                    result.GpuDriverVersion = main.Driver;
+                    if (vram > 0) result.Vram = $"{Math.Round(vram / (1024.0 * 1024.0 * 1024.0))} GB";
+
+                    if (result.HasBasicMicrosoftAdapter && !string.IsNullOrEmpty(basicName))
+                    {
+                        result.SecondaryGpuWarning = $"⚠ Обнаружен «{basicName}» (скорее всего дискретная NVIDIA/AMD без драйвера)! CS2 сейчас работает на встроенной графике.";
+                    }
+                }
+                else if (!string.IsNullOrEmpty(basicName))
+                {
+                    result.Gpu = basicName + " (нужен драйвер GPU!)";
+                    result.GpuDriverVersion = basicDriver;
                 }
 
                 // 3. RAM
@@ -149,7 +212,7 @@ namespace CS2CompReady.Services
                 }
                 catch { }
 
-                // 5. GameDVR / GameMode / HAGS / VBS / C: Free Space
+                // 5. GameDVR / GameMode / HAGS / VBS / C: Free Space / Батарея ноутбука
                 try
                 {
                     using var dvrKey = Registry.CurrentUser.OpenSubKey(@"System\GameConfigStore");
@@ -167,6 +230,13 @@ namespace CS2CompReady.Services
                     var sysDrive = new DriveInfo("C");
                     if (sysDrive.IsReady)
                         result.SystemDriveFreeGb = (int)(sysDrive.AvailableFreeSpace / (1024L * 1024L * 1024L));
+
+                    if (GetSystemPowerStatus(out var pwr))
+                    {
+                        result.HasBattery = pwr.BatteryFlag != 128 && pwr.BatteryFlag != 255;
+                        result.IsPluggedIn = pwr.ACLineStatus == 1 || !result.HasBattery;
+                        result.BatteryPercent = pwr.BatteryLifePercent <= 100 ? pwr.BatteryLifePercent : 100;
+                    }
                 }
                 catch { }
 
@@ -181,13 +251,48 @@ namespace CS2CompReady.Services
                     }
                 }
 
-                // 7. Схема питания (UTF-8) и NetworkThrottlingIndex
+                // 7. Схема питания (UTF-8), NetworkThrottlingIndex, Win32PrioritySeparation, MMCSS и TCPNoDelay
                 ReadActivePowerScheme(result);
                 using (var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"))
                 {
                     var val = key?.GetValue("NetworkThrottlingIndex");
                     result.IsNetworkThrottled = val == null || unchecked((uint)Convert.ToInt32(val)) != 0xffffffff;
+                    int sysResp = Convert.ToInt32(key?.GetValue("SystemResponsiveness") ?? 20);
+
+                    using var gamesKey = key?.OpenSubKey(@"Tasks\Games");
+                    int gpuPrio = Convert.ToInt32(gamesKey?.GetValue("GPU Priority") ?? 0);
+                    int prio = Convert.ToInt32(gamesKey?.GetValue("Priority") ?? 0);
+                    result.IsMmcssOptimized = sysResp == 0 && gpuPrio >= 8 && prio >= 6;
                 }
+
+                try
+                {
+                    using var prioKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\PriorityControl");
+                    int prioSep = Convert.ToInt32(prioKey?.GetValue("Win32PrioritySeparation") ?? 2);
+                    result.IsWin32PriorityBoosted = prioSep == 38 || prioSep == 40 || prioSep == 42;
+                }
+                catch { }
+
+                try
+                {
+                    using var ifacesKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces");
+                    if (ifacesKey != null)
+                    {
+                        foreach (var subName in ifacesKey.GetSubKeyNames())
+                        {
+                            using var sub = ifacesKey.OpenSubKey(subName);
+                            if (sub == null) continue;
+                            int noDelay = Convert.ToInt32(sub.GetValue("TCPNoDelay") ?? 0);
+                            int ackFreq = Convert.ToInt32(sub.GetValue("TcpAckFrequency") ?? 0);
+                            if (noDelay == 1 && ackFreq == 1)
+                            {
+                                result.IsTcpNoDelayActive = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch { }
 
                 result.BackgroundProcessCount = Process.GetProcesses().Length;
                 return result;
@@ -197,20 +302,92 @@ namespace CS2CompReady.Services
         public int CalculateReadinessScore(HardwareSpecsResult specs, NetworkJitterResult? net)
         {
             int score = 100;
-            if (!specs.IsUltimatePowerActive) score -= 14;
-            if (specs.IsNetworkThrottled) score -= 12;
-            if (specs.NetworkType == "Wi-Fi") score -= 10;
-            if (specs.GameDvrEnabled) score -= 8;
-            if (specs.VbsHvciEnabled) score -= 6;
-            if (specs.RamFreeGb < 4.0) score -= 8;
-            if (specs.SystemDriveFreeGb > 0 && specs.SystemDriveFreeGb < 25) score -= 5;
-            if (specs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase)) score -= 22;
+            // Программно исправляемые параметры (повышаются кнопкой «🚀 БУСТ ПК»):
+            if (!specs.IsUltimatePowerActive) score -= 12;
+            if (specs.IsNetworkThrottled) score -= 10;
+            if (specs.GameDvrEnabled) score -= 6;
+            if (!specs.GameModeEnabled) score -= 4;
+            if (!specs.HagsEnabled) score -= 4;
+            if (!specs.IsWin32PriorityBoosted) score -= 5;
+            if (!specs.IsMmcssOptimized) score -= 5;
+            if (!specs.IsTcpNoDelayActive) score -= 4;
+            if (specs.RamFreeGb > 0 && specs.RamFreeGb < 4.0) score -= 6;
+
+            // Физические / аппаратные факторы (честно отображаются без накрутки):
+            if (specs.NetworkType == "Wi-Fi") score -= 8;
+            if (specs.VbsHvciEnabled) score -= 5;
+            if (specs.SystemDriveFreeGb > 0 && specs.SystemDriveFreeGb < 25) score -= 4;
+            if (specs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase) || specs.HasBasicMicrosoftAdapter) score -= 18;
+            if (specs.HasBattery && !specs.IsPluggedIn) score -= 12;
             if (net != null)
             {
-                if (net.Jitter > 2.5) score -= 8;
-                if (net.PacketLossPercent > 0) score -= 14;
+                if (net.Jitter > 2.5) score -= 6;
+                if (net.PacketLossPercent > 0) score -= 10;
             }
             return Math.Clamp(score, 15, 100);
+        }
+
+        public int CalculatePredictedBoostScore(HardwareSpecsResult specs, NetworkJitterResult? net)
+        {
+            var simulatedBoosted = new HardwareSpecsResult
+            {
+                Cpu = specs.Cpu,
+                Gpu = specs.Gpu,
+                HasBasicMicrosoftAdapter = specs.HasBasicMicrosoftAdapter,
+                NetworkType = specs.NetworkType,
+                HasBattery = specs.HasBattery,
+                IsPluggedIn = specs.IsPluggedIn,
+                VbsHvciEnabled = specs.VbsHvciEnabled,
+                SystemDriveFreeGb = specs.SystemDriveFreeGb,
+                RamFreeGb = Math.Max(specs.RamFreeGb, 4.5),
+                IsUltimatePowerActive = true,
+                IsNetworkThrottled = false,
+                GameDvrEnabled = false,
+                GameModeEnabled = true,
+                HagsEnabled = true,
+                IsWin32PriorityBoosted = true,
+                IsMmcssOptimized = true,
+                IsTcpNoDelayActive = true
+            };
+            return CalculateReadinessScore(simulatedBoosted, net);
+        }
+
+        public List<string> GetReadinessBottlenecks(HardwareSpecsResult specs, NetworkJitterResult? net)
+        {
+            var issues = new List<string>();
+            if (specs.HasBasicMicrosoftAdapter || specs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase))
+                issues.Add("[Железо] Дискретная GPU без драйвера / Базовый видеоадаптер (-18%) — установите драйвер NVIDIA/AMD");
+            if (specs.HasBattery && !specs.IsPluggedIn)
+                issues.Add($"[Питание] Ноутбук работает от батареи {specs.BatteryPercent}% (-12%) — подключите зарядку");
+            if (!specs.IsUltimatePowerActive)
+                issues.Add("[Буст ПК] Схема питания не на максимуме (-12%) — исправляется кнопкой «🚀 БУСТ ПК»");
+            if (specs.IsNetworkThrottled)
+                issues.Add("[Буст ПК] Включён NetworkThrottling Windows (-10%) — отключается кнопкой «🚀 БУСТ ПК»");
+            if (specs.GameDvrEnabled)
+                issues.Add("[Буст ПК] Включена фоновая запись GameDVR (-6%) — отключается кнопкой «🚀 БУСТ ПК»");
+            if (!specs.IsWin32PriorityBoosted)
+                issues.Add("[Буст ПК] Приоритет Win32PrioritySeparation не оптимизирован (-5%) — выставляется 0x26 в «🚀 БУСТ ПК»");
+            if (!specs.IsMmcssOptimized)
+                issues.Add("[Буст ПК] Планировщик MMCSS Games не настроен (-5%) — выставляется GPU 8 / Priority 6 в «🚀 БУСТ ПК»");
+            if (!specs.IsTcpNoDelayActive)
+                issues.Add("[Буст ПК] TCPNoDelay / TcpAckFrequency не активны (-4%) — включается кнопкой «🚀 БУСТ ПК»");
+            if (!specs.GameModeEnabled)
+                issues.Add("[Буст ПК] Выключен Игровой режим Windows (-4%) — включается кнопкой «🚀 БУСТ ПК»");
+            if (!specs.HagsEnabled)
+                issues.Add("[Буст ПК] Выключено аппаратное планирование GPU HAGS (-4%) — включается кнопкой «🚀 БУСТ ПК»");
+            if (specs.RamFreeGb > 0 && specs.RamFreeGb < 4.0)
+                issues.Add($"[Буст ПК] Мало свободной ОЗУ ({specs.RamFreeGb:F1} GB) (-6%) — очищается кнопкой «🚀 БУСТ ПК»");
+            if (net != null && net.PacketLossPercent > 0)
+                issues.Add($"[Сеть/Канал] Потери пакетов в сети {net.PacketLossPercent:F1}% (-10%) — проверьте роутер или подключите кабель");
+            if (specs.NetworkType == "Wi-Fi")
+                issues.Add("[Сеть/Канал] Подключение по Wi-Fi (-8%) — кабель Ethernet снизит джиттер и потери");
+            if (net != null && net.Jitter > 2.5)
+                issues.Add($"[Сеть/Канал] Высокий джиттер сети ±{net.Jitter:F1} ms (-6%)");
+            if (specs.VbsHvciEnabled)
+                issues.Add("[Система] Активна изоляция памяти VBS/HVCI (-5%) — снижает FPS на 3–8%");
+            if (specs.SystemDriveFreeGb > 0 && specs.SystemDriveFreeGb < 25)
+                issues.Add($"[Диск] Мало места на диске C: ({specs.SystemDriveFreeGb} GB) (-4%)");
+            return issues;
         }
 
         private static long GetExactGpuVramBytes()
@@ -219,14 +396,18 @@ namespace CS2CompReady.Services
             {
                 using var baseKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
                 if (baseKey == null) return 0;
+                long maxVram = 0;
                 foreach (var sub in baseKey.GetSubKeyNames())
                 {
                     if (!sub.StartsWith("0")) continue;
                     using var subKey = baseKey.OpenSubKey(sub);
                     var val = subKey?.GetValue("HardwareInformation.qwMemorySize");
-                    if (val is long l && l > 0) return l;
-                    if (val is byte[] bytes && bytes.Length >= 8) return BitConverter.ToInt64(bytes, 0);
+                    long current = 0;
+                    if (val is long l && l > 0) current = l;
+                    else if (val is byte[] bytes && bytes.Length >= 8) current = BitConverter.ToInt64(bytes, 0);
+                    if (current > maxVram) maxVram = current;
                 }
+                return maxVram;
             }
             catch { }
             return 0;

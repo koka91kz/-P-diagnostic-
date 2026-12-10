@@ -20,6 +20,7 @@ import {
   Shield,
   Mouse,
   RotateCcw,
+  Rocket,
 } from 'lucide-react';
 
 interface DiagnosticBlockProps {
@@ -33,6 +34,7 @@ interface DiagnosticBlockProps {
   onRetestNetwork: () => void;
   onOpenImportModal: () => void;
   onResetWindowsReport?: () => void;
+  onBoostPc?: () => void;
   isOptimized: boolean;
   readinessScore: number;
 }
@@ -48,11 +50,12 @@ export const DiagnosticBlock: React.FC<DiagnosticBlockProps> = ({
   onRetestNetwork,
   onOpenImportModal,
   onResetWindowsReport,
+  onBoostPc,
   isOptimized,
   readinessScore,
 }) => {
-  const displayScore = isOptimized ? Math.min(98, readinessScore + 26) : readinessScore;
-  const predictedScore = Math.min(98, readinessScore + 26);
+  const predictedScore = Math.min(98, readinessScore + 18);
+  const displayScore = isOptimized ? predictedScore : readinessScore;
 
   const [isTestingMouse, setIsTestingMouse] = useState(false);
   const [liveMouseSamples, setLiveMouseSamples] = useState(0);
@@ -464,18 +467,30 @@ export const DiagnosticBlock: React.FC<DiagnosticBlockProps> = ({
             </div>
           </div>
 
-          <div className="mt-2 text-center">
+          <div className="mt-2 text-center w-full max-w-[200px]">
             {isOptimized ? (
               <span className="text-[11px] font-semibold text-emerald-400 flex items-center justify-center gap-1">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Профиль применён
+                Буст-профиль применён
               </span>
             ) : (
-              <span className="text-[11px] font-semibold text-emerald-400">
-                Прогноз после твика: {predictedScore}%
-              </span>
+              <>
+                <span className="text-[11px] font-semibold text-emerald-400 block mb-1.5">
+                  После буста будет: {predictedScore}%
+                </span>
+                {onBoostPc && (
+                  <button
+                    onClick={onBoostPc}
+                    className="w-full py-1.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-sm"
+                    title="Запустить автоматический буст и подготовку настроек ускорения CS2"
+                  >
+                    <Rocket className="w-3.5 h-3.5" />
+                    <span>БУСТ ПК → {predictedScore}%</span>
+                  </button>
+                )}
+              </>
             )}
-            <span className="block text-[10px] text-slate-400 mt-0.5">
+            <span className="block text-[10px] text-slate-400 mt-1">
               {specs.source === 'windows_report'
                 ? 'Расчет по реальному WMI и BIOS'
                 : 'Загрузите WMI для точного расчета BIOS'}

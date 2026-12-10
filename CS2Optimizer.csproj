@@ -22,6 +22,7 @@
     <Version>1.4.0</Version>
     <Authors>Senior Windows System &amp; Network Engineer</Authors>
     <Description>Safe-by-Design CS2 Competitive Optimizer, Command Center &amp; Read-Only AI Auditor for Windows 10/11</Description>
+    <ApplicationIcon Condition="Exists('Assets\app_icon.ico')">Assets\app_icon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -34,6 +35,7 @@
     <Content Remove="node_modules\**;dist\**;src\**;.git\**;.aistudio\**" />
     <None Remove="node_modules\**;dist\**;src\**;.git\**;.aistudio\**" />
     <Page Remove="node_modules\**;dist\**;src\**;.git\**;.aistudio\**" />
+    <Resource Include="Assets\app_icon.ico" Condition="Exists('Assets\app_icon.ico')" />
   </ItemGroup>
 
   <ItemGroup>

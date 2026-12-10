@@ -16,6 +16,7 @@ namespace CS2CompReady.Services
         private static readonly string BackupDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Backups");
         private static readonly string RestoreRegSystem = Path.Combine(BackupDir, "restore.reg");
         private static readonly string RestoreRegMouse = Path.Combine(BackupDir, "restore_mouse.reg");
+        private static readonly string RestoreRegPriority = Path.Combine(BackupDir, "restore_priority.reg");
         private static readonly string RestoreMetaJson = Path.Combine(BackupDir, "restore_state.json");
 
         public void CreateFullBackup()
@@ -33,12 +34,14 @@ namespace CS2CompReady.Services
 
             RunReg($"export \"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\" \"{RestoreRegSystem}\" /y");
             RunReg($"export \"HKEY_CURRENT_USER\\Control Panel\\Mouse\" \"{RestoreRegMouse}\" /y");
+            RunReg($"export \"HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl\" \"{RestoreRegPriority}\" /y");
         }
 
         public void RevertFullBackup()
         {
             if (File.Exists(RestoreRegSystem)) RunReg($"import \"{RestoreRegSystem}\"");
             if (File.Exists(RestoreRegMouse)) RunReg($"import \"{RestoreRegMouse}\"");
+            if (File.Exists(RestoreRegPriority)) RunReg($"import \"{RestoreRegPriority}\"");
 
             string targetGuid = "381b4222-f694-41f0-9685-ff5bb260df2e";
             if (File.Exists(RestoreMetaJson))
@@ -52,7 +55,7 @@ namespace CS2CompReady.Services
             pPower?.WaitForExit(2000);
 
             using var pNet = Process.Start(new ProcessStartInfo("powershell.exe",
-                "-NoProfile -Command \"Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue; Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue\"")
+                "-NoProfile -Command \"Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue; Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue; Start-Service -Name WSearch -ErrorAction SilentlyContinue\"")
             { CreateNoWindow = true, UseShellExecute = false });
             pNet?.WaitForExit(3000);
         }

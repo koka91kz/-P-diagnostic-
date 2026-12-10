@@ -20,6 +20,14 @@ namespace CS2CompReady.Services
         public string ImpactNote { get; set; } = "";
     }
 
+    public sealed class PcBoostResult
+    {
+        public List<string> AppliedTweaks { get; set; } = new();
+        public int DeletedCacheFiles { get; set; }
+        public double FreedDiskMb { get; set; }
+        public string GpuPreferenceStatus { get; set; } = "";
+    }
+
     public class SystemOptimizationService
     {
         private const int SystemMemoryListInformation = 80;
@@ -126,10 +134,26 @@ namespace CS2CompReady.Services
 
         public void FixAllDetectedDefects(bool hasBasicGpuDriver)
         {
+            BoostPcForGaming(hasBasicGpuDriver);
+        }
+
+        public PcBoostResult BoostPcForGaming(bool hasBasicGpuDriver = false)
+        {
+            var res = new PcBoostResult();
+
             ApplyPowerPlanAndUnparkCores();
+            res.AppliedTweaks.Add("Схема питания «Максимальная производительность» + отключение парковки ядер CPU");
+
+            ApplyWin32PriorityAndPowerThrottling();
+            res.AppliedTweaks.Add("Win32PrioritySeparation = 0x26 (приоритет отклика CS2) + отключение PowerThrottling");
+
             ApplyNetworkQoSOptimizations();
-            CleanMemoryStandbyList(false);
+            ApplyTcpNoDelayTweaks();
+            RunProcess("netsh.exe", "int tcp set global autotuninglevel=normal");
+            res.AppliedTweaks.Add("Сеть: NetworkThrottlingIndex=Off, QoS DSCP 46, TCPNoDelay/TcpAckFrequency=1, DNS Flush");
+
             ApplyMMCSSAndMouseTweaks();
+            res.AppliedTweaks.Add("MMCSS Games (GPU 8 / Priority 6), Raw Mouse 1:1, отключение GameDVR");
 
             try
             {
@@ -137,15 +161,101 @@ namespace CS2CompReady.Services
                 gmKey?.SetValue("AutoGameModeEnabled", 1, RegistryValueKind.DWord);
                 using var hagsKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers");
                 hagsKey?.SetValue("HwSchMode", 2, RegistryValueKind.DWord);
+                res.AppliedTweaks.Add("Активированы Игровой режим Windows и HAGS (аппаратное планирование GPU)");
             }
             catch { }
 
-            RunProcess("netsh.exe", "int tcp set global autotuninglevel=normal");
+            res.GpuPreferenceStatus = SetCs2HighPerformanceGpuPreference();
+            res.AppliedTweaks.Add(res.GpuPreferenceStatus);
+
+            CleanMemoryStandbyList(Array.Empty<string>());
+            res.AppliedTweaks.Add("Очищен Standby List ОЗУ (без принудительного закрытия ваших программ)");
+
+            var (deleted, freedMb) = CleanCs2AndSystemCaches();
+            res.DeletedCacheFiles = deleted;
+            res.FreedDiskMb = freedMb;
+            if (deleted > 0)
+            {
+                res.AppliedTweaks.Add($"Очищен временный кэш DirectX/Temp/Steam: удалено {deleted} файлов (~{freedMb:F1} МБ)");
+            }
+
+            int pausedCount = PauseHeavyBackgroundServices();
+            if (pausedCount > 0)
+            {
+                res.AppliedTweaks.Add($"Приостановлены фоновые службы индексации/телеметрии на время игры ({pausedCount})");
+            }
+
             if (hasBasicGpuDriver)
             {
                 RunProcess("pnputil.exe", "/scan-devices");
                 RunProcess("UsoClient.exe", "StartScan");
+                res.AppliedTweaks.Add("Запущен поиск видеодрайвера через Plug&Play и Windows Update");
             }
+
+            return res;
+        }
+
+        private static void ApplyWin32PriorityAndPowerThrottling()
+        {
+            try
+            {
+                using var prioKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\PriorityControl");
+                prioKey?.SetValue("Win32PrioritySeparation", 38, RegistryValueKind.DWord); // 0x26 Short Variable High Boost
+            }
+            catch { }
+
+            try
+            {
+                using var ptKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling");
+                ptKey?.SetValue("PowerThrottlingOff", 1, RegistryValueKind.DWord);
+            }
+            catch { }
+        }
+
+        private static void ApplyTcpNoDelayTweaks()
+        {
+            try
+            {
+                using var ifacesKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces", writable: true);
+                if (ifacesKey == null) return;
+
+                foreach (var subName in ifacesKey.GetSubKeyNames())
+                {
+                    using var sub = ifacesKey.OpenSubKey(subName, writable: true);
+                    if (sub == null) continue;
+                    string? dhcpIp = sub.GetValue("DhcpIPAddress")?.ToString();
+                    var ipObj = sub.GetValue("IPAddress");
+                    bool hasIp = (!string.IsNullOrWhiteSpace(dhcpIp) && dhcpIp != "0.0.0.0")
+                                 || (ipObj is string[] arr && arr.Any(x => !string.IsNullOrWhiteSpace(x) && x != "0.0.0.0"));
+                    if (hasIp)
+                    {
+                        sub.SetValue("TCPNoDelay", 1, RegistryValueKind.DWord);
+                        sub.SetValue("TcpAckFrequency", 1, RegistryValueKind.DWord);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static int PauseHeavyBackgroundServices()
+        {
+            int stopped = 0;
+            string[] safeToPauseServices = { "WSearch", "DiagTrack" };
+            foreach (var svc in safeToPauseServices)
+            {
+                try
+                {
+                    using var p = Process.Start(new ProcessStartInfo("net.exe", $"stop \"{svc}\"")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    });
+                    p?.WaitForExit(2500);
+                    if (p != null && p.ExitCode == 0) stopped++;
+                }
+                catch { }
+            }
+            return stopped;
         }
 
         public void ApplyNetworkQoSOptimizations()
@@ -371,6 +481,85 @@ namespace CS2CompReady.Services
             }
 
             DisableGameDvr();
+            SetCs2HighPerformanceGpuPreference();
+        }
+
+        public string SetCs2HighPerformanceGpuPreference()
+        {
+            try
+            {
+                string? existingCs2 = new Cs2ConfigService().DetectCs2ExePath();
+                if (string.IsNullOrWhiteSpace(existingCs2))
+                    return "cs2.exe не найден автоматически (укажите путь в окне BUSTGAME 🚀 или ИИ-FPS CS2).";
+
+                using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences");
+                key?.SetValue(existingCs2, "GpuPreference=2;", RegistryValueKind.String);
+                return $"Для {existingCs2} включён режим «Высокая производительность (дискретная GPU)».";
+            }
+            catch (Exception ex)
+            {
+                return $"Не удалось задать GPU-приоритет для cs2.exe: {ex.Message}";
+            }
+        }
+
+        public (int DeletedFiles, double FreedMb) CleanCs2AndSystemCaches()
+        {
+            long freedBytes = 0;
+            int deleted = 0;
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string[] safeDirs =
+            {
+                Path.GetTempPath(),
+                @"C:\Windows\Temp",
+                Path.Combine(localAppData, "D3DSCache"),
+                Path.Combine(localAppData, @"NVIDIA\DXCache"),
+                Path.Combine(localAppData, @"AMD\DxCache")
+            };
+
+            foreach (var dir in safeDirs)
+            {
+                if (!Directory.Exists(dir)) continue;
+                foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
+                {
+                    try
+                    {
+                        var fi = new FileInfo(file);
+                        long sz = fi.Length;
+                        fi.Delete();
+                        freedBytes += sz;
+                        deleted++;
+                    }
+                    catch { }
+                }
+            }
+
+            // Очистка старых дампов падений Steam (.mdmp)
+            try
+            {
+                string? steamPath = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
+                if (!string.IsNullOrWhiteSpace(steamPath))
+                {
+                    string dumpsDir = Path.Combine(steamPath.Replace('/', '\\'), "dumps");
+                    if (Directory.Exists(dumpsDir))
+                    {
+                        foreach (var dump in Directory.EnumerateFiles(dumpsDir, "*.mdmp", SearchOption.TopDirectoryOnly))
+                        {
+                            try
+                            {
+                                var fi = new FileInfo(dump);
+                                long sz = fi.Length;
+                                fi.Delete();
+                                freedBytes += sz;
+                                deleted++;
+                            }
+                            catch { }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return (deleted, freedBytes / (1024.0 * 1024.0));
         }
 
         public void DisableGameDvr()
