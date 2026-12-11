@@ -727,7 +727,7 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
                     <Button x:Name="BtnToggleConsoleLog" Click="BtnToggleConsoleLog_Click" Content="🧾 Журнал действий" Background="#161E2C" Foreground="#CBD5E1" Padding="10,5" BorderThickness="0" FontSize="11" Margin="0,0,6,0"/>
                     <Button x:Name="BtnOpenAppFolder" Click="BtnOpenAppFolder_Click" Content="📂 Папка программы" ToolTip="Открыть C:\CS2CompReady" Background="#161E2C" Foreground="#FBBF24" Padding="10,5" BorderThickness="0" FontSize="11" Margin="0,0,6,0"/>
-                    <Button x:Name="BtnLaunchCS2AndExit" Click="BtnLaunchCS2AndExit_Click" Content="▶ Запустить CS2 и закрыть (0% в фоне)" Background="#10B981" Foreground="#042117" Padding="12,5" BorderThickness="0" FontWeight="Bold" FontSize="11"/>
+                    <Button x:Name="BtnLaunchCS2AndExit" Click="BtnLaunchCS2AndExit_Click" Content="▶ Запустить CS2 (В трей)" Background="#10B981" Foreground="#042117" Padding="12,5" BorderThickness="0" FontWeight="Bold" FontSize="11"/>
                 </StackPanel>
             </Grid>
         </Grid>

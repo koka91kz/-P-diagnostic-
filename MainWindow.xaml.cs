@@ -1301,7 +1301,8 @@ namespace CS2CompReady
         private void BtnLaunchCS2AndExit_Click(object sender, RoutedEventArgs e)
         {
             try { Process.Start(new ProcessStartInfo { FileName = "steam://rungameid/730", UseShellExecute = true }); } catch { }
-            PerformFullExit(restoreBackgroundGuards: false);
+            Hide();
+            _trayService?.ShowHiddenToTrayNotice();
         }
 
         private void BtnUpdateInfo_Click(object sender, RoutedEventArgs e)
