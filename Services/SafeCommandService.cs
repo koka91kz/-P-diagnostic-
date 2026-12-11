@@ -87,7 +87,7 @@ namespace CS2CompReady.Services
             return null;
         }
 
-        public SafeCommandProposal InterpretUserPrompt(string rawInput, HardwareSpecsResult? specs, NetworkJitterResult? net)
+        public SafeCommandProposal? InterpretUserPrompt(string rawInput, HardwareSpecsResult? specs, NetworkJitterResult? net)
         {
             string input = rawInput.Trim();
             string lower = input.ToLowerInvariant();

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
@@ -46,7 +47,7 @@ namespace CS2CompReady.Services
                 {
                     clean = Directory.GetParent(clean)?.FullName ?? clean;
                 }
-                if (Directory.Exists(clean) && !libraries.Contains(clean, StringComparer.OrdinalIgnoreCase))
+                if (Directory.Exists(clean) && !libraries.Any(l => string.Equals(l, clean, StringComparison.OrdinalIgnoreCase)))
                     libraries.Add(clean);
             }
 
