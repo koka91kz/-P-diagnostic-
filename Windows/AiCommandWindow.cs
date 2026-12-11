@@ -362,9 +362,9 @@ namespace CS2CompReady.Windows
 
             var geminiModel = AddTextField(
                 form,
-                "Основная модель Gemini (при лимите сама переключится на flash-lite / 2.0-flash)",
+                "Основная модель Gemini (автопереключение: 4-hydrogen → 3.8-flash → 3.5-flash-lite)",
                 settings.GeminiModel,
-                "gemini-2.5-flash");
+                "gemini-4-hydrogen");
 
             AddSeparator(form);
 

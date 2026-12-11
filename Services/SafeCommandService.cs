@@ -340,6 +340,29 @@ namespace CS2CompReady.Services
                 };
             }
 
+            if (lower.Contains("фриз") || lower.Contains("лаг") || lower.Contains("тормоз") ||
+                lower.Contains("статтер") || lower.Contains("просадк") || lower.Contains("мало фпс") ||
+                lower.Contains("низкий фпс"))
+            {
+                return new SafeCommandProposal
+                {
+                    Title = "Комплексный анти-фриз буст CS2 (Unpark CPU, GameDVR Off, QoS DSCP 46, Standby RAM)",
+                    Description = "Применяет максимальную схему питания, убирает парковку ядер CPU, отключает фоновую запись GameDVR, очищает Standby List ОЗУ и настраивает QoS для cs2.exe.",
+                    CommandPreview = "FixAllDetectedDefects()",
+                    BuiltInAction = "fix_all"
+                };
+            }
+
+            bool looksLikeCliCommand = Regex.IsMatch(input, @"^[A-Za-z0-9_.\-:\\/""'\s;|=&<>()]+$") &&
+                                       (input.Contains('-') || input.Contains(';') || input.Contains('|') ||
+                                        input.Contains('\\') || input.Contains(".exe", StringComparison.OrdinalIgnoreCase) ||
+                                        Regex.IsMatch(lower, @"^(get|set|ipconfig|netsh|powercfg|ping|tracert|winget|sfc|dism|reg|tasklist|sc|chkdsk|dir|echo)\b"));
+
+            if (!looksLikeCliCommand)
+            {
+                return null;
+            }
+
             return new SafeCommandProposal
             {
                 Title = "Выполнить вашу команду в PowerShell",

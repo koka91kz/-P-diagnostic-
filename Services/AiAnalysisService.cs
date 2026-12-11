@@ -112,9 +112,23 @@ namespace CS2CompReady.Services
                 settings.OllamaModel,
                 "llama3.2");
 
-            settings.GeminiModel = FirstNonEmpty(settings.GeminiModel, "gemini-2.5-flash");
+            settings.GeminiModel = FirstNonEmpty(settings.GeminiModel, "gemini-4-hydrogen");
+            if (IsDeprecatedGeminiModel(settings.GeminiModel))
+            {
+                settings.GeminiModel = "gemini-4-hydrogen";
+            }
 
             return settings;
+        }
+
+        private static bool IsDeprecatedGeminiModel(string? model)
+        {
+            if (string.IsNullOrWhiteSpace(model)) return true;
+            string m = model.Trim().ToLowerInvariant();
+            return m.StartsWith("gemini-1.") ||
+                   m.StartsWith("gemini-2.0") ||
+                   m.StartsWith("gemini-2.5") ||
+                   m == "gemini-pro";
         }
 
         public static void SaveProviderSettings(AiProviderSettings settings)
@@ -314,9 +328,12 @@ namespace CS2CompReady.Services
                 else
                 {
                     var geminiModels = new List<string>();
-                    string primaryModel = FirstNonEmpty(settings.GeminiModel, "gemini-2.5-flash");
-                    geminiModels.Add(primaryModel);
-                    foreach (string fallback in new[] { "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.5-pro" })
+                    string primaryModel = FirstNonEmpty(settings.GeminiModel, "gemini-4-hydrogen");
+                    if (!IsDeprecatedGeminiModel(primaryModel))
+                    {
+                        geminiModels.Add(primaryModel);
+                    }
+                    foreach (string fallback in new[] { "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-latest" })
                     {
                         if (!geminiModels.Contains(fallback, StringComparer.OrdinalIgnoreCase))
                             geminiModels.Add(fallback);
