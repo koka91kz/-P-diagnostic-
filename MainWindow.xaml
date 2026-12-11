@@ -196,6 +196,7 @@
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -226,14 +227,33 @@
                     </Grid>
                 </StackPanel>
 
-                <Border Grid.Row="1" Background="#0C0E14" BorderBrush="#1C212E" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,10">
+                <!-- Обнаруженные игры и прогноз FPS на этом ПК -->
+                <Border x:Name="BorderGamesFpsBanner" Grid.Row="1" Background="#101726" BorderBrush="#1E2E48" BorderThickness="1" CornerRadius="7" Padding="10,8" Margin="0,0,0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="🎮 НАЙДЕННЫЕ ИГРЫ И ПРОГНОЗ FPS НА ВАШЕМ ПК:" Foreground="#FBBF24" FontSize="11" FontWeight="Bold"/>
+                                <TextBlock x:Name="TxtGamesPriorityBadge" Text="  •  Приоритет над Steam и Discord" Foreground="#38BDF8" FontSize="10.5" FontWeight="SemiBold"/>
+                            </StackPanel>
+                            <TextBlock x:Name="TxtGamesFpsList" Text="⏳ Сканирование игр (CS2, Steam, Epic) и расчёт FPS..." Foreground="#E2E8F0" FontSize="11.5" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtGamesHardwareNote" Text="Точный расчёт FPS под вашу видеокарту, процессор и частоту ОЗУ" Foreground="#94A3B8" FontSize="10" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <Button x:Name="BtnOpenBustGameFromMain" Grid.Column="1" Click="BtnBustGame_Click" Content="🚀 BUSTGAME" Background="#26173B" Foreground="#FBBF24" BorderBrush="#F59E0B" BorderThickness="1" Padding="10,5" FontWeight="Bold" FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Row="2" Background="#0C0E14" BorderBrush="#1C212E" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,10">
                     <ScrollViewer x:Name="LogScrollViewer" VerticalScrollBarVisibility="Auto">
                         <TextBlock x:Name="TxtConsoleLog" Text="[CS2 Engine] Инициализация..." Foreground="#94A3B8" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap"/>
                     </ScrollViewer>
                 </Border>
 
                 <!-- Быстрая строка ввода команд (Safe-by-Design) -->
-                <Grid Grid.Row="2" Margin="0,0,0,10">
+                <Grid Grid.Row="3" Margin="0,0,0,10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
@@ -249,7 +269,7 @@
                             Background="#251F14" Foreground="#F59E0B" Padding="12,7" BorderThickness="0" Margin="6,0,0,0" FontWeight="SemiBold"/>
                 </Grid>
 
-                <Grid Grid.Row="3">
+                <Grid Grid.Row="4">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.25*"/>
                         <ColumnDefinition Width="10"/>

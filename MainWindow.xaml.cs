@@ -77,11 +77,12 @@ namespace CS2CompReady
             _pendingWhqlNames = driverState.HasUpdates ? driverState.DeviceNames.ToList() : new List<string>();
             if (driverState.HasUpdates)
             {
+                int updCount = driverState.Updates != null ? (int)driverState.Updates.Count : driverState.DeviceNames.Count;
                 TxtDriverIcon.Text = "▲";
                 TxtDriverIcon.Foreground = (SolidColorBrush)FindResource("WarningAmber");
-                TxtDriverSummary.Text = $"Устройств: {_lastDevices.Count} | Доступно {driverState.Updates.Count} WHQL обновлений: {string.Join(", ", driverState.DeviceNames)}";
+                TxtDriverSummary.Text = $"Устройств: {_lastDevices?.Count ?? 0} | Доступно {updCount} WHQL обновлений: {string.Join(", ", driverState.DeviceNames)}";
                 BtnUpdateDrivers.Visibility = Visibility.Visible;
-                BtnUpdateDrivers.Content = $"⬇ Установить WHQL ({driverState.Updates.Count})";
+                BtnUpdateDrivers.Content = $"⬇ Установить WHQL ({updCount})";
             }
             else if (issueDevices > 0)
             {
@@ -118,7 +119,27 @@ namespace CS2CompReady
                             string sample = string.Join(", ", games.Take(4).Select(g => g.Name));
                             if (games.Count > 4) sample += $" и ещё {games.Count - 4}";
                             AppendLog($"[BUSTGAME] Автоматически найдено игр: {games.Count} ({sample}). Нажмите «🚀 BUSTGAME ({games.Count})» чтобы бустить.");
+
+                            var fpsEstimates = games.Take(4).Select(g =>
+                            {
+                                var est = GameFpsEstimatorService.EstimateGameFps(g, _lastSpecs);
+                                AppendLog($"[FPS Predictor] {g.Name}: Сток ~{est.StockAverageFps} FPS (1% Low: {est.Stock1PercentLow}) → Буст ~{est.BoostedAverageFps} FPS (1% Low: {est.Boosted1PercentLow}) | {est.StatusBadge}");
+                                return $"{g.IconEmoji} {g.Name}: ~{est.BoostedAverageFps} FPS (+{est.GainPercent}%)";
+                            }).ToList();
+
+                            TxtGamesFpsList.Text = string.Join("   •   ", fpsEstimates);
+                            if (games.Count > 4)
+                            {
+                                TxtGamesFpsList.Text += $"   (всего {games.Count} игр в BUSTGAME)";
+                            }
+                            TxtGamesHardwareNote.Text = $"Расчёт для: {_lastSpecs?.Cpu ?? "CPU"} | {_lastSpecs?.Gpu ?? "GPU"} | {_lastSpecs?.RamTotalGb ?? 16} GB RAM — лучший приоритет над Steam и Discord";
                         }
+                        else
+                        {
+                            TxtGamesFpsList.Text = "Игры не найдены автоматически. Нажмите «🚀 BUSTGAME», чтобы указать .exe или папку Steam.";
+                            TxtGamesHardwareNote.Text = "Поддерживаются CS2, Dota 2, GTA V, Rust, Valorant и любые пользовательские .exe";
+                        }
+
                         if (libs.Count > 0)
                         {
                             AppendLog($"[Steam] Обнаружены папки Steam: {string.Join(" | ", libs)}");
@@ -260,6 +281,7 @@ namespace CS2CompReady
             PcBoostResult boostResult = await Task.Run(() =>
             {
                 _backupService.CreateFullBackup();
+                new SteamDiscordPriorityService().ApplyGamePriorityOptimizations(true, true, true, true, false);
                 return _optService.BoostPcForGaming(hasBasicGpu);
             });
 
@@ -320,6 +342,7 @@ namespace CS2CompReady
             var savedTuple = await Task.Run(() =>
             {
                 _backupService.CreateFullBackup();
+                new SteamDiscordPriorityService().ApplyGamePriorityOptimizations(true, true, true, true, false);
                 return _optService.SaveAndPersistAllForPc(_lastSpecs, _lastNetwork, 0, hasBasicGpu);
             });
 
@@ -1063,12 +1086,36 @@ namespace CS2CompReady
 
                 if (MessageBox.Show(msg, "Обновление с GitHub", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
                 {
-                    BtnUpdateApp.Content = "Скачивание...";
-                    AppendLog($"[Updater] Скачивание {info.DownloadUrl}...");
-                    bool launched = await _updateService.DownloadAndApplyUpdateAsync(info);
-                    if (!launched)
+                    BtnUpdateApp.Content = "⏳ 0%";
+                    AppendLog($"[Updater] Скачивание {info.DownloadUrl} ({info.FileSizeBytes / (1024.0 * 1024.0):F1} МБ)...");
+                    var (success, errorMsg) = await _updateService.DownloadAndApplyUpdateAsync(info, (percent, curMb, totalMb) =>
                     {
-                        MessageBox.Show("Не удалось скачать или проверить .exe файл.", "Ошибка обновления", MessageBoxButton.OK, MessageBoxImage.Error);
+                        Dispatcher.Invoke(() =>
+                        {
+                            BtnUpdateApp.Content = $"⏳ {percent}%";
+                            if (percent % 20 == 0 || percent == 100)
+                            {
+                                AppendLog($"[Updater] Загрузка обновления: {percent}% ({curMb:F1} / {totalMb:F1} МБ)");
+                            }
+                        });
+                    });
+
+                    if (!success)
+                    {
+                        AppendLog($"[Updater] Ошибка скачивания: {errorMsg}");
+                        var ask = MessageBox.Show(
+                            $"Не удалось автоматически обновить .exe файл:\n\n{errorMsg}\n\nОткрыть страницу релиза в браузере для ручного скачивания?",
+                            "Ошибка обновления",
+                            MessageBoxButton.YesNo,
+                            MessageBoxImage.Warning);
+                        if (ask == MessageBoxResult.Yes)
+                        {
+                            try
+                            {
+                                Process.Start(new ProcessStartInfo($"https://github.com/{info.RepoSlug}/releases") { UseShellExecute = true });
+                            }
+                            catch { }
+                        }
                     }
                 }
             }

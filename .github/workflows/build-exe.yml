@@ -42,15 +42,9 @@ jobs:
         shell: pwsh
         run: |
           $buildTime = (Get-Date).ToUniversalTime().ToString("dd.MM.yyyy HH:mm:ss 'UTC'")
+          $sha = if ($env:GITHUB_SHA) { $env:GITHUB_SHA.Substring(0, [Math]::Min(7, $env:GITHUB_SHA.Length)) } else { "latest" }
           $commits = git log -n 8 --pretty=format:"- %ad | %s (%h)" --date=format:"%d.%m.%Y %H:%M"
-          $notes = @"
-          ## CS2 CompReady Latest Build
-          - **Дата и время сборки:** $buildTime
-          - **Коммит:** $($env:GITHUB_SHA.Substring(0, 7))
-
-          ### Что обновилось в последних изменениях:
-          $($commits -join "`n")
-          "@
+          $notes = "## CS2 CompReady Latest Build`n- **Дата и время сборки:** $buildTime`n- **Коммит:** $sha`n`n### Что обновилось в последних изменениях:`n$($commits -join "`n")"
           $notes | Out-File -FilePath release_notes.md -Encoding utf8
 
       - name: Publish Public Latest Release for 1-Click Updater

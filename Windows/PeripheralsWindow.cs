@@ -666,7 +666,8 @@ namespace CS2CompReady.Windows
             if (status.HasUpdates)
             {
                 _prgDrivers.IsIndeterminate = false;
-                _txtDriverStatus.Text = $"Шаг 2/3: Установка {status.Updates.Count} WHQL-драйверов ({string.Join(", ", status.DeviceNames)})...";
+                int updCount = status.Updates != null ? (int)status.Updates.Count : status.DeviceNames.Count;
+                _txtDriverStatus.Text = $"Шаг 2/3: Установка {updCount} WHQL-драйверов ({string.Join(", ", status.DeviceNames)})...";
                 bool ok = await _driverService.DownloadAndInstallPendingDriversAsync(p => Dispatcher.Invoke(() => _prgDrivers.Value = p));
                 _onLog(ok ? "[Peripherals Drivers] WHQL-драйверы Windows Update установлены." : "[Peripherals Drivers] Часть WHQL-пакетов требует перезагрузки.");
             }

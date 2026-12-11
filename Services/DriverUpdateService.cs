@@ -329,7 +329,10 @@ namespace CS2CompReady.Services
             {
                 try
                 {
-                    if (_cachedUpdates == null || _cachedUpdates.Count == 0) return true;
+                    if (_cachedUpdates == null) return true;
+                    int updateCount = 0;
+                    try { updateCount = (int)_cachedUpdates.Count; } catch { }
+                    if (updateCount == 0) return true;
 
                     Type? sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session");
                     if (sessionType == null) return false;

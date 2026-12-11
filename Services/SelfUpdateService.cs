@@ -39,8 +39,15 @@ namespace CS2CompReady.Services
     public class SelfUpdateService
     {
         public const string DefaultRepo = "koka91kz/-P-diagnostic-";
-
-        private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
+        private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(35) };
+        private static readonly HttpClient DownloadClient = new(new HttpClientHandler
+        {
+            AllowAutoRedirect = true,
+            MaxAutomaticRedirections = 10
+        })
+        {
+            Timeout = TimeSpan.FromMinutes(15)
+        };
         private static readonly string RepoConfigPath = Path.Combine(AppContext.BaseDirectory, "github_repo.txt");
         private static readonly string UpdateStatePath = Path.Combine(AppContext.BaseDirectory, "update_state.txt");
         private static readonly string UpdateHistoryPath = Path.Combine(AppContext.BaseDirectory, "update_history.txt");
@@ -49,6 +56,8 @@ namespace CS2CompReady.Services
         {
             if (!Http.DefaultRequestHeaders.Contains("User-Agent"))
                 Http.DefaultRequestHeaders.Add("User-Agent", "CS2CompReady-Updater/1.4");
+            if (!DownloadClient.DefaultRequestHeaders.Contains("User-Agent"))
+                DownloadClient.DefaultRequestHeaders.Add("User-Agent", "CS2CompReady-Updater/1.4");
         }
 
         public string? GetSavedRepo()
@@ -228,43 +237,91 @@ namespace CS2CompReady.Services
             return (iso, "");
         }
 
-        public async Task<bool> DownloadAndApplyUpdateAsync(ReleaseCheckResult release)
+        public async Task<(bool Success, string ErrorMessage)> DownloadAndApplyUpdateAsync(
+            ReleaseCheckResult release,
+            Action<int, double, double>? onProgress = null)
         {
             try
             {
                 string? currentExe = Environment.ProcessPath;
                 if (string.IsNullOrWhiteSpace(currentExe) || !currentExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Если запущен не с exe (например, в веб-компаньоне), открываем страницу релизов GitHub
-                    Process.Start(new ProcessStartInfo($"https://github.com/{release.RepoSlug}/releases") { UseShellExecute = true });
-                    return true;
+                    return (false, "Приложение запущено не как .exe файл (режим разработки/скрипт).");
                 }
 
                 string dir = Path.GetDirectoryName(currentExe) ?? AppContext.BaseDirectory;
+                string tempExe = Path.Combine(dir, "CS2CompReady_new.tmp");
                 string newExe = Path.Combine(dir, "CS2CompReady_new.exe");
                 string backupDir = Path.Combine(dir, "Backups");
                 if (!Directory.Exists(backupDir)) Directory.CreateDirectory(backupDir);
                 string backupExe = Path.Combine(backupDir, "CS2CompReady_prev.exe");
 
-                byte[] data;
-                try
+                if (File.Exists(tempExe))
                 {
-                    data = await Http.GetByteArrayAsync(release.DownloadUrl);
-                }
-                catch
-                {
-                    // Fallback на открытие страницы релизов в браузере
-                    Process.Start(new ProcessStartInfo($"https://github.com/{release.RepoSlug}/releases") { UseShellExecute = true });
-                    return false;
+                    try { File.Delete(tempExe); } catch { }
                 }
 
-                if (data.Length < 100_000 || data[0] != 0x4D || data[1] != 0x5A)
+                using (var response = await DownloadClient.GetAsync(release.DownloadUrl, HttpCompletionOption.ResponseHeadersRead))
                 {
-                    Process.Start(new ProcessStartInfo($"https://github.com/{release.RepoSlug}/releases") { UseShellExecute = true });
-                    return false;
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        return (false, $"GitHub вернул HTTP статус {(int)response.StatusCode} ({response.ReasonPhrase})");
+                    }
+
+                    long totalBytes = response.Content.Headers.ContentLength ?? release.FileSizeBytes;
+                    long downloadedBytes = 0;
+
+                    await using (var contentStream = await response.Content.ReadAsStreamAsync())
+                    await using (var fileStream = new FileStream(tempExe, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true))
+                    {
+                        byte[] buffer = new byte[65536];
+                        int bytesRead;
+                        int lastReportedPercent = -1;
+
+                        while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                        {
+                            await fileStream.WriteAsync(buffer, 0, bytesRead);
+                            downloadedBytes += bytesRead;
+
+                            if (totalBytes > 0)
+                            {
+                                int percent = (int)((downloadedBytes * 100) / totalBytes);
+                                if (percent != lastReportedPercent)
+                                {
+                                    lastReportedPercent = percent;
+                                    double currentMb = downloadedBytes / (1024.0 * 1024.0);
+                                    double totalMb = totalBytes / (1024.0 * 1024.0);
+                                    onProgress?.Invoke(percent, currentMb, totalMb);
+                                }
+                            }
+                        }
+                    }
                 }
 
-                await File.WriteAllBytesAsync(newExe, data);
+                var fi = new FileInfo(tempExe);
+                if (fi.Length < 10_000_000)
+                {
+                    try { File.Delete(tempExe); } catch { }
+                    return (false, $"Скачанный файл слишком мал ({fi.Length / 1024} КБ), возможно соединение оборвалось.");
+                }
+
+                using (var fs = File.OpenRead(tempExe))
+                {
+                    byte[] header = new byte[2];
+                    int read = fs.Read(header, 0, 2);
+                    if (read < 2 || header[0] != 0x4D || header[1] != 0x5A) // 'M', 'Z'
+                    {
+                        try { File.Delete(tempExe); } catch { }
+                        return (false, "Скачанный файл повреждён или не является исполняемым файлом Windows (.exe).");
+                    }
+                }
+
+                if (File.Exists(newExe))
+                {
+                    try { File.Delete(newExe); } catch { }
+                }
+                File.Move(tempExe, newExe);
+
                 File.Copy(currentExe, backupExe, true);
                 File.WriteAllText(UpdateStatePath, $"{release.TagName}|{release.PublishedAt}");
 
@@ -288,16 +345,11 @@ namespace CS2CompReady.Services
                 });
 
                 Environment.Exit(0);
-                return true;
+                return (true, "");
             }
-            catch
+            catch (Exception ex)
             {
-                try
-                {
-                    Process.Start(new ProcessStartInfo($"https://github.com/{release.RepoSlug}/releases") { UseShellExecute = true });
-                }
-                catch { }
-                return false;
+                return (false, ex.Message);
             }
         }
     }

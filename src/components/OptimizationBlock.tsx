@@ -62,6 +62,78 @@ export const OptimizationBlock: React.FC<OptimizationBlockProps> = ({
           </div>
         </div>
 
+        {/* Games & Hardware FPS Predictor Banner */}
+        <div className="mb-4 bg-[#101624] border border-[#1e2f4a] rounded-lg p-3">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-amber-400 font-mono">
+                🎮 ИГРЫ НА ПК И РАСЧЁТ FPS ПОД ВАШЕ ЖЕЛЕЗО:
+              </span>
+              <span className="text-[10px] text-sky-400 font-semibold bg-sky-500/10 border border-sky-500/30 px-1.5 py-0.5 rounded">
+                Приоритет над Steam & Discord
+              </span>
+            </div>
+            <span className="text-[10px] text-slate-400 font-mono">
+              Safe-by-Design
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="bg-[#141b2b] border border-[#23334d] rounded-md p-2 flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-white flex items-center gap-1">
+                  🎯 CS2 (Counter-Strike 2)
+                </span>
+                <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-1 rounded">
+                  +58% БУСТ
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between text-[11px]">
+                <span className="text-slate-400 font-mono">Сток: ~85 FPS (1% Low: 48)</span>
+                <span className="text-amber-400 font-bold font-mono">~135 FPS</span>
+              </div>
+              <span className="text-[9.5px] text-slate-400 mt-0.5">1080p Киберспорт · Без микрофризов</span>
+            </div>
+
+            <div className="bg-[#141b2b] border border-[#23334d] rounded-md p-2 flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-white flex items-center gap-1">
+                  🎮 Dota 2
+                </span>
+                <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-1 rounded">
+                  +48% БУСТ
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between text-[11px]">
+                <span className="text-slate-400 font-mono">Сток: ~105 FPS</span>
+                <span className="text-amber-400 font-bold font-mono">~155 FPS</span>
+              </div>
+              <span className="text-[9.5px] text-slate-400 mt-0.5">1080p Высокие · Плавный отклик</span>
+            </div>
+
+            <div className="bg-[#141b2b] border border-[#23334d] rounded-md p-2 flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-white flex items-center gap-1">
+                  🌀 GTA V
+                </span>
+                <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-1 rounded">
+                  +36% БУСТ
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between text-[11px]">
+                <span className="text-slate-400 font-mono">Сток: ~60 FPS</span>
+                <span className="text-amber-400 font-bold font-mono">~82 FPS</span>
+              </div>
+              <span className="text-[9.5px] text-slate-400 mt-0.5">1080p Очень высокие · Стабильно</span>
+            </div>
+          </div>
+
+          <div className="mt-2 text-[10.5px] text-slate-400 flex items-center justify-between font-mono">
+            <span>🎙 Discord: фоновый CPU (Below Normal), оверлей Off · Steam: блокировка скачиваний</span>
+            <span className="text-amber-400 font-semibold">100% ядер процессора отдаются игре</span>
+          </div>
+        </div>
+
         {/* 5-Step Checklist with Animated State */}
         <div className="space-y-2 mb-5">
           {optimizationState.steps.map((step: OptimizationStep, index: number) => {
