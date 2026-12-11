@@ -14,6 +14,9 @@ namespace CS2CompReady.Windows
         private readonly Cs2ConfigService _configService = new();
         private readonly SystemOptimizationService _optService = new();
         private readonly AdaptiveProfileService _adaptiveService = new();
+        private readonly Action<string> _onLog;
+        private readonly HardwareSpecsResult? _specs;
+        private readonly NetworkJitterResult? _net;
         private readonly AdaptivePcOptimizationProfile _adaptive;
         private readonly TextBlock _txtDetectedPath;
         private readonly TextBox _logBox;

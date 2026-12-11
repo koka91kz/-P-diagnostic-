@@ -237,6 +237,23 @@ namespace CS2CompReady.Services
             return logs;
         }
 
+        public void RevertPriorityOptimizations()
+        {
+            try
+            {
+                foreach (var p in Process.GetProcessesByName("Discord"))
+                {
+                    try { p.PriorityClass = ProcessPriorityClass.Normal; } catch { }
+                }
+                foreach (var hp in Process.GetProcessesByName("steamwebhelper"))
+                {
+                    try { hp.PriorityClass = ProcessPriorityClass.Normal; } catch { }
+                }
+                Registry.SetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "DownloadWhilePlaying", 1, RegistryValueKind.DWord);
+            }
+            catch { }
+        }
+
         private static int CleanFolderContents(string dirPath)
         {
             if (!Directory.Exists(dirPath)) return 0;

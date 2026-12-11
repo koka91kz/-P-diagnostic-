@@ -316,9 +316,9 @@ namespace CS2CompReady
         {
             AppendLog("[Priority] Перевод фоновых процессов Steam/Discord в низкий приоритет для максимума ресурсов играм...");
             var res = await Task.Run(() => new SteamDiscordPriorityService().ApplyGamePriorityOptimizations(true, true, true, true, false));
-            foreach (var l in res.AppliedActions) AppendLog($"  ✓ {l}");
+            foreach (var l in res) AppendLog($"  ✓ {l}");
             MessageBox.Show(
-                "Приоритет игр над Steam и Discord настроен!\n\n• " + string.Join("\n• ", res.AppliedActions),
+                "Приоритет игр над Steam и Discord настроен!\n\n• " + string.Join("\n• ", res),
                 "Приоритет над Steam и Discord",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
