@@ -30,6 +30,7 @@ import { ImportReportModal } from './components/ImportReportModal';
 import { Cs2ConfigModal } from './components/Cs2ConfigModal';
 import { UpdateModal } from './components/UpdateModal';
 import { AboutAppModal } from './components/AboutAppModal';
+import { StartGuideModal } from './components/StartGuideModal';
 import { AllGamesPanel } from './components/panels/AllGamesPanel';
 import { Cs2FaceitPanel } from './components/panels/Cs2FaceitPanel';
 import { NetworkPingPanel } from './components/panels/NetworkPingPanel';
@@ -192,6 +193,7 @@ export default function App() {
   const [showCs2ConfigModal, setShowCs2ConfigModal] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [showAboutModal, setShowAboutModal] = useState(false);
+  const [showStartGuideModal, setShowStartGuideModal] = useState(false);
   const [githubRepo, setGithubRepo] = useState<string>(() => {
     try {
       return localStorage.getItem(GITHUB_REPO_CACHE_KEY) || '';
@@ -1136,6 +1138,10 @@ jobs:
         </div>
 
         <div className="flex items-center gap-3 font-mono text-[10px] text-slate-400 flex-wrap justify-center">
+          <button onClick={() => setShowStartGuideModal(true)} className="hover:text-amber-300 transition-colors cursor-pointer text-amber-400 font-bold">
+            📘 Инструкция (С чего начать)
+          </button>
+          <span>·</span>
           <button onClick={() => setShowCs2ConfigModal(true)} className="hover:text-cyan-400 transition-colors cursor-pointer">
             autoexec.cfg
           </button>
@@ -1202,6 +1208,11 @@ jobs:
       <AboutAppModal
         isOpen={showAboutModal}
         onClose={() => setShowAboutModal(false)}
+      />
+
+      <StartGuideModal
+        isOpen={showStartGuideModal}
+        onClose={() => setShowStartGuideModal(false)}
       />
 
       {exitOverlayMessage && (
