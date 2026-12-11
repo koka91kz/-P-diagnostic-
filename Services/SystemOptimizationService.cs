@@ -1096,11 +1096,20 @@ namespace CS2CompReady.Services
         {
             try
             {
-                // Разрешаем создание точек восстановления чаще чем раз в 24 часа
+                // Снимаем 24-часовой лимит Windows на создание точек восстановления
                 try
                 {
                     using var srKey = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore");
                     srKey?.SetValue("SystemRestorePointCreationFrequency", 0, RegistryValueKind.DWord);
+                }
+                catch { }
+
+                // Запускаем службу теневого копирования томов (VSS) и поставщик программных теневых копий
+                try
+                {
+                    Process.Start(new ProcessStartInfo("sc.exe", "config vss start= demand") { CreateNoWindow = true, UseShellExecute = false })?.WaitForExit(3000);
+                    Process.Start(new ProcessStartInfo("sc.exe", "start vss") { CreateNoWindow = true, UseShellExecute = false })?.WaitForExit(3000);
+                    Process.Start(new ProcessStartInfo("sc.exe", "start swprv") { CreateNoWindow = true, UseShellExecute = false })?.WaitForExit(3000);
                 }
                 catch { }
 
@@ -1120,19 +1129,19 @@ namespace CS2CompReady.Services
                 });
                 string stdout = p?.StandardOutput.ReadToEnd() ?? "";
                 string stderr = p?.StandardError.ReadToEnd() ?? "";
-                p?.WaitForExit(35000);
+                p?.WaitForExit(45000);
 
                 if (stdout.Contains("RESTORE_POINT_OK", StringComparison.OrdinalIgnoreCase))
                 {
-                    return (true, "✓ Точка восстановления Windows (Checkpoint-Computer: «CS2 CompReady Pre-Optimization») создана.");
+                    return (true, "✓ Точка восстановления Windows (Checkpoint-Computer: «CS2 CompReady Pre-Optimization») успешно создана.");
                 }
 
                 string cleanErr = stderr.Trim().Replace("\r", " ").Replace("\n", " ");
-                return (false, $"ℹ Точка восстановления Windows пропущена ({(string.IsNullOrWhiteSpace(cleanErr) ? "служба защиты системы отключена" : cleanErr)}). Использован локальный бэкап реестра Backups\\restore.reg.");
+                return (false, $"ℹ Точка восстановления Windows пропущена ({(string.IsNullOrWhiteSpace(cleanErr) ? "служба защиты системы отключена" : cleanErr)}). Локальный бэкап реестра сохранён в Backups\\restore.reg.");
             }
             catch (Exception ex)
             {
-                return (false, $"ℹ Локальный бэкап реестра создан (Точка восстановления Windows: {ex.Message}).");
+                return (false, $"ℹ Локальный бэкап реестра сохранён (Точка восстановления Windows: {ex.Message}).");
             }
         }
 

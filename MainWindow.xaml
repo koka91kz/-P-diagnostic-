@@ -663,27 +663,30 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Главный блок полной оптимизации компьютера + Точка восстановления + Откат -->
+                     <!-- Главный блок полной оптимизации компьютера (Разделен на Точку восстановления и Оптимизацию) -->
                     <Border Background="{StaticResource SurfaceDark}" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="10" Padding="16">
                         <StackPanel>
                             <Grid Margin="0,0,0,8">
-                                <TextBlock Text="ПОЛНАЯ ОПТИМИЗАЦИЯ КОМПЬЮТЕРА (ТОЧКА ВОССТАНОВЛЕНИЯ WINDOWS + 5 ШАГОВ)" Foreground="#FBBF24" FontSize="12.5" FontWeight="Bold"/>
+                                <TextBlock Text="ПОЛНАЯ ОПТИМИЗАЦИЯ КОМПЬЮТЕРА (ТОЧКА ВОССТАНОВЛЕНИЯ И ШАГИ СИСТЕМЫ)" Foreground="#FBBF24" FontSize="12.5" FontWeight="Bold"/>
                                 <TextBlock x:Name="TxtFullOptProgressLabel" Text="Готово к запуску" Foreground="#10B981" FontSize="11.5" FontWeight="Bold" HorizontalAlignment="Right"/>
                             </Grid>
                             <ProgressBar x:Name="PrgFullOpt" Height="8" Minimum="0" Maximum="100" Value="0" Background="#181F2E" Foreground="#10B981" BorderThickness="0" Margin="0,0,0,8"/>
-                            <TextBlock x:Name="TxtFullOptStepStatus" Text="Шаг 1: Автоматическая Точка восстановления Windows (Checkpoint-Computer) + бэкап реестра • Шаги 2-5: Питание, Сеть QoS, Standby ОЗУ, MMCSS и мышь 1:1." Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                            <TextBlock x:Name="TxtFullOptStepStatus" Text="Кнопка 1: Создание точки восстановления и бэкапа реестра • Кнопка 2: Выполнение оптимизации системы (Питание, Сеть QoS, Standby ОЗУ, MMCSS и мышь 1:1)." Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,12"/>
 
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="1.4*"/>
-                                    <ColumnDefinition Width="8"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="1.1*"/>
+                                    <ColumnDefinition Width="6"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Button x:Name="BtnExecuteOptimization" Grid.Column="0" Click="BtnExecuteOptimization_Click" Height="42" Content="⚡ Полная оптимизация компьютера" Background="#F59E0B" Foreground="#0B0D12" FontWeight="Bold" FontSize="13" BorderThickness="0"/>
-                                <Button x:Name="BtnRevertSettings" Grid.Column="2" Click="BtnRevertSettings_Click" Height="42" Content="↺ Откатить все настройки по умолчанию" Background="#1F1519" Foreground="#FCA5A5" BorderBrush="#7F1D1D" BorderThickness="1" FontWeight="Bold" FontSize="11.5"/>
-                                <Button x:Name="BtnSaveAndExit" Grid.Column="4" Click="BtnSaveAndExit_Click" Height="42" Padding="14,0" Content="💾 Сохранить и выйти" Background="#10B981" Foreground="#042117" FontWeight="Bold" FontSize="12" BorderThickness="0"/>
+                                <Button x:Name="BtnCreateRestorePoint" Grid.Column="0" Click="BtnCreateRestorePoint_Click" Height="40" Content="🛡 Точка восстановления" Background="#1E293B" Foreground="#38BDF8" BorderBrush="#0284C7" BorderThickness="1" FontWeight="Bold" FontSize="11"/>
+                                <Button x:Name="BtnExecuteOptimization" Grid.Column="2" Click="BtnExecuteOptimization_Click" Height="40" Content="⚡ Оптимизация системы" Background="#F59E0B" Foreground="#0B0D12" FontWeight="Bold" FontSize="11.5" BorderThickness="0"/>
+                                <Button x:Name="BtnRevertSettings" Grid.Column="4" Click="BtnRevertSettings_Click" Height="40" Content="↺ Откатить настройки" Background="#1F1519" Foreground="#FCA5A5" BorderBrush="#7F1D1D" BorderThickness="1" FontWeight="Bold" FontSize="11"/>
+                                <Button x:Name="BtnSaveAndExit" Grid.Column="6" Click="BtnSaveAndExit_Click" Height="40" Padding="12,0" Content="💾 Выход" Background="#10B981" Foreground="#042117" FontWeight="Bold" FontSize="11.5" BorderThickness="0"/>
                             </Grid>
 
                             <!-- Быстрая безопасная команда -->

@@ -759,50 +759,68 @@ namespace CS2CompReady
             ApplySpecsToUi(_lastSpecs);
         }
 
-        private async void BtnExecuteOptimization_Click(object sender, RoutedEventArgs e)
+        private async void BtnCreateRestorePoint_Click(object sender, RoutedEventArgs e)
         {
-            if (_lastSpecs == null) return;
+            if (BtnCreateRestorePoint != null) BtnCreateRestorePoint.IsEnabled = false;
+            if (BtnExecuteOptimization != null) BtnExecuteOptimization.IsEnabled = false;
 
-            BtnExecuteOptimization.IsEnabled = false;
-            BtnRevertSettings.IsEnabled = false;
-            BtnSaveAndExit.IsEnabled = false;
-            PrgFullOpt.Value = 5;
-            TxtFullOptProgressLabel.Text = "5%";
+            TxtFullOptStepStatus.Text = "Создание Точки восстановления Windows и бэкапа реестра...";
+            AppendLog("[Бэкап] Создание Точки восстановления Windows (Checkpoint-Computer) и резервной копии реестра...");
 
-            int scoreBefore = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
-            bool hasBasicGpu = _lastSpecs.HasBasicMicrosoftAdapter || _lastSpecs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase);
-
-            // Шаг 1: Точка восстановления Windows + локальный бэкап
-            TxtFullOptStepStatus.Text = "Шаг 1/5: Создание Точки восстановления Windows (Checkpoint-Computer) и бэкапа реестра...";
-            AppendLog("[Полная оптимизация 1/5] Создание Точки восстановления Windows...");
             var rpResult = await Task.Run(() =>
             {
                 _backupService.CreateFullBackup();
                 return _optService.CreateWindowsRestorePoint();
             });
-            AppendLog("  " + rpResult.Message);
-            PrgFullOpt.Value = 25;
-            TxtFullOptProgressLabel.Text = "25%";
 
-            // Шаг 2: Адаптивное питание, ядра и приоритет
+            AppendLog("  " + rpResult.Message);
+            TxtFullOptStepStatus.Text = rpResult.Created
+                ? "✓ Точка восстановления и бэкап реестра успешно созданы."
+                : "ℹ Точка восстановления пропущена, бэкап реестра сохранён в Backups\\restore.reg.";
+
+            if (BtnCreateRestorePoint != null) BtnCreateRestorePoint.IsEnabled = true;
+            if (BtnExecuteOptimization != null) BtnExecuteOptimization.IsEnabled = true;
+
+            MessageBox.Show(
+                rpResult.Message + "\n\nРезервные копии реестра и состояния сохранены в папку C:\\CS2CompReady\\Backups.",
+                "Точка восстановления и бэкап",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+
+        private async void BtnExecuteOptimization_Click(object sender, RoutedEventArgs e)
+        {
+            if (_lastSpecs == null) return;
+
+            if (BtnCreateRestorePoint != null) BtnCreateRestorePoint.IsEnabled = false;
+            if (BtnExecuteOptimization != null) BtnExecuteOptimization.IsEnabled = false;
+            BtnRevertSettings.IsEnabled = false;
+            BtnSaveAndExit.IsEnabled = false;
+            PrgFullOpt.Value = 10;
+            TxtFullOptProgressLabel.Text = "10%";
+
+            int scoreBefore = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
+            bool hasBasicGpu = _lastSpecs.HasBasicMicrosoftAdapter || _lastSpecs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase);
+
+            // Шаг 1: Адаптивное питание, ядра и приоритет
             bool isLaptop = _lastSpecs.IsLaptop;
             bool cap99 = isLaptop && (ChkLaptopThermal.IsChecked == true);
             TxtFullOptStepStatus.Text = isLaptop
-                ? "Шаг 2/5: Ноутбук — Высокая производительность, Core Unpark и Win32PrioritySeparation..."
-                : "Шаг 2/5: Стационарный ПК — Максимальная производительность, Core Unpark 100% и Win32PrioritySeparation...";
-            AppendLog("[Полная оптимизация 2/5] Настройка схемы питания и процессора...");
+                ? "Шаг 1/4: Ноутбук — Высокая производительность, Core Unpark и Win32PrioritySeparation..."
+                : "Шаг 1/4: Стационарный ПК — Максимальная производительность, Core Unpark 100% и Win32PrioritySeparation...";
+            AppendLog("[Оптимизация 1/4] Настройка схемы питания и процессора...");
             await Task.Run(() => _optService.ApplyPowerPlanAndUnparkCores(isLaptop, cap99));
-            PrgFullOpt.Value = 45;
-            TxtFullOptProgressLabel.Text = "45%";
+            PrgFullOpt.Value = 35;
+            TxtFullOptProgressLabel.Text = "35%";
 
-            // Шаг 3: Сеть (без winsock reset)
-            TxtFullOptStepStatus.Text = "Шаг 3/5: Отключение алгоритма Нейгла (TCPNoDelay), QoS DSCP 46 и энергосбережения NIC...";
-            AppendLog("[Полная оптимизация 3/5] Применение сетевых твиков...");
+            // Шаг 2: Сеть
+            TxtFullOptStepStatus.Text = "Шаг 2/4: Отключение алгоритма Нейгла (TCPNoDelay), QoS DSCP 46 и энергосбережения NIC...";
+            AppendLog("[Оптимизация 2/4] Применение сетевых твиков...");
             await Task.Run(() => _optService.ApplySelectedNetworkTweaks(true, true, true, true));
-            PrgFullOpt.Value = 65;
-            TxtFullOptProgressLabel.Text = "65%";
+            PrgFullOpt.Value = 60;
+            TxtFullOptProgressLabel.Text = "60%";
 
-            // Шаг 4: Очистка %TEMP%, ОЗУ Standby List и приоритет Steam/Discord
+            // Шаг 3: Очистка %TEMP%, ОЗУ Standby List и приоритет Steam/Discord
             var runningApps = _optService.GetRunningHeavyUserAppsDetailed();
             var appsToClose = new List<string>();
             if (runningApps.Count > 0)
@@ -810,8 +828,8 @@ namespace CS2CompReady
                 var dlg = new BackgroundAppsWindow(runningApps) { Owner = this };
                 if (dlg.ShowDialog() == true) appsToClose = dlg.SelectedProcessNamesToClose;
             }
-            TxtFullOptStepStatus.Text = "Шаг 4/5: Очистка %TEMP%, Standby List ОЗУ и приоритет игр над Steam/Discord...";
-            AppendLog("[Полная оптимизация 4/5] Очистка ОЗУ, %TEMP% и настройка приоритета Steam/Discord...");
+            TxtFullOptStepStatus.Text = "Шаг 3/4: Очистка %TEMP%, Standby List ОЗУ и приоритет игр над Steam/Discord...";
+            AppendLog("[Оптимизация 3/4] Очистка ОЗУ, %TEMP% и настройка приоритета Steam/Discord...");
             var cleanRes = await Task.Run(() =>
             {
                 _optService.CleanMemoryStandbyList(appsToClose);
@@ -822,9 +840,9 @@ namespace CS2CompReady
             PrgFullOpt.Value = 85;
             TxtFullOptProgressLabel.Text = "85%";
 
-            // Шаг 5: Полный буст MMCSS, GameMode, HAGS, Mouse 1:1 и GPU CS2 (+ AMD ULPS Off)
-            TxtFullOptStepStatus.Text = "Шаг 5/5: MMCSS Games, отключение GameDVR, акселерации мыши 1:1, GPU CS2 и AMD ULPS Off...";
-            AppendLog("[Полная оптимизация 5/5] Применение игровых параметров Windows...");
+            // Шаг 4: Полный буст MMCSS, GameMode, HAGS, Mouse 1:1 и GPU CS2 (+ AMD ULPS Off)
+            TxtFullOptStepStatus.Text = "Шаг 4/4: MMCSS Games, отключение GameDVR, акселерации мыши 1:1, GPU CS2 и AMD ULPS Off...";
+            AppendLog("[Оптимизация 4/4] Применение игровых параметров Windows...");
             var boostRes = await Task.Run(() => _optService.BoostPcForGaming(hasBasicGpu));
             foreach (var l in boostRes.AppliedTweaks) AppendLog($"  ✓ {l}");
 
@@ -838,20 +856,20 @@ namespace CS2CompReady
 
             int scoreAfter = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
             _optService.SavePcProfileSettings(_lastSpecs, scoreAfter);
-            TxtFullOptStepStatus.Text = $"✓ Полная оптимизация завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%. Все изменения обратимы.";
-            AppendLog($"[Полная оптимизация] Завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%.");
+            TxtFullOptStepStatus.Text = $"✓ Оптимизация системы завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%. Все изменения обратимы.";
+            AppendLog($"[Оптимизация] Завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%.");
 
+            if (BtnCreateRestorePoint != null) BtnCreateRestorePoint.IsEnabled = true;
             BtnExecuteOptimization.IsEnabled = true;
             BtnRevertSettings.IsEnabled = true;
             BtnSaveAndExit.IsEnabled = true;
 
             MessageBox.Show(
-                $"Полная оптимизация компьютера выполнена!\n\n" +
-                $"• {rpResult.Message}\n" +
+                $"Оптимизация системы успешно выполнена!\n\n" +
                 $"• Индекс готовности: {scoreBefore}% → {scoreAfter}%\n" +
                 $"• Очищено %TEMP%: ~{cleanRes.FreedMb:F1} МБ\n" +
                 $"• Для возврата в исходное состояние используйте кнопку «Откатить все настройки по умолчанию».",
-                "Полная оптимизация завершена",
+                "Оптимизация завершена",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
         }
