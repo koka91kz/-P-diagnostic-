@@ -855,8 +855,13 @@ namespace CS2CompReady
             UpdateReadinessDisplay();
 
             int scoreAfter = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
+            
+            // Автоматически генерируем и сохраняем autoexec.cfg (fps_max 0) и параметры запуска Steam
+            await Task.Run(() => _optService.SaveAndPersistAllForPc(_lastSpecs, _lastNetwork, scoreAfter, hasBasicGpu));
+            AppendLog("[CS2] Автоматически записан autoexec.cfg (fps_max 0) и параметры запуска Steam.");
+
             _optService.SavePcProfileSettings(_lastSpecs, scoreAfter);
-            TxtFullOptStepStatus.Text = $"✓ Оптимизация системы завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%. Все изменения обратимы.";
+            TxtFullOptStepStatus.Text = $"✓ Оптимизация системы завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%. Autoexec.cfg создан.";
             AppendLog($"[Оптимизация] Завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%.");
 
             if (BtnCreateRestorePoint != null) BtnCreateRestorePoint.IsEnabled = true;

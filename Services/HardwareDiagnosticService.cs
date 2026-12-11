@@ -566,8 +566,12 @@ namespace CS2CompReady.Services
             var issues = new List<string>();
             if (specs.HasBasicMicrosoftAdapter || specs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase))
                 issues.Add("[Железо] Дискретная GPU без драйвера / Базовый видеоадаптер (-18%) — установите драйвер NVIDIA/AMD");
-            if (!specs.IsLaptop)
-                issues.Add("[Подключение монитора] Стационарный ПК: убедитесь, что кабель монитора (DP/HDMI) подключён напрямую в видеокарту, а не в материнскую плату");
+            bool hasIntegrated = specs.AllGpus.Any(g => g.Contains("Intel", StringComparison.OrdinalIgnoreCase) || g.Contains("Vega", StringComparison.OrdinalIgnoreCase) || g.Contains("Radeon(TM) Graphics", StringComparison.OrdinalIgnoreCase));
+            bool hasDiscrete = specs.AllGpus.Any(g => g.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) || g.Contains("GeForce", StringComparison.OrdinalIgnoreCase) || g.Contains("RTX", StringComparison.OrdinalIgnoreCase) || g.Contains("GTX", StringComparison.OrdinalIgnoreCase) || g.Contains("Radeon RX", StringComparison.OrdinalIgnoreCase));
+            if (hasIntegrated && hasDiscrete && specs.Gpu.Contains("Intel", StringComparison.OrdinalIgnoreCase))
+            {
+                issues.Add("[Графика] Система использует встроенную графику (iGPU) в качестве основной при наличии дискретной видеокарты — убедитесь, что монитор подключен в дискретную GPU");
+            }
             if (specs.XmpNeedsAttentionDesktop)
                 issues.Add($"[BIOS XMP/EXPO] Частота ОЗУ на ПК: {specs.RamSpeedMhz} MHz (базовый профиль JEDEC) — включите XMP/EXPO в BIOS");
             if (specs.IsAmdGpu && specs.IsAmdUlpsEnabled)

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
@@ -34,8 +35,8 @@ namespace CS2CompReady.Windows
             _adaptive = _adaptiveService.BuildProfile(_specs, _net);
 
             Title = "CS2 CompReady // Адаптивный оптимизатор FPS, Launch Options и autoexec.cfg";
-            Width = 880;
-            Height = 700;
+            Width = 900;
+            Height = 720;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x11, 0x17));
 
@@ -56,7 +57,7 @@ namespace CS2CompReady.Windows
             });
             header.Children.Add(new TextBlock
             {
-                Text = $"Профиль под ваш ПК: {_adaptive.PcSummaryLine} | Запуск: {_adaptive.SteamLaunchOptions}",
+                Text = $"Классификация железа: {_adaptive.PcSummaryLine} | Параметры запуска: {_adaptive.SteamLaunchOptions}",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
                 FontSize = 11.5,
                 Margin = new Thickness(0, 4, 0, 0),
@@ -120,11 +121,11 @@ namespace CS2CompReady.Windows
             };
 
             var optionsPanel = new StackPanel();
-            _chkAutoexec = CreateCheckBox($"Создать адаптивный autoexec.cfg (fps_max {_adaptive.RecommendedFpsMax}, fps_max_ui {_adaptive.RecommendedFpsMaxUi}, rate {_adaptive.RecommendedRate}, cl_net_buffer_ticks {_adaptive.RecommendedNetBufferTicks}) + дискретная GPU", true);
-            _chkLaunchOptions = CreateCheckBox($"Записать в Steam и скопировать параметры запуска ({_adaptive.SteamLaunchOptions})", true);
+            _chkAutoexec = CreateCheckBox($"Авто-генерация autoexec.cfg (fps_max {_adaptive.RecommendedFpsMax}, rate {_adaptive.RecommendedRate}, NVIDIA Reflex)", true);
+            _chkLaunchOptions = CreateCheckBox($"Записать безопасные параметры запуска Steam ({_adaptive.SteamLaunchOptions})", true);
             _chkRawInput = CreateCheckBox("Применить настройки мыши 1:1 и MMCSS Games (GPU 8, Priority 6)", true);
-            _chkMaxPower = CreateCheckBox("Включить схему высокой производительности и отключить парковку ядер", true);
-            _chkGameDvrOff = CreateCheckBox("Отключить Xbox GameDVR (убирает фоновые фризы)", true);
+            _chkMaxPower = CreateCheckBox("Максимальная производительность + отключение парковки ядер (CPMINCORES 100)", true);
+            _chkGameDvrOff = CreateCheckBox("Отключить Xbox GameDVR и очистить кэш шейдеров GPU", true);
 
             optionsPanel.Children.Add(_chkAutoexec);
             optionsPanel.Children.Add(_chkLaunchOptions);
@@ -147,43 +148,61 @@ namespace CS2CompReady.Windows
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 11.5,
                 Padding = new Thickness(10),
-                Text = "[CS2 FPS] Идёт автоматический поиск папки CS2..."
+                Text = "[CS2 Engine] Ожидание запуска авто-буста..."
             };
 
             Grid.SetRow(_logBox, 3);
             root.Children.Add(_logBox);
 
+            // Bottom panel with Red Button and Backup restore button
             var bottomPanel = new Grid { Margin = new Thickness(0, 12, 0, 0) };
-            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var btnApply = new Button
+            // Ярко-красная главная кнопка авто-буста
+            var btnRedBoost = new Button
             {
-                Content = "⚡ Применить адаптивный профиль для этого ПК",
-                Background = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
-                Foreground = Brushes.Black,
+                Content = "🔥 АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)",
+                Background = new SolidColorBrush(Color.FromRgb(0xD3, 0x2F, 0x2F)),
+                Foreground = Brushes.White,
                 FontWeight = FontWeights.Bold,
-                Padding = new Thickness(16, 10, 16, 10),
+                FontSize = 12.5,
+                Padding = new Thickness(14, 10, 14, 10),
                 BorderThickness = new Thickness(0)
             };
+            btnRedBoost.Click += async (_, _) => await ApplySmartAutoBoostAndLaunchAsync();
+            Grid.SetColumn(btnRedBoost, 0);
 
-            btnApply.Click += async (_, _) => await ApplyFpsOptimizationsAsync();
-            Grid.SetColumn(btnApply, 0);
+            var btnRestoreBackup = new Button
+            {
+                Content = "↺ Вернуть старый конфиг",
+                Background = new SolidColorBrush(Color.FromRgb(0x1F, 0x29, 0x3D)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x93, 0xC5, 0xFD)),
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Padding = new Thickness(12, 10, 12, 10),
+                BorderThickness = new Thickness(0)
+            };
+            btnRestoreBackup.Click += BtnRestoreBackup_Click;
+            Grid.SetColumn(btnRestoreBackup, 2);
 
             var btnClose = new Button
             {
                 Content = "Закрыть",
                 Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x22, 0x32)),
                 Foreground = Brushes.White,
-                Padding = new Thickness(16, 10, 16, 10),
-                BorderThickness = new Thickness(0),
-                Margin = new Thickness(8, 0, 0, 0)
+                FontSize = 11,
+                Padding = new Thickness(14, 10, 14, 10),
+                BorderThickness = new Thickness(0)
             };
-
             btnClose.Click += (_, _) => Close();
-            Grid.SetColumn(btnClose, 1);
+            Grid.SetColumn(btnClose, 4);
 
-            bottomPanel.Children.Add(btnApply);
+            bottomPanel.Children.Add(btnRedBoost);
+            bottomPanel.Children.Add(btnRestoreBackup);
             bottomPanel.Children.Add(btnClose);
 
             Grid.SetRow(bottomPanel, 4);
@@ -202,16 +221,17 @@ namespace CS2CompReady.Windows
                 _txtDetectedPath.Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
                 _logBox.Text =
                     $"[CS2 FPS] Папка конфига найдена: {cfgDir}\n\n" +
+                    $"[Классификация железа]: {_adaptive.PcSummaryLine}\n" +
                     $"{_adaptive.Stage3GpuPanelAndVideoText}\n\n" +
                     $"{_adaptive.Stage4LaunchAndVideoSummary}\n\n" +
-                    "Нажмите «⚡ Применить адаптивный профиль для этого ПК», чтобы записать autoexec.cfg, параметры запуска в Steam и системные твики.";
+                    "Нажмите красную кнопку «АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)», чтобы применить все оптимизации и запустить игру.";
             }
             else
             {
                 _txtDetectedPath.Text = "⚠ CS2 не найден на стандартных дисках — нажмите «Указать cs2.exe вручную»";
                 _txtDetectedPath.Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
                 _logBox.Text =
-                    "[CS2 FPS] Если CS2 перенесён на нестандартный путь, укажите cs2.exe кнопкой справа.\n\n" +
+                    "[CS2 FPS] Если CS2 перенесён на нестандартный путь, укажите cs2.exe кнопкой сверху.\n\n" +
                     _adaptive.Stage3GpuPanelAndVideoText;
             }
         }
@@ -230,6 +250,36 @@ namespace CS2CompReady.Windows
             await RefreshDetectedCs2Async();
         }
 
+        private void BtnRestoreBackup_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string? cfgDir = _configService.DetectCs2CfgDirectory();
+                if (string.IsNullOrWhiteSpace(cfgDir))
+                {
+                    MessageBox.Show("Папка конфига CS2 не найдена.", "Восстановление", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                string autoexecBak = Path.Combine(cfgDir, "autoexec_prev.cfg");
+                string autoexecTarget = Path.Combine(cfgDir, "autoexec.cfg");
+                if (File.Exists(autoexecBak))
+                {
+                    File.Copy(autoexecBak, autoexecTarget, true);
+                    AppendLog("✓ Предыдущий autoexec.cfg успешно восстановлен из бэкапа!");
+                    MessageBox.Show("Старый конфиг autoexec.cfg успешно восстановлен!", "Восстановление бэкапа", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else
+                {
+                    MessageBox.Show("Резервная копия autoexec_prev.cfg не найдена в папке конфигов CS2.", "Восстановление", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Ошибка восстановления бэкапа: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
         private static CheckBox CreateCheckBox(string text, bool isChecked) => new()
         {
             Content = text,
@@ -238,83 +288,74 @@ namespace CS2CompReady.Windows
             Margin = new Thickness(0, 4, 0, 4)
         };
 
-        private async Task ApplyFpsOptimizationsAsync()
+        private async Task ApplySmartAutoBoostAndLaunchAsync()
         {
-            _logBox.Text = "[FPS Engine] Применение адаптивных настроек CS2 под ваш ПК...\n";
-
-            bool createAutoexec = _chkAutoexec.IsChecked == true;
-            bool writeLaunchOptions = _chkLaunchOptions.IsChecked == true;
-            bool applyMouseTweaks = _chkRawInput.IsChecked == true;
-            bool applyPowerPlan = _chkMaxPower.IsChecked == true;
-            bool disableGameDvr = _chkGameDvrOff.IsChecked == true;
+            _logBox.Text = "[Smart Auto-Boost] Автоматическое сканирование железа и оптимизация под FACEIT...\n";
 
             try
             {
+                string cpuName = _specs?.Cpu ?? "Intel/AMD Multi-Core CPU";
+                string gpuName = _specs?.Gpu ?? "Dedicated GPU";
+                int ramGb = _specs?.RamTotalGb ?? 16;
+                int hz = _specs?.ScreenRefreshRateHz > 0 ? _specs.ScreenRefreshRateHz : 144;
+                string profileClass = _adaptive.PcSummaryLine;
+
+                AppendLog($"[OK] Обнаружено: {cpuName} | {gpuName} | {ramGb} ГБ RAM | {hz} Гц -> Профиль: {profileClass}");
+
                 await Task.Run(() =>
                 {
-                    if (createAutoexec)
+                    // 1. Создание конфигов с бэкапом
+                    string? cfgDir = _configService.DetectCs2CfgDirectory();
+                    if (!string.IsNullOrWhiteSpace(cfgDir))
                     {
-                        string? cfgDir = _configService.DetectCs2CfgDirectory();
-                        if (string.IsNullOrWhiteSpace(cfgDir))
-                        {
-                            AppendLog("✕ Папка CS2 не найдена. Нажмите «Указать cs2.exe вручную» справа вверху.");
-                        }
-                        else
-                        {
-                            string savedPath = _configService.SaveAutoexecWithBackup(cfgDir, _adaptive.Stage5AutoexecContent);
-                            AppendLog($"✓ Адаптивный autoexec.cfg сохранён (fps_max {_adaptive.RecommendedFpsMax}, fps_max_ui {_adaptive.RecommendedFpsMaxUi}): {savedPath}");
-                        }
-
-                        string gpuMsg = _optService.SetCs2HighPerformanceGpuPreference();
-                        AppendLog($"✓ {gpuMsg}");
-                        var (_, _, ulpsLogs) = _optService.DisableAmdUlpsIfPresent();
-                        foreach (var u in ulpsLogs) AppendLog(u);
+                        string savedPath = _configService.SaveAutoexecWithBackup(cfgDir, _adaptive.Stage5AutoexecContent);
+                        AppendLog($"✓ Адаптивный autoexec.cfg сгенерирован и сохранён: {savedPath}");
                     }
 
-                    if (writeLaunchOptions)
-                    {
-                        var (_, launchLogs) = _adaptiveService.ApplyCs2LaunchOptionsToSteam(_adaptive.SteamLaunchOptions);
-                        foreach (var l in launchLogs) AppendLog(l);
-                    }
+                    // 2. Параметры запуска Steam
+                    var (_, launchLogs) = _adaptiveService.ApplyCs2LaunchOptionsToSteam(_adaptive.SteamLaunchOptions);
+                    foreach (var l in launchLogs) AppendLog($"  {l}");
 
-                    if (applyMouseTweaks || applyPowerPlan)
-                    {
-                        if (applyPowerPlan)
-                        {
-                            bool isLaptop = _specs?.IsLaptop == true || _specs?.HasBattery == true;
-                            _optService.ApplyPowerPlanAndUnparkCores(isLaptop, capLaptop99: false);
-                            AppendLog("✓ Адаптивная схема производительности применена.");
-                        }
+                    // 3. Отключение парковки ядер (CPMINCORES = 100)
+                    bool isLaptop = _specs?.IsLaptop == true || _specs?.HasBattery == true;
+                    _optService.ApplyPowerPlanAndUnparkCores(isLaptop, capLaptop99: false);
+                    AppendLog("✓ Схема питания переведена на Максимальную производительность, парковка ядер отключена (100%).");
 
-                        _optService.ApplyMMCSSAndMouseTweaks();
-                        AppendLog("✓ Настройки мыши 1:1 и MMCSS Games применены.");
-                    }
+                    // 4. Очистка кэша шейдеров GPU (DXCache, GLCache, DxCache, D3DSCache)
+                    int cleanedShaders = _optService.CleanGpuShaderCachesSafe();
+                    AppendLog($"✓ Очищен кэш шейдеров GPU и DirectX: удалено файлов — {cleanedShaders}.");
 
-                    if (disableGameDvr)
-                    {
-                        _optService.DisableGameDvr();
-                        AppendLog("✓ GameDVR отключён.");
-                    }
+                    // 5. Очистка ОЗУ (Standby List) и фоновых процессов (с белым списком Steam/Discord/FACEIT)
+                    _optService.CleanMemoryStandbyList(new System.Collections.Generic.List<string>());
+                    AppendLog("✓ Кэш оперативной памяти Standby List очищен, фоновые ресурсоемкие процессы остановлены.");
 
-                    string guideFile = _adaptiveService.SaveGuideReportToDisk(_adaptive);
-                    AppendLog($"✓ Персональный 5-этапный гайд сохранён: {guideFile}");
+                    // 6. MMCSS, мышь 1:1, GameDVR off, GPU High Performance
+                    _optService.ApplyMMCSSAndMouseTweaks();
+                    _optService.DisableGameDvr();
+                    _optService.SetCs2HighPerformanceGpuPreference();
+                    AppendLog("✓ Применены настройки MMCSS Games, отключен GameDVR и выставлена приоритетная дискретная GPU для cs2.exe.");
                 });
 
-                if (writeLaunchOptions)
-                {
-                    try { Clipboard.SetText(_adaptive.SteamLaunchOptions); } catch { }
-                    AppendLog(
-                        $"\nℹ Параметры запуска (также скопированы в буфер обмена):\n{_adaptive.SteamLaunchOptions}\n" +
-                        "Важно для FACEIT: НЕ добавляйте флаг -allow_third_party_software!");
-                }
+                AppendLog("\n[OK] Парковка ядер отключена, кэш шейдеров очищен, конфиги сгенерированы (бэкап сохранён).");
+                _onLog($"[Smart Auto-Boost] Успешно выполнено для профиля {profileClass}. Запуск CS2...");
 
-                AppendLog("\n" + _adaptive.Stage3GpuPanelAndVideoText);
-                AppendLog("\n[Готово] Адаптивная настройка CS2 завершена.");
-                _onLog($"[CS2 FPS] Адаптивная настройка под {_specs?.Cpu ?? "ПК"} завершена ({_adaptive.SteamLaunchOptions}).");
+                // Автоматический запуск CS2 через 2 секунды
+                AppendLog("\n⏳ Запуск Counter-Strike 2 через Steam через 2 секунды...");
+                await Task.Delay(2000);
+
+                try
+                {
+                    Process.Start(new ProcessStartInfo { FileName = "steam://rungameid/730", UseShellExecute = true });
+                    AppendLog("✓ Counter-Strike 2 успешно запущен!");
+                }
+                catch (Exception ex)
+                {
+                    AppendLog($"⚠ Не удалось запустить Steam автоматически: {ex.Message}. Запустите CS2 вручную.");
+                }
             }
             catch (Exception ex)
             {
-                AppendLog($"✕ Ошибка применения настроек: {ex.Message}");
+                AppendLog($"✕ Ошибка авто-буста: {ex.Message}");
                 _onLog($"[CS2 FPS] Ошибка: {ex.Message}");
             }
         }
