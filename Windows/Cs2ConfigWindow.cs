@@ -50,9 +50,13 @@ namespace CS2CompReady.Windows
             Grid.SetRow(pathPanel, 0);
             grid.Children.Add(pathPanel);
 
+            int recFps = Cs2ConfigService.GetRecommendedFpsMax(specs);
+            int recMaxPing = specs?.NetworkType == "Wi-Fi" ? 75 : 60;
+            var adaptiveProfile = new AdaptiveProfileService().BuildProfile(specs, net);
+
             _txtConfig = new TextBox
             {
-                Text = _cfgService.BuildAutoexec(specs, net, 300, 65),
+                Text = _cfgService.BuildAutoexec(specs, net, recFps, recMaxPing),
                 AcceptsReturn = true,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Background = new SolidColorBrush(Color.FromRgb(0x0A, 0x0D, 0x12)),
@@ -67,7 +71,7 @@ namespace CS2CompReady.Windows
 
             var btnSave = new Button
             {
-                Content = "💾 Установить autoexec.cfg в CS2 (с бэкапом)",
+                Content = "💾 Установить autoexec.cfg + параметры запуска в Steam",
                 Margin = new Thickness(0, 12, 0, 0),
                 Padding = new Thickness(14, 10, 14, 10),
                 Background = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)),
@@ -80,8 +84,17 @@ namespace CS2CompReady.Windows
                 try
                 {
                     string saved = _cfgService.SaveAutoexecWithBackup(_txtPath.Text.Trim(), _txtConfig.Text);
-                    onLog($"[CS2 Config] Установлен {saved} (добавьте +exec autoexec.cfg в параметры запуска Steam).");
-                    MessageBox.Show($"Файл успешно записан:\n{saved}\n\nВ Steam -> Свойства CS2 -> Параметры запуска добавьте: +exec autoexec.cfg", "Готово", MessageBoxButton.OK, MessageBoxImage.Information);
+                    var (updatedSteam, _) = new AdaptiveProfileService().ApplyCs2LaunchOptionsToSteam(adaptiveProfile.SteamLaunchOptions);
+                    try { Clipboard.SetText(adaptiveProfile.SteamLaunchOptions); } catch { }
+                    onLog($"[CS2 Config] Установлен {saved} | Параметры запуска ({adaptiveProfile.SteamLaunchOptions}) {(updatedSteam > 0 ? "записаны в Steam" : "скопированы в буфер")}.");
+                    MessageBox.Show(
+                        $"Файл успешно записан:\n{saved}\n\nПерсональные параметры запуска под ваш CPU ({adaptiveProfile.SteamLaunchOptions}):\n" +
+                        (updatedSteam > 0
+                            ? "✓ Автоматически записаны в Steam (с бэкапом localconfig). Перезапустите Steam, если он сейчас открыт."
+                            : "Скопированы в буфер обмена — вставьте в Steam -> Свойства CS2 -> Параметры запуска."),
+                        "Готово",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
                     Close();
                 }
                 catch (Exception ex)

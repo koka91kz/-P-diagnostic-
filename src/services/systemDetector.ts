@@ -229,6 +229,14 @@ export function parseWindowsReportJson(rawText: string): ParsedWindowsTelemetry 
   const netType: HardwareSpecs['networkType'] =
     data.NetworkType === 'Wi-Fi' ? 'Wi-Fi' : data.NetworkType === 'Ethernet' ? 'Ethernet' : 'Не определено';
 
+  const ramChannelCount = data.RamChannelCount !== undefined ? Number(data.RamChannelCount) : null;
+  const ramChannelMode =
+    ramChannelCount !== null && ramChannelCount >= 2
+      ? `Dual-Channel (${ramChannelCount} планки)`
+      : ramChannelCount === 1
+        ? 'Single-Channel (1 планка)'
+        : 'Определяется через WMI';
+
   const specs: HardwareSpecs = {
     source: 'windows_report',
     cpu: data.Cpu || 'Не определен',
@@ -241,6 +249,14 @@ export function parseWindowsReportJson(rawText: string): ParsedWindowsTelemetry 
     ramSpeedMhz: ramConfigured,
     ramRatedSpeedMhz: ramRated,
     ramType: data.RamType || 'DDR',
+    ramChannelCount,
+    ramChannelMode,
+    cpuTempCelsius: data.CpuTempCelsius !== undefined && data.CpuTempCelsius !== null ? Number(data.CpuTempCelsius) : null,
+    processorMaxThrottlePercent:
+      data.ProcessorMaxThrottlePercent !== undefined ? Number(data.ProcessorMaxThrottlePercent) : 100,
+    currentDnsPreset: data.CurrentDnsPreset || 'Авто (DHCP)',
+    isMouseAccelerationDisabled:
+      data.IsMouseAccelerationDisabled !== undefined ? Boolean(data.IsMouseAccelerationDisabled) : null,
     networkType: netType,
     networkAdapterName: data.NetworkAdapterName || 'Сетевой адаптер',
     networkWarning:

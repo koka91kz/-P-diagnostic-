@@ -25,6 +25,12 @@ export interface HardwareSpecs {
   ramSpeedMhz: number | null;
   ramRatedSpeedMhz?: number | null;
   ramType: string;
+  ramChannelCount?: number | null;
+  ramChannelMode?: string;
+  cpuTempCelsius?: number | null;
+  processorMaxThrottlePercent?: number;
+  currentDnsPreset?: string;
+  isMouseAccelerationDisabled?: boolean | null;
   refreshRateHz?: number | null;
   networkType: 'Ethernet' | 'Wi-Fi' | 'Cellular' | 'Не определено';
   networkAdapterName: string;

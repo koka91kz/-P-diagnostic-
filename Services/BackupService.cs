@@ -13,7 +13,7 @@ namespace CS2CompReady.Services
 
     public class BackupService
     {
-        private static readonly string BackupDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Backups");
+        private static readonly string BackupDir = AppInstallService.BackupsDir;
         private static readonly string RestoreRegSystem = Path.Combine(BackupDir, "restore.reg");
         private static readonly string RestoreRegMouse = Path.Combine(BackupDir, "restore_mouse.reg");
         private static readonly string RestoreRegPriority = Path.Combine(BackupDir, "restore_priority.reg");

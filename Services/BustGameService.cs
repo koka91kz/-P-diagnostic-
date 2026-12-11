@@ -488,14 +488,20 @@ namespace CS2CompReady.Services
             {
                 try
                 {
+                    var adaptiveSvc = new AdaptiveProfileService();
+                    var profile = adaptiveSvc.BuildProfile(specs, net);
                     var cfgSvc = new Cs2ConfigService();
                     string? cfgDir = cfgSvc.DetectCs2CfgDirectory();
                     if (!string.IsNullOrWhiteSpace(cfgDir))
                     {
-                        string content = cfgSvc.BuildAutoexec(specs, net, 400, 75);
-                        string saved = cfgSvc.SaveAutoexecWithBackup(cfgDir, content);
-                        logs.Add($"✓ [CS2] Автоматически обновлён конфиг: {saved}");
+                        string saved = cfgSvc.SaveAutoexecWithBackup(cfgDir, profile.Stage5AutoexecContent);
+                        logs.Add($"✓ [CS2] Адаптированный autoexec.cfg записан (fps_max {profile.RecommendedFpsMax}, fps_max_ui {profile.RecommendedFpsMaxUi}): {saved}");
                     }
+
+                    var (_, launchLogs) = adaptiveSvc.ApplyCs2LaunchOptionsToSteam(profile.SteamLaunchOptions);
+                    logs.AddRange(launchLogs);
+                    string guidePath = adaptiveSvc.SaveGuideReportToDisk(profile);
+                    logs.Add($"✓ [CS2/FACEIT] Персональный 5-этапный гайд сохранён: {guidePath}");
                 }
                 catch (Exception ex) { logs.Add($"⚠ autoexec.cfg: {ex.Message}"); }
             }
@@ -543,17 +549,17 @@ namespace CS2CompReady.Services
             return logs;
         }
 
-        public string GetRecommendedGuide(BustGameProfile game)
+        public string GetRecommendedGuide(BustGameProfile game, HardwareSpecsResult? specs = null, NetworkJitterResult? net = null)
         {
             if (game.IsCs2)
             {
+                var p = new AdaptiveProfileService().BuildProfile(specs, net);
                 return
-                    "РЕКОМЕНДАЦИИ ДЛЯ COUNTER-STRIKE 2:\n" +
-                    "• GPU: NVIDIA/AMD «Высокая производительность» (обязательно для ноутбуков)\n" +
-                    "• CPU: Высокий приоритет + схема «Максимальная производительность»\n" +
-                    "• Экран: Полноэкранный режим (Fullscreen) + Disable Fullscreen Optimizations\n" +
-                    "• Сеть: QoS DSCP 46 для cs2.exe + autoexec.cfg (engine_low_latency_sleep_after_client_tick true)\n" +
-                    "• Параметры запуска Steam: -novid -nojoy -high";
+                    $"АДАПТИВНЫЙ ПРОФИЛЬ ДЛЯ CS2 И FACEIT ({p.CleanBoardModel}):\n" +
+                    $"• Запуск Steam (-threads = ядра + 1): {p.SteamLaunchOptions}\n" +
+                    $"• Графика CS2 и 3D-панель: {(p.GpuVendor == AdaptiveGpuVendor.Nvidia ? "NVIDIA Max Perf + Reflex Вкл+Ускорение" : "Anti-Lag + Fullscreen")} | Экран {specs?.ScreenRefreshRateHz ?? 60} Hz | fps_max {p.RecommendedFpsMax} / ui {p.RecommendedFpsMaxUi}\n" +
+                    $"• Сеть: {(specs?.NetworkType == "Wi-Fi" ? "Wi-Fi -> cl_net_buffer_ticks 1 (рекомендуется LAN)" : "Ethernet LAN -> cl_net_buffer_ticks 0")} + QoS DSCP 46\n" +
+                    $"• FACEIT AC BIOS: Secure Boot ({(specs?.SecureBootEnabled == true ? "Вкл ✓" : "проверьте в BIOS!")}) + TPM 2.0 ({(specs?.TpmEnabled == true ? "OK ✓" : "проверьте в BIOS!")}) — подробности в кнопке «💻 BIOS»";
             }
 
             string lower = game.Name.ToLowerInvariant();

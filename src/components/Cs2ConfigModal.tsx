@@ -24,8 +24,8 @@ export const Cs2ConfigModal: React.FC<Cs2ConfigModalProps> = ({
     specs.networkType === 'Wi-Fi' || network.jitter > 6 ? 786432 : 1000000;
 
   const [opts, setOpts] = useState<Cs2AutoexecOptions>({
-    fpsMax: 0,
-    fpsMaxUi: 120,
+    fpsMax: specs.refreshRateHz && specs.refreshRateHz >= 120 ? specs.refreshRateHz : 0,
+    fpsMaxUi: 60,
     rate: recommendedRate,
     netBufferTicks: recommendedNetBuffer,
     lowLatencyTick: true,
@@ -34,6 +34,7 @@ export const Cs2ConfigModal: React.FC<Cs2ConfigModalProps> = ({
     showTelemetryHud: true,
     skipIntro: true,
     measuredHz: specs.refreshRateHz,
+    cpuCores: specs.cpuCores,
   });
 
   const [copiedLaunch, setCopiedLaunch] = useState(false);

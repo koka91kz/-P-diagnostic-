@@ -94,6 +94,8 @@ namespace CS2CompReady.Services
             bool hasBasicGpuDriver)
         {
             var boostResult = BoostPcForGaming(hasBasicGpuDriver);
+            var adaptiveSvc = new AdaptiveProfileService();
+            var adaptiveProfile = adaptiveSvc.BuildProfile(specs, net);
 
             string? autoexecSaved = null;
             try
@@ -102,13 +104,21 @@ namespace CS2CompReady.Services
                 string? cfgDir = cs2Cfg.DetectCs2CfgDirectory();
                 if (!string.IsNullOrWhiteSpace(cfgDir))
                 {
-                    string existingAutoexec = Path.Combine(cfgDir, "autoexec.cfg");
-                    if (!File.Exists(existingAutoexec))
-                    {
-                        string content = cs2Cfg.BuildAutoexec(specs, net, 0, 65);
-                        autoexecSaved = cs2Cfg.SaveAutoexecWithBackup(cfgDir, content);
-                    }
+                    autoexecSaved = cs2Cfg.SaveAutoexecWithBackup(cfgDir, adaptiveProfile.Stage5AutoexecContent);
+                    boostResult.AppliedTweaks.Add($"CS2 autoexec.cfg адаптирован под {specs?.Cpu ?? "ПК"} (fps_max {adaptiveProfile.RecommendedFpsMax}, fps_max_ui {adaptiveProfile.RecommendedFpsMaxUi})");
                 }
+            }
+            catch { }
+
+            try
+            {
+                var (updatedCount, launchLogs) = adaptiveSvc.ApplyCs2LaunchOptionsToSteam(adaptiveProfile.SteamLaunchOptions);
+                if (updatedCount > 0)
+                {
+                    boostResult.AppliedTweaks.Add($"Steam Launch Options для CS2 ({adaptiveProfile.SteamLaunchOptions}) записаны с бэкапом");
+                }
+                string guidePath = adaptiveSvc.SaveGuideReportToDisk(adaptiveProfile);
+                boostResult.AppliedTweaks.Add($"Персональный 5-этапный гайд для этого ПК сохранён: {guidePath}");
             }
             catch { }
 
@@ -653,14 +663,298 @@ namespace CS2CompReady.Services
 
         public void DisableGameDvr()
         {
+            SetGameDvrEnabled(false);
+        }
+
+        public void SetGameDvrEnabled(bool enabled)
+        {
+            int val = enabled ? 1 : 0;
             using (var dvrKey = Registry.CurrentUser.CreateSubKey(@"System\GameConfigStore"))
             {
-                dvrKey?.SetValue("GameDVR_Enabled", 0, RegistryValueKind.DWord);
+                dvrKey?.SetValue("GameDVR_Enabled", val, RegistryValueKind.DWord);
             }
             using (var barKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\GameDVR"))
             {
-                barKey?.SetValue("AppCaptureEnabled", 0, RegistryValueKind.DWord);
+                barKey?.SetValue("AppCaptureEnabled", val, RegistryValueKind.DWord);
             }
+        }
+
+        public void SetLaptopThermalProtection(bool enable99Percent)
+        {
+            int target = enable99Percent ? 99 : 100;
+            RunProcess("powercfg.exe", $"-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX {target}");
+            RunProcess("powercfg.exe", $"-setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX {target}");
+            RunProcess("powercfg.exe", "-setactive SCHEME_CURRENT");
+        }
+
+        public void SetMouseAccelerationDisabled(bool disable)
+        {
+            using var mouseKey = Registry.CurrentUser.CreateSubKey(@"Control Panel\Mouse");
+            if (disable)
+            {
+                mouseKey?.SetValue("MouseSpeed", "0", RegistryValueKind.String);
+                mouseKey?.SetValue("MouseThreshold1", "0", RegistryValueKind.String);
+                mouseKey?.SetValue("MouseThreshold2", "0", RegistryValueKind.String);
+            }
+            else
+            {
+                mouseKey?.SetValue("MouseSpeed", "1", RegistryValueKind.String);
+                mouseKey?.SetValue("MouseThreshold1", "6", RegistryValueKind.String);
+                mouseKey?.SetValue("MouseThreshold2", "10", RegistryValueKind.String);
+            }
+        }
+
+        public string SetDnsPreset(string preset)
+        {
+            string id = (preset ?? "auto").Trim().ToLowerInvariant();
+            string script;
+            string label;
+
+            if (id == "cloudflare" || id == "1.1.1.1")
+            {
+                script = @"
+                    Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' } | ForEach-Object {
+                        Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('1.1.1.1','1.0.0.1') -ErrorAction SilentlyContinue
+                    };
+                    Clear-DnsClientCache;
+                ";
+                label = "Cloudflare DNS (1.1.1.1 / 1.0.0.1)";
+            }
+            else if (id == "google" || id == "8.8.8.8")
+            {
+                script = @"
+                    Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' } | ForEach-Object {
+                        Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('8.8.8.8','8.8.4.4') -ErrorAction SilentlyContinue
+                    };
+                    Clear-DnsClientCache;
+                ";
+                label = "Google DNS (8.8.8.8 / 8.8.4.4)";
+            }
+            else
+            {
+                script = @"
+                    Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' } | ForEach-Object {
+                        Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses -ErrorAction SilentlyContinue
+                    };
+                    Clear-DnsClientCache;
+                ";
+                label = "Авто (DHCP провайдера)";
+            }
+
+            RunPowerShell(script);
+            return $"DNS переключён на: {label} (кэш DNS очищен).";
+        }
+
+        public List<string> ApplySelectedNetworkTweaks(
+            bool disableNagle,
+            bool disableNicPower,
+            bool flushDns,
+            bool resetWinsock,
+            bool applyQos46)
+        {
+            var logs = new List<string>();
+
+            if (disableNagle)
+            {
+                ApplyTcpNoDelayTweaks();
+                logs.Add("✓ Алгоритм Нейгла отключён (TCPNoDelay=1, TcpAckFrequency=1)");
+            }
+
+            if (disableNicPower)
+            {
+                RunPowerShell("Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue;");
+                logs.Add("✓ Энергосбережение сетевой карты отключено (нет засыпания Wi-Fi/LAN)");
+            }
+
+            if (applyQos46)
+            {
+                using (var key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"))
+                {
+                    key?.SetValue("NetworkThrottlingIndex", unchecked((int)0xffffffff), RegistryValueKind.DWord);
+                    key?.SetValue("SystemResponsiveness", 0, RegistryValueKind.DWord);
+                }
+                RunPowerShell("if (Get-NetQosPolicy -Name 'CS2_QoS_DSCP46' -ErrorAction SilentlyContinue) { Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false }; New-NetQosPolicy -Name 'CS2_QoS_DSCP46' -AppPathNameMatchCondition 'cs2.exe' -DSCPAction 46 -ThrottleRateActionBitsPerSecond 0 | Out-Null;");
+                logs.Add("✓ Применён игровой приоритет QoS DSCP 46 для cs2.exe и снят NetworkThrottlingIndex");
+            }
+
+            if (flushDns)
+            {
+                RunProcess("ipconfig.exe", "/flushdns");
+                logs.Add("✓ Кэш DNS очищен (ipconfig /flushdns)");
+            }
+
+            if (resetWinsock)
+            {
+                RunProcess("netsh.exe", "winsock reset");
+                logs.Add("✓ Сброшен каталог сокетов Winsock (netsh winsock reset)");
+            }
+
+            return logs;
+        }
+
+        public (int DeletedFiles, double FreedMb) QuickCleanTempFolder()
+        {
+            long freedBytes = 0;
+            int deleted = 0;
+            string[] tempDirs =
+            {
+                Path.GetTempPath(),
+                @"C:\Windows\Temp"
+            };
+
+            foreach (var dir in tempDirs)
+            {
+                if (!Directory.Exists(dir)) continue;
+
+                foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
+                {
+                    try
+                    {
+                        var fi = new FileInfo(file);
+                        long sz = fi.Length;
+                        fi.Delete();
+                        freedBytes += sz;
+                        deleted++;
+                    }
+                    catch { }
+                }
+
+                foreach (var sub in Directory.EnumerateDirectories(dir))
+                {
+                    try
+                    {
+                        long dirSize = 0;
+                        int subFiles = 0;
+                        foreach (var f in Directory.EnumerateFiles(sub, "*", SearchOption.AllDirectories))
+                        {
+                            try { dirSize += new FileInfo(f).Length; subFiles++; } catch { }
+                        }
+                        Directory.Delete(sub, true);
+                        freedBytes += dirSize;
+                        deleted += Math.Max(1, subFiles);
+                    }
+                    catch { }
+                }
+            }
+
+            return (deleted, freedBytes / (1024.0 * 1024.0));
+        }
+
+        public (bool HighGpuSet, bool FsoDisabled, List<string> Logs) BoostCs2ExeDirect()
+        {
+            var logs = new List<string>();
+            string? cs2Exe = new Cs2ConfigService().DetectCs2ExePath();
+            if (string.IsNullOrWhiteSpace(cs2Exe) || !File.Exists(cs2Exe))
+            {
+                logs.Add("⚠ Файл cs2.exe не найден автоматически. Откройте «BUSTGAME» и укажите путь к cs2.exe вручную.");
+                return (false, false, logs);
+            }
+
+            bool gpuOk = false;
+            bool fsoOk = false;
+
+            try
+            {
+                using var gpuKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences");
+                gpuKey?.SetValue(cs2Exe, "GpuPreference=2;", RegistryValueKind.String);
+                gpuOk = true;
+                logs.Add($"✓ Привязана дискретная видеокарта High Performance (GpuPreference=2) для {cs2Exe}");
+            }
+            catch (Exception ex) { logs.Add($"⚠ GPU реестр: {ex.Message}"); }
+
+            try
+            {
+                using var fsoKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers");
+                fsoKey?.SetValue(cs2Exe, "~ DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE", RegistryValueKind.String);
+                fsoOk = true;
+                logs.Add("✓ Отключена полноэкранная оптимизация Windows (DISABLEDXMAXIMIZEDWINDOWEDMODE)");
+            }
+            catch (Exception ex) { logs.Add($"⚠ FSO реестр: {ex.Message}"); }
+
+            try
+            {
+                using var prioKey = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\cs2.exe\PerfOptions");
+                prioKey?.SetValue("CpuPriorityClass", 3, RegistryValueKind.DWord);
+                logs.Add("✓ Назначен высокий приоритет CPU для cs2.exe (CpuPriorityClass=3)");
+            }
+            catch { }
+
+            return (gpuOk, fsoOk, logs);
+        }
+
+        public (bool Created, string Message) CreateWindowsRestorePoint()
+        {
+            try
+            {
+                // Разрешаем создание точек восстановления чаще чем раз в 24 часа
+                try
+                {
+                    using var srKey = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore");
+                    srKey?.SetValue("SystemRestorePointCreationFrequency", 0, RegistryValueKind.DWord);
+                }
+                catch { }
+
+                string ps = @"
+                    $ErrorActionPreference = 'Stop'
+                    Enable-ComputerRestore -Drive ""$env:SystemDrive\"" -ErrorAction SilentlyContinue
+                    Checkpoint-Computer -Description 'CS2 CompReady Pre-Optimization' -RestorePointType 'MODIFY_SETTINGS'
+                    Write-Output 'RESTORE_POINT_OK'
+                ";
+                string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(ps));
+                using var p = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -EncodedCommand {encoded}")
+                {
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                string stdout = p?.StandardOutput.ReadToEnd() ?? "";
+                string stderr = p?.StandardError.ReadToEnd() ?? "";
+                p?.WaitForExit(35000);
+
+                if (stdout.Contains("RESTORE_POINT_OK", StringComparison.OrdinalIgnoreCase))
+                {
+                    return (true, "✓ Точка восстановления Windows (Checkpoint-Computer: «CS2 CompReady Pre-Optimization») создана.");
+                }
+
+                string cleanErr = stderr.Trim().Replace("\r", " ").Replace("\n", " ");
+                return (false, $"ℹ Точка восстановления Windows пропущена ({(string.IsNullOrWhiteSpace(cleanErr) ? "служба защиты системы отключена" : cleanErr)}). Использован локальный бэкап реестра Backups\\restore.reg.");
+            }
+            catch (Exception ex)
+            {
+                return (false, $"ℹ Локальный бэкап реестра создан (Точка восстановления Windows: {ex.Message}).");
+            }
+        }
+
+        public void RevertAllToWindowsDefaults()
+        {
+            new BackupService().RevertFullBackup();
+            SetLaptopThermalProtection(false);
+            SetMouseAccelerationDisabled(false);
+
+            try
+            {
+                using var ptKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling");
+                ptKey?.SetValue("PowerThrottlingOff", 0, RegistryValueKind.DWord);
+            }
+            catch { }
+
+            try
+            {
+                using var ifacesKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces", writable: true);
+                if (ifacesKey != null)
+                {
+                    foreach (var subName in ifacesKey.GetSubKeyNames())
+                    {
+                        using var sub = ifacesKey.OpenSubKey(subName, writable: true);
+                        sub?.DeleteValue("TCPNoDelay", false);
+                        sub?.DeleteValue("TcpAckFrequency", false);
+                    }
+                }
+            }
+            catch { }
+
+            new SteamDiscordPriorityService().RevertPriorityOptimizations();
         }
 
         private static bool EnablePrivilege(string privilegeName)

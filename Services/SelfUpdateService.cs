@@ -48,9 +48,9 @@ namespace CS2CompReady.Services
         {
             Timeout = TimeSpan.FromMinutes(15)
         };
-        private static readonly string RepoConfigPath = Path.Combine(AppContext.BaseDirectory, "github_repo.txt");
-        private static readonly string UpdateStatePath = Path.Combine(AppContext.BaseDirectory, "update_state.txt");
-        private static readonly string UpdateHistoryPath = Path.Combine(AppContext.BaseDirectory, "update_history.txt");
+        private static readonly string RepoConfigPath = AppInstallService.GetAppDataPath("github_repo.txt");
+        private static readonly string UpdateStatePath = AppInstallService.GetAppDataPath("update_state.txt");
+        private static readonly string UpdateHistoryPath = AppInstallService.GetAppDataPath("update_history.txt");
 
         static SelfUpdateService()
         {
@@ -243,16 +243,18 @@ namespace CS2CompReady.Services
         {
             try
             {
-                string? currentExe = Environment.ProcessPath;
-                if (string.IsNullOrWhiteSpace(currentExe) || !currentExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                string? runningExe = Environment.ProcessPath;
+                if (string.IsNullOrWhiteSpace(runningExe) || !runningExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 {
                     return (false, "Приложение запущено не как .exe файл (режим разработки/скрипт).");
                 }
 
-                string dir = Path.GetDirectoryName(currentExe) ?? AppContext.BaseDirectory;
+                AppInstallService.EnsureDirectories();
+                string dir = AppInstallService.InstallDir;
+                string currentExe = AppInstallService.InstalledExePath;
                 string tempExe = Path.Combine(dir, "CS2CompReady_new.tmp");
                 string newExe = Path.Combine(dir, "CS2CompReady_new.exe");
-                string backupDir = Path.Combine(dir, "Backups");
+                string backupDir = AppInstallService.BackupsDir;
                 if (!Directory.Exists(backupDir)) Directory.CreateDirectory(backupDir);
                 string backupExe = Path.Combine(backupDir, "CS2CompReady_prev.exe");
 
@@ -322,7 +324,14 @@ namespace CS2CompReady.Services
                 }
                 File.Move(tempExe, newExe);
 
-                File.Copy(currentExe, backupExe, true);
+                if (File.Exists(currentExe))
+                {
+                    File.Copy(currentExe, backupExe, true);
+                }
+                else if (File.Exists(runningExe))
+                {
+                    File.Copy(runningExe, backupExe, true);
+                }
                 File.WriteAllText(UpdateStatePath, $"{release.TagName}|{release.PublishedAt}");
 
                 var hist = new StringBuilder();
@@ -333,12 +342,41 @@ namespace CS2CompReady.Services
                 if (release.RecentCommits.Count > 0)
                     hist.AppendLine($"Последний коммит: [{release.RecentCommits[0].ShaShort}] {release.RecentCommits[0].Message}");
                 File.WriteAllText(UpdateHistoryPath, hist.ToString(), Encoding.UTF8);
+                AppInstallService.EnsureDesktopShortcut();
 
-                string batPath = Path.Combine(Path.GetTempPath(), "cs2_compready_swap.cmd");
-                string bat = $"@echo off\r\ntimeout /t 2 /nobreak >nul\r\nmove /y \"{newExe}\" \"{currentExe}\" >nul\r\nstart \"\" \"{currentExe}\"\r\ndel \"%~f0\"\r\n";
-                File.WriteAllText(batPath, bat);
+                int currentPid = Process.GetCurrentProcess().Id;
+                string escNew = newExe.Replace("'", "''");
+                string escCur = currentExe.Replace("'", "''");
+                string escDir = dir.Replace("'", "''");
 
-                Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{batPath}\"")
+                string psSwapScript = $@"
+$pidToWait = {currentPid}
+for ($i = 0; $i -lt 40; $i++) {{
+    if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) {{ break }}
+    Start-Sleep -Milliseconds 250
+}}
+Start-Sleep -Milliseconds 300
+$src = '{escNew}'
+$dst = '{escCur}'
+$dir = '{escDir}'
+for ($try = 0; $try -lt 15; $try++) {{
+    try {{
+        if (Test-Path -LiteralPath $src) {{
+            Move-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop
+            break
+        }} elseif (Test-Path -LiteralPath $dst) {{
+            break
+        }}
+    }} catch {{
+        Start-Sleep -Milliseconds 400
+    }}
+}}
+if (Test-Path -LiteralPath $dst) {{
+    Start-Process -FilePath $dst -WorkingDirectory $dir
+}}
+";
+                string encodedSwap = Convert.ToBase64String(Encoding.Unicode.GetBytes(psSwapScript));
+                Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encodedSwap}")
                 {
                     CreateNoWindow = true,
                     UseShellExecute = false

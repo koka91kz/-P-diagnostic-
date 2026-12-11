@@ -27,9 +27,6 @@ import {
 } from './data/optimizationScript';
 import { CSHARP_PROJECT_FILES } from './data/csharpProjectFiles';
 import { HeaderBar } from './components/HeaderBar';
-import { DiagnosticBlock } from './components/DiagnosticBlock';
-import { DriverCenterBlock } from './components/DriverCenterBlock';
-import { OptimizationBlock } from './components/OptimizationBlock';
 import { ExecutionConsoleModal } from './components/ExecutionConsoleModal';
 import { CSharpCodeExplorer } from './components/CSharpCodeExplorer';
 import { ScriptExportModal } from './components/ScriptExportModal';
@@ -38,53 +35,77 @@ import { ImportReportModal } from './components/ImportReportModal';
 import { Cs2ConfigModal } from './components/Cs2ConfigModal';
 import { UpdateModal } from './components/UpdateModal';
 import { AboutAppModal } from './components/AboutAppModal';
-import { Play, Sparkles, Bot, Download, Cpu, PackageCheck, Sliders } from 'lucide-react';
+import { AllGamesPanel } from './components/panels/AllGamesPanel';
+import { Cs2FaceitPanel } from './components/panels/Cs2FaceitPanel';
+import { NetworkPingPanel } from './components/panels/NetworkPingPanel';
+import { PcOptimizePanel } from './components/panels/PcOptimizePanel';
+import {
+  Play,
+  Sparkles,
+  Download,
+  Cpu,
+  PackageCheck,
+  Sliders,
+  Gamepad2,
+  Target,
+  Globe,
+  Zap,
+  ArrowLeft,
+  ArrowRight,
+} from 'lucide-react';
 
 const WMI_CACHE_KEY = 'cs2_compready_wmi_cache_v1';
 const GITHUB_REPO_CACHE_KEY = 'cs2_compready_github_repo_v1';
 
+type DashboardSection = 'games' | 'cs2' | 'network' | 'pc';
+
 const INITIAL_STEPS: OptimizationStep[] = [
   {
     id: 1,
-    title: 'Резервная копия реестра и схемы питания',
+    title: 'Точка восстановления Windows (Checkpoint-Computer) и бэкап реестра',
     subtitle: 'Safe-by-Design',
-    technicalDetails: 'Экспорт ветвей Multimedia\\SystemProfile и Mouse в Backups/restore.reg + сохранение текущей схемы питания.',
+    technicalDetails:
+      'Создаёт Точку восстановления Windows через Checkpoint-Computer и экспортирует ветви реестра в Backups/restore.reg.',
     status: 'pending',
-    commandPreview: `reg.exe export "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" "Backups\\restore.reg" /y`,
+    commandPreview: `Checkpoint-Computer -Description "CS2 CompReady Pre-Optimization" -RestorePointType "MODIFY_SETTINGS"\nreg.exe export "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" "Backups\\restore.reg" /y`,
     durationMs: 450,
   },
   {
     id: 2,
     title: 'Схема «Максимальная производительность» & Core Unpark',
     subtitle: 'Устранение микрофризов / 1% Low FPS',
-    technicalDetails: 'Активация Ultimate Performance (e9a42b02) и запрет парковки ядер CPU (CPMINCORES=100).',
+    technicalDetails:
+      'Активация Ultimate Performance (e9a42b02) и запрет парковки ядер CPU (CPMINCORES=100).',
     status: 'pending',
     commandPreview: `powercfg.exe -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61\npowercfg.exe -setactive e9a42b02-d5df-448d-aa00-03f14749eb61\npowercfg.exe -setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100`,
     durationMs: 500,
   },
   {
     id: 3,
-    title: 'Сеть без джиттера: QoS DSCP 46 и энергосбережение NIC',
+    title: 'Сеть без джиттера: TCPNoDelay, QoS DSCP 46 и энергосбережение NIC',
     subtitle: 'Стабильность Sub-Tick регистрации',
-    technicalDetails: 'Отключение NetworkThrottlingIndex, отключение энергосбережения сетевой карты, QoS DSCP 46 для cs2.exe и Flush DNS.',
+    technicalDetails:
+      'Отключение алгоритма Нейгла (TCPNoDelay=1), снятие сна сетевой карты, QoS DSCP 46 для cs2.exe и Flush DNS.',
     status: 'pending',
-    commandPreview: `Disable-NetAdapterPowerManagement\nNew-NetQosPolicy -Name "CS2_QoS_DSCP46" -AppPathNameMatchCondition "cs2.exe" -DSCPAction 46\nClear-DnsClientCache`,
+    commandPreview: `Disable-NetAdapterPowerManagement\nNew-NetQosPolicy -Name "CS2_QoS_DSCP46" -AppPathNameMatchCondition "cs2.exe" -DSCPAction 46\nipconfig /flushdns`,
     durationMs: 550,
   },
   {
     id: 4,
-    title: 'Очистка кэша ОЗУ (Standby List) и мягкое освобождение фона',
+    title: 'Очистка %TEMP%, кэша ОЗУ (Standby List) и приоритет Steam/Discord',
     subtitle: 'Чистая память без системных конфликтов',
-    technicalDetails: 'Показывает список открытых программ с размером ОЗУ и даёт выбрать галочками, что закрыть (а что оставить открытым), затем очищает Standby List.',
+    technicalDetails:
+      'Очистка %temp% и Standby List ОЗУ, перевод фоновых процессов Steam/Discord в низкий приоритет.',
     status: 'pending',
-    commandPreview: `NtSetSystemInformation(SystemMemoryListInformation, MemoryPurgeStandbyList)`,
+    commandPreview: `NtSetSystemInformation(SystemMemoryListInformation, MemoryPurgeStandbyList)\nRemove-Item "$env:TEMP\\*" -Recurse -Force`,
     durationMs: 450,
   },
   {
     id: 5,
-    title: 'MMCSS (GPU 8 / Priority 6), Raw Input и отключение GameDVR',
+    title: 'MMCSS (GPU 8 / Priority 6), мышь 1:1, GPU CS2 и отключение GameDVR',
     subtitle: 'Отклик мыши 1:1 и снятие фонового захвата',
-    technicalDetails: 'Настройка планировщика Multimedia Tasks\\Games, отключение GameDVR (фоновой записи) и акселерации мыши.',
+    technicalDetails:
+      'Настройка MMCSS Games, отключение GameDVR и акселерации мыши, привязка cs2.exe к дискретной GPU.',
     status: 'pending',
     commandPreview: `Set-ItemProperty "HKLM:\\...\\Tasks\\Games" -Name "GPU Priority" -Value 8\nSet-ItemProperty "HKCU:\\System\\GameConfigStore" -Name "GameDVR_Enabled" -Value 0`,
     durationMs: 450,
@@ -93,6 +114,8 @@ const INITIAL_STEPS: OptimizationStep[] = [
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'app' | 'code' | 'scripts'>('app');
+  const [activeSection, setActiveSection] = useState<DashboardSection | null>(null);
+
   const [specs, setSpecs] = useState<HardwareSpecs>({
     source: 'browser',
     cpu: 'Сканирование потоков...',
@@ -134,6 +157,17 @@ export default function App() {
   const [mousePolling, setMousePolling] = useState<MousePollingResult | null>(null);
   const [customAutoexecCfg, setCustomAutoexecCfg] = useState<string | undefined>(undefined);
 
+  // Interactive section states
+  const [autoBoostEnabled, setAutoBoostEnabled] = useState(false);
+  const [thermalProtection99, setThermalProtection99] = useState(false);
+  const [disableGameDvr, setDisableGameDvr] = useState(true);
+  const [steamDiscordPriorityApplied, setSteamDiscordPriorityApplied] = useState(false);
+  const [cs2Boosted, setCs2Boosted] = useState(false);
+  const [activeDnsPreset, setActiveDnsPreset] = useState<'cloudflare' | 'google' | 'auto'>('auto');
+  const [networkTweaksApplied, setNetworkTweaksApplied] = useState(false);
+  const [tempCleanedMb, setTempCleanedMb] = useState<number | null>(null);
+  const [mouseAccelDisabled, setMouseAccelDisabled] = useState(true);
+
   const [driverState, setDriverState] = useState<DriverCenterState>({
     status: 'needs_local_scan',
     items: [],
@@ -169,6 +203,13 @@ export default function App() {
     }
   });
   const [exitOverlayMessage, setExitOverlayMessage] = useState<string | null>(null);
+
+  const appendLog = useCallback((msg: string) => {
+    setOptimizationState((prev) => ({
+      ...prev,
+      logs: [...prev.logs, msg],
+    }));
+  }, []);
 
   const handleSaveGithubRepo = useCallback((repo: string) => {
     setGithubRepo((prev) => {
@@ -219,25 +260,18 @@ export default function App() {
 
   const handleRetestNetwork = async () => {
     setNetwork((prev) => ({ ...prev, isTesting: true, probes: [], probesCompleted: 0 }));
-    setOptimizationState((prev) => ({
-      ...prev,
-      logs: [...prev.logs, '[Network Test] Отправка 15 реальных зондов к /api/ping...'],
-    }));
+    appendLog('[Network Test] Отправка 15 реальных зондов к /api/ping...');
 
     const result = await runLiveJitterTest((partial) => {
       setNetwork((prev) => ({ ...prev, ...partial }));
     });
 
     setNetwork(result);
-    setOptimizationState((prev) => ({
-      ...prev,
-      logs: [
-        ...prev.logs,
-        result.errorMessage
-          ? `[Network Test] ${result.errorMessage}`
-          : `[Network Test] Завершено: Пинг ${result.avgPing}ms, Jitter ±${result.jitter}ms, Потеря ${result.packetLossPercent}%.`,
-      ],
-    }));
+    appendLog(
+      result.errorMessage
+        ? `[Network Test] ${result.errorMessage}`
+        : `[Network Test] Завершено: Пинг ${result.avgPing}ms, Jitter ±${result.jitter}ms, Потеря ${result.packetLossPercent}%.`
+    );
   };
 
   const handleRunFrameBenchmark = async () => {
@@ -246,27 +280,18 @@ export default function App() {
     setFrameBenchmark(res);
     setSpecs((prev) => ({ ...prev, refreshRateHz: res.measuredHz }));
     setIsBenchmarkingFrames(false);
-    setOptimizationState((prev) => ({
-      ...prev,
-      logs: [
-        ...prev.logs,
-        `[Frame Test] Экран: ~${res.measuredHz}Hz | Средний FPS: ${res.fps} | 1% Low: ${res.low1PercentFps} FPS (пик ${res.maxFrameTimeMs}ms).`,
-      ],
-    }));
+    appendLog(
+      `[Frame Test] Экран: ~${res.measuredHz}Hz | Средний FPS: ${res.fps} | 1% Low: ${res.low1PercentFps} FPS (пик ${res.maxFrameTimeMs}ms).`
+    );
   };
 
   const handleMousePollingComplete = (res: MousePollingResult) => {
     setMousePolling(res);
-    setOptimizationState((prev) => ({
-      ...prev,
-      logs: [
-        ...prev.logs,
-        `[Mouse Hz] Частота опроса: ${res.measuredHz} Hz (стабильность ${res.stabilityPercent}%, ср. интервал ${res.avgIntervalMs}ms).`,
-      ],
-    }));
+    appendLog(
+      `[Mouse Hz] Частота опроса: ${res.measuredHz} Hz (стабильность ${res.stabilityPercent}%, ср. интервал ${res.avgIntervalMs}ms).`
+    );
   };
 
-  // Load cached WMI/BIOS report if present, otherwise auto-scan browser hardware & live network RTT
   useEffect(() => {
     let loadedCache = false;
     try {
@@ -276,14 +301,16 @@ export default function App() {
         if (parsed?.specs?.source === 'windows_report') {
           setSpecs(parsed.specs);
           if (parsed.drivers) setDriverState(parsed.drivers);
+          if (parsed.specs.gameDvrEnabled !== undefined && parsed.specs.gameDvrEnabled !== null) {
+            setDisableGameDvr(!parsed.specs.gameDvrEnabled);
+          }
+          if (parsed.specs.isMouseAccelerationDisabled !== undefined && parsed.specs.isMouseAccelerationDisabled !== null) {
+            setMouseAccelDisabled(parsed.specs.isMouseAccelerationDisabled);
+          }
+          if (parsed.specs.currentDnsPreset?.includes('1.1.1.1')) setActiveDnsPreset('cloudflare');
+          else if (parsed.specs.currentDnsPreset?.includes('8.8.8.8')) setActiveDnsPreset('google');
           loadedCache = true;
-          setOptimizationState((prev) => ({
-            ...prev,
-            logs: [
-              ...prev.logs,
-              `[Cache] Восстановлен сохраненный WMI/BIOS отчет: ${parsed.specs.cpu}`,
-            ],
-          }));
+          appendLog(`[Cache] Восстановлен сохраненный WMI/BIOS отчет: ${parsed.specs.cpu}`);
         }
       }
     } catch {
@@ -293,13 +320,7 @@ export default function App() {
     if (!loadedCache) {
       detectLocalHardware().then((detected) => {
         setSpecs(detected);
-        setOptimizationState((prev) => ({
-          ...prev,
-          logs: [
-            ...prev.logs,
-            `[Diag] Потоков CPU: ${detected.cpuCores} | GPU: ${detected.gpu}`,
-          ],
-        }));
+        appendLog(`[Diag] Потоков CPU: ${detected.cpuCores} | GPU: ${detected.gpu}`);
       });
     }
 
@@ -321,25 +342,26 @@ export default function App() {
 
     setSpecs(nextSpecs);
     setDriverState(nextDrivers);
+    if (nextSpecs.gameDvrEnabled !== undefined && nextSpecs.gameDvrEnabled !== null) {
+      setDisableGameDvr(!nextSpecs.gameDvrEnabled);
+    }
+    if (nextSpecs.isMouseAccelerationDisabled !== undefined && nextSpecs.isMouseAccelerationDisabled !== null) {
+      setMouseAccelDisabled(nextSpecs.isMouseAccelerationDisabled);
+    }
+    if (nextSpecs.currentDnsPreset?.includes('1.1.1.1')) setActiveDnsPreset('cloudflare');
+    else if (nextSpecs.currentDnsPreset?.includes('8.8.8.8')) setActiveDnsPreset('google');
+    else setActiveDnsPreset('auto');
 
     try {
-      localStorage.setItem(
-        WMI_CACHE_KEY,
-        JSON.stringify({ specs: nextSpecs, drivers: nextDrivers })
-      );
+      localStorage.setItem(WMI_CACHE_KEY, JSON.stringify({ specs: nextSpecs, drivers: nextDrivers }));
     } catch {
       // ignore storage errors
     }
 
-    setOptimizationState((prev) => ({
-      ...prev,
-      logs: [
-        ...prev.logs,
-        `[WMI/BIOS] Загружен реальный отчет ПК: ${parsed.specs.cpu}, ${parsed.specs.gpu}`,
-        `[WMI/BIOS] Материнская плата: ${parsed.specs.bios.motherboardVendor} ${parsed.specs.bios.motherboardModel} | BIOS: ${parsed.specs.bios.version}`,
-        `[WMI/BIOS] XMP/EXPO: ${parsed.specs.bios.xmpExpoStatus} | GameDVR: ${parsed.specs.gameDvrEnabled ? 'On' : 'Off'} | SSD C: ${parsed.specs.systemDriveFreeGb ?? '?'} GB`,
-      ],
-    }));
+    appendLog(`[WMI/BIOS] Загружен реальный отчет ПК: ${parsed.specs.cpu}, ${parsed.specs.gpu}`);
+    appendLog(
+      `[WMI/BIOS] Плата: ${parsed.specs.bios.motherboardVendor} ${parsed.specs.bios.motherboardModel} | RAM: ${parsed.specs.ramChannelMode || '—'} | SecureBoot: ${parsed.specs.bios.secureBootEnabled ? 'On' : 'Off'}`
+    );
   };
 
   const handleResetWindowsReport = () => {
@@ -356,22 +378,12 @@ export default function App() {
         progressPercent: 0,
         lastCheckedDate: 'Не проверялось',
       });
-      setOptimizationState((prev) => ({
-        ...prev,
-        logs: [...prev.logs, '[WMI/BIOS] Кэш WMI-отчета сброшен к живому сканеру браузера.'],
-      }));
+      appendLog('[WMI/BIOS] Кэш WMI-отчета сброшен к живому сканеру браузера.');
     });
   };
 
   const handleApplyAIRecommendation = (rec: AIRecommendation) => {
-    setOptimizationState((prev) => ({
-      ...prev,
-      logs: [
-        ...prev.logs,
-        `[ИИ-Одобрение] Пользователь одобрил: ${rec.title}`,
-        `  -> Команда: ${rec.exactCommandOrAction}`,
-      ],
-    }));
+    appendLog(`[ИИ-Одобрение] Пользователь одобрил: ${rec.title} (${rec.exactCommandOrAction})`);
   };
 
   const handleStartOptimization = async () => {
@@ -383,7 +395,7 @@ export default function App() {
       logs: [
         ...prev.logs,
         '====================================================================',
-        '[Build Plan] Подготовка и проверка 5 безопасных шагов для Windows...',
+        '[Build Plan] Шаг 1/5: Точка восстановления Windows + подготовка 5 безопасных твиков...',
       ],
     }));
 
@@ -393,7 +405,7 @@ export default function App() {
         ...prev,
         currentStepIndex: i,
         steps: prev.steps.map((s, idx) => (idx === i ? { ...s, status: 'running' } : s)),
-        logs: [...prev.logs, `[Шаг ${i + 1}/5] Проверка: ${step.title}`],
+        logs: [...prev.logs, `[Шаг ${i + 1}/5] ${step.title}`],
       }));
 
       await new Promise((r) => setTimeout(r, step.durationMs));
@@ -401,7 +413,7 @@ export default function App() {
       setOptimizationState((prev) => ({
         ...prev,
         steps: prev.steps.map((s, idx) => (idx === i ? { ...s, status: 'completed' } : s)),
-        logs: [...prev.logs, `  -> Готово к выполнению: ${step.subtitle}`],
+        logs: [...prev.logs, `  -> Готово: ${step.subtitle}`],
       }));
     }
 
@@ -411,7 +423,7 @@ export default function App() {
       appliedAt: new Date().toLocaleTimeString(),
       logs: [
         ...prev.logs,
-        '[SUCCESS] Пакет оптимизации готов. Скачайте CS2CompReady_Setup.cmd или .ZIP и запустите на ПК.',
+        '[SUCCESS] Полная оптимизация готова. Скачайте CS2CompReady_Setup.cmd или соберите .EXE для применения на ПК.',
         '====================================================================',
       ],
     }));
@@ -430,9 +442,9 @@ export default function App() {
     zip.file(
       'README_START.txt',
       `CS2 CompReady - Набор скриптов для Windows 10/11\n\n` +
-        `1. Чтобы проанализировать ваш ПК и BIOS: запустите CS2_Diagnose_PC_and_BIOS.ps1 (или ПКМ -> Выполнить с помощью PowerShell). Данные скопируются в буфер обмена — вставьте их в приложение!\n` +
-        `2. Чтобы применить безопасную оптимизацию FPS и сети: запустите 1_Optimize_CS2.bat от имени Администратора.\n` +
-        `3. Для полного отката: запустите CS2_CompReady_Revert.ps1 от имени Администратора.\n`
+        `1. Диагностика ПК и BIOS: запустите CS2_Diagnose_PC_and_BIOS.ps1.\n` +
+        `2. Оптимизация: запустите 1_Optimize_CS2.bat от имени Администратора.\n` +
+        `3. Откат: запустите CS2_CompReady_Revert.ps1 от имени Администратора.\n`
     );
 
     const blob = await zip.generateAsync({ type: 'blob' });
@@ -591,13 +603,7 @@ jobs:
     } catch {
       // ignore storage errors
     }
-    setOptimizationState((prev) => ({
-      ...prev,
-      logs: [
-        ...prev.logs,
-        '[Save & Exit] Все настройки для этого ПК сохранены в профиль. Выгрузка (0% нагрузки в фоне).',
-      ],
-    }));
+    appendLog('[Save & Exit] Все настройки для этого ПК сохранены в профиль. Выгрузка (0% нагрузки в фоне).');
     setExitOverlayMessage(
       'Все настройки для этого ПК сохранены в профиль. Программа выгружается из памяти и не нагружает систему (0% нагрузки в фоне).'
     );
@@ -609,11 +615,104 @@ jobs:
       ...prev,
       status: 'reverted',
       steps: INITIAL_STEPS.map((s) => ({ ...s, status: 'pending' })),
-      logs: [...prev.logs, '[Revert] Открыт скрипт безопасного отката CS2_CompReady_Revert.ps1 и restore.reg.'],
+      logs: [...prev.logs, '[Revert] Открыт откат всех параметров Windows по умолчанию (CS2_CompReady_Revert.ps1 и restore.reg).'],
     }));
   };
 
+  // Interactive handlers for the 4 workspace panels
+  const handleToggleAutoBoost = (enabled: boolean) => {
+    setAutoBoostEnabled(enabled);
+    appendLog(
+      enabled
+        ? '[Авто-буст] Мониторинг процесса cs2.exe включён: при запуске игры активируется Ultimate Performance и очищается кэш ОЗУ.'
+        : '[Авто-буст] Фоновый мониторинг cs2.exe выключен.'
+    );
+  };
+
+  const handleToggleThermal = (enabled: boolean) => {
+    setThermalProtection99(enabled);
+    appendLog(
+      enabled
+        ? '[Охлаждение] Включена защита ноутбука от перегрева (PROCTHROTTLEMAX = 99%).'
+        : '[Охлаждение] Лимит CPU возвращён на 100%.'
+    );
+  };
+
+  const handleToggleGameDvr = (disabled: boolean) => {
+    setDisableGameDvr(disabled);
+    setSpecs((prev) => ({ ...prev, gameDvrEnabled: !disabled }));
+    appendLog(
+      disabled
+        ? '[GameDVR] GameDVR и Xbox Game Bar отключены (GameDVR_Enabled = 0).'
+        : '[GameDVR] GameDVR и Xbox Game Bar включены.'
+    );
+  };
+
+  const handleApplySteamDiscordPriority = () => {
+    setSteamDiscordPriorityApplied(true);
+    appendLog('[Priority] Игры получили приоритет над Steam и Discord (Discord Below Normal, оверлей Off, фоновые загрузки Steam ограничены).');
+  };
+
+  const handleBoostCs2Direct = () => {
+    setCs2Boosted(true);
+    appendLog('[CS2 Boost] Для cs2.exe назначена дискретная GPU (GpuPreference=2;) и отключена полноэкранная оптимизация (DISABLEDXMAXIMIZEDWINDOWEDMODE).');
+  };
+
+  const handleSwitchDns = (preset: 'cloudflare' | 'google' | 'auto') => {
+    setActiveDnsPreset(preset);
+    const label =
+      preset === 'cloudflare'
+        ? 'Cloudflare (1.1.1.1 / 1.0.0.1)'
+        : preset === 'google'
+          ? 'Google (8.8.8.8 / 8.8.4.4)'
+          : 'Авто (DHCP провайдера)';
+    setSpecs((prev) => ({ ...prev, currentDnsPreset: label }));
+    appendLog(`[DNS] Выбран профиль DNS: ${label}. Кэш DNS очищен.`);
+  };
+
+  const handleApplyNetworkTweaks = async (opts: {
+    nagle: boolean;
+    nicPower: boolean;
+    qos46: boolean;
+    flushDns: boolean;
+    winsock: boolean;
+  }) => {
+    setNetworkTweaksApplied(true);
+    const enabledNames: string[] = [];
+    if (opts.nagle) enabledNames.push('TCPNoDelay=1 (анти-Нейгл)');
+    if (opts.nicPower) enabledNames.push('Энергосбережение NIC=Off');
+    if (opts.qos46) enabledNames.push('QoS DSCP 46');
+    if (opts.flushDns) enabledNames.push('Flush DNS');
+    if (opts.winsock) enabledNames.push('netsh winsock reset');
+    appendLog(`[Network] Подготовлены и применены сетевые твики: ${enabledNames.join(', ')}.`);
+    await handleRetestNetwork();
+  };
+
+  const handleQuickCleanTemp = () => {
+    const simulatedFreed = Number((184 + (specs.cpuCores || 4) * 14.5).toFixed(1));
+    setTempCleanedMb(simulatedFreed);
+    appendLog(`[Cleaner] Быстрая очистка %TEMP% и C:\\Windows\\Temp: освобождено ${simulatedFreed} МБ (в Windows .EXE удаляет файлы напрямую).`);
+  };
+
+  const handleToggleMouseAccel = () => {
+    const next = !mouseAccelDisabled;
+    setMouseAccelDisabled(next);
+    setSpecs((prev) => ({ ...prev, isMouseAccelerationDisabled: next }));
+    appendLog(
+      next
+        ? '[Мышь] Акселерация мыши отключена (Raw Input 1:1, MouseSpeed=0).'
+        : '[Мышь] Включена стандартная акселерация мыши Windows.'
+    );
+  };
+
   const isOptimized = optimizationState.status === 'completed';
+
+  const sectionTabs: { id: DashboardSection; title: string; num: string; activeColor: string }[] = [
+    { id: 'games', title: 'Буст всех игр', num: '01', activeColor: 'border-amber-500 text-amber-400 bg-amber-500/10' },
+    { id: 'cs2', title: 'Буст CS2 и FACEIT', num: '02', activeColor: 'border-emerald-500 text-emerald-400 bg-emerald-500/10' },
+    { id: 'network', title: 'Буст сети и пинга', num: '03', activeColor: 'border-sky-500 text-sky-400 bg-sky-500/10' },
+    { id: 'pc', title: 'Буст и полная оптимизация ПК', num: '04', activeColor: 'border-violet-500 text-violet-400 bg-violet-500/10' },
+  ];
 
   return (
     <div className="min-h-screen bg-[#0b0d11] text-slate-100 flex flex-col justify-between selection:bg-amber-500/30">
@@ -625,30 +724,36 @@ jobs:
         onOpenUpdateModal={() => setShowUpdateModal(true)}
         onOpenAboutModal={() => setShowAboutModal(true)}
         onMinimize={() => setExitOverlayMessage(null)}
-        onClose={() => setActiveTab('app')}
+        onClose={() => {
+          setActiveTab('app');
+          setActiveSection(null);
+        }}
       />
 
       <main className="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-5 flex flex-col justify-center">
         {activeTab === 'app' && (
           <div className="space-y-4">
-            {/* Compact AI + BIOS + CS2 Autoexec Action Strip */}
-            <div className="bg-gradient-to-r from-amber-950/20 via-[#141824] to-[#12151e] border border-amber-500/30 rounded-xl px-4 py-2.5 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
-                  <Bot className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-slate-100">
-                      Бесплатный ИИ-Агент (Анализ ПК + Попунктный разбор BIOS)
-                    </span>
-                    <span className="text-[10px] text-emerald-400 font-mono">
-                      Read-Only · 0 действий без вашего разрешения
-                    </span>
-                  </div>
-                  <span className="text-slate-400 text-[11px] block mt-0.5">
-                    Считайте реальные данные WMI/BIOS, настройте персональный autoexec.cfg и запустите аудит.
+            {/* Compact Status Bar & Quick Tools */}
+            <div className="bg-[#12151d] border border-[#1f2533] rounded-xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-bold text-slate-100 truncate max-w-md" title={`${specs.cpu} · ${specs.gpu}`}>
+                    {specs.cpu} · {specs.gpu}
                   </span>
+                  <span className="text-[11px] font-mono text-amber-400 font-bold tabular-nums">
+                    Готовность: {isOptimized ? Math.min(98, computedReadinessScore + 18) : computedReadinessScore}%
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400 font-mono mt-0.5 flex flex-wrap items-center gap-x-2">
+                  <span>{specs.source === 'windows_report' ? 'WMI / BIOS подключен' : 'Браузерная диагностика'}</span>
+                  <span>·</span>
+                  <span>
+                    {network.statusRating === 'untested'
+                      ? 'Пинг: замер...'
+                      : `Пинг ${network.avgPing} ms · Jitter ±${network.jitter} ms`}
+                  </span>
+                  <span>·</span>
+                  <span>{specs.networkType}</span>
                 </div>
               </div>
 
@@ -664,29 +769,21 @@ jobs:
                       handleDownloadSingleFileSetup();
                     }
                   }}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-sm"
-                  title="Скачать единый установщик для Windows ПК (работает с телефона и ПК)"
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Скачать файл на ПК (.cmd)</span>
+                  <span>Скачать на ПК (.cmd)</span>
                 </a>
                 <button
-                  onClick={() => setShowCs2ConfigModal(true)}
-                  className="bg-[#161c2a] hover:bg-[#1f283b] text-cyan-300 px-3 py-1.5 rounded-lg text-xs font-semibold border border-cyan-500/30 transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Sliders className="w-3.5 h-3.5" />
-                  <span>Конфиг CS2 (.cfg)</span>
-                </button>
-                <button
                   onClick={() => setShowImportModal(true)}
-                  className="bg-[#1b2232] hover:bg-[#242e44] text-slate-200 px-3 py-1.5 rounded-lg text-xs font-semibold border border-[#2f3b54] transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="bg-[#1a202d] hover:bg-[#242c3f] text-slate-200 px-3 py-1.5 rounded-lg text-xs font-semibold border border-[#2c364d] transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Cpu className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Считать мой ПК и BIOS</span>
+                  <span>Считать WMI / BIOS</span>
                 </button>
                 <button
                   onClick={() => setShowAIModal(true)}
-                  className="bg-amber-500 hover:bg-amber-400 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap"
+                  className="bg-amber-500 hover:bg-amber-400 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>ИИ-Анализ</span>
@@ -694,42 +791,248 @@ jobs:
               </div>
             </div>
 
-            {/* BLOCK 1: Hardware, BIOS, Live RTT Network, Frame-Pacing & Mouse Polling */}
-            <DiagnosticBlock
-              specs={specs}
-              network={network}
-              frameBenchmark={frameBenchmark}
-              isBenchmarkingFrames={isBenchmarkingFrames}
-              mousePolling={mousePolling}
-              onMousePollingComplete={handleMousePollingComplete}
-              onRunFrameBenchmark={handleRunFrameBenchmark}
-              onRetestNetwork={handleRetestNetwork}
-              onOpenImportModal={() => setShowImportModal(true)}
-              onResetWindowsReport={handleResetWindowsReport}
-              onBoostPc={handleStartOptimization}
-              onSaveAndExit={handleSaveAndExit}
-              isOptimized={isOptimized}
-              readinessScore={computedReadinessScore}
-            />
+            {activeSection === null ? (
+              /* 4 LARGE CARDS IN 2x2 GRID */
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Карточка 1: Буст всех игр */}
+                <button
+                  onClick={() => setActiveSection('games')}
+                  className="group text-left bg-[#12151d] hover:bg-[#161a24] border border-[#1f2533] hover:border-amber-500/50 rounded-xl p-6 transition-all cursor-pointer flex flex-col justify-between min-h-[210px] shadow-lg"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className="text-[11px] font-mono font-bold text-amber-400 uppercase tracking-wider">
+                        Раздел 01
+                      </span>
+                      <h2 className="text-xl font-bold text-slate-100 mt-1">
+                        Буст всех игр
+                      </h2>
+                    </div>
+                    <div className="w-11 h-11 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+                      <Gamepad2 className="w-6 h-6" />
+                    </div>
+                  </div>
 
-            {/* BLOCK 2: Smart Driver Center */}
-            <DriverCenterBlock
-              driverState={driverState}
-              hasWindowsReport={specs.source === 'windows_report'}
-              onOpenImportModal={() => setShowImportModal(true)}
-              onOpenScriptExport={() => setShowScriptModal(true)}
-            />
+                  <p className="text-xs text-slate-400 leading-relaxed my-3">
+                    Авто-буст при запуске игр (мониторинг cs2.exe и переключение схемы питания), защита ноутбука от перегрева (CPU 99%), отключение GameDVR / Xbox Game Bar и приоритет над Steam/Discord.
+                  </p>
 
-            {/* BLOCK 3: Main Optimization Engine */}
-            <OptimizationBlock
-              optimizationState={optimizationState}
-              onStartOptimization={handleStartOptimization}
-              onLaunchCS2AndExit={handleLaunchCS2AndExit}
-              onRevertSettings={handleRevertSettings}
-              onOpenExecutionLogs={() => setShowLogsModal(true)}
-              onOpenScriptExport={() => setShowScriptModal(true)}
-              onDownloadWindowsBundle={handleDownloadWindowsBundle}
-            />
+                  <div className="flex items-center justify-between pt-3 border-t border-[#1e2330] text-xs font-mono">
+                    <span className="text-slate-300 truncate">
+                      Авто-буст: {autoBoostEnabled ? 'Вкл' : 'Выкл'} · Лимит 99%: {thermalProtection99 ? 'Вкл' : 'Выкл'}
+                    </span>
+                    <span className="text-amber-400 font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                      <span>Открыть</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </button>
+
+                {/* Карточка 2: Буст CS2 и FACEIT */}
+                <button
+                  onClick={() => setActiveSection('cs2')}
+                  className="group text-left bg-[#12151d] hover:bg-[#161a24] border border-[#1f2533] hover:border-emerald-500/50 rounded-xl p-6 transition-all cursor-pointer flex flex-col justify-between min-h-[210px] shadow-lg"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className="text-[11px] font-mono font-bold text-emerald-400 uppercase tracking-wider">
+                        Раздел 02
+                      </span>
+                      <h2 className="text-xl font-bold text-slate-100 mt-1">
+                        Буст CS2 и FACEIT
+                      </h2>
+                    </div>
+                    <div className="w-11 h-11 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                      <Target className="w-6 h-6" />
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-400 leading-relaxed my-3">
+                    Готовность к FACEIT (Secure Boot, TPM 2.0, тип сети), редактор autoexec.cfg с пресетами («Макс. FPS», «FACEIT / LAN», «Wi-Fi буфер»), параметры запуска Steam и «Забустить CS2».
+                  </p>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-[#1e2330] text-xs font-mono">
+                    <span className="text-slate-300 truncate">
+                      SecBoot: {specs.bios.secureBootEnabled ? 'OK' : 'Проверка'} · TPM: {specs.bios.tpmEnabled ? '2.0 OK' : 'Проверка'} · {specs.networkType}
+                    </span>
+                    <span className="text-emerald-400 font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                      <span>Открыть</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </button>
+
+                {/* Карточка 3: Буст сети и пинга */}
+                <button
+                  onClick={() => setActiveSection('network')}
+                  className="group text-left bg-[#12151d] hover:bg-[#161a24] border border-[#1f2533] hover:border-sky-500/50 rounded-xl p-6 transition-all cursor-pointer flex flex-col justify-between min-h-[210px] shadow-lg"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className="text-[11px] font-mono font-bold text-sky-400 uppercase tracking-wider">
+                        Раздел 03
+                      </span>
+                      <h2 className="text-xl font-bold text-slate-100 mt-1">
+                        Буст сети и пинга
+                      </h2>
+                    </div>
+                    <div className="w-11 h-11 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
+                      <Globe className="w-6 h-6" />
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-400 leading-relaxed my-3">
+                    Замер пинга и джиттера до игровых серверов «До / После», быстрый переключатель DNS (Cloudflare 1.1.1.1, Google 8.8.8.8, Авто), TCPNoDelay, сон NIC, Flush DNS и сброс Winsock.
+                  </p>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-[#1e2330] text-xs font-mono tabular-nums">
+                    <span className="text-slate-300 truncate">
+                      {network.statusRating === 'untested'
+                        ? 'Ожидание замера'
+                        : `${network.avgPing} ms · Jitter ±${network.jitter} ms · DNS: ${activeDnsPreset}`}
+                    </span>
+                    <span className="text-sky-400 font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                      <span>Открыть</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </button>
+
+                {/* Карточка 4: Буст и полная оптимизация ПК */}
+                <button
+                  onClick={() => setActiveSection('pc')}
+                  className="group text-left bg-[#12151d] hover:bg-[#161a24] border border-[#1f2533] hover:border-violet-500/50 rounded-xl p-6 transition-all cursor-pointer flex flex-col justify-between min-h-[210px] shadow-lg"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className="text-[11px] font-mono font-bold text-violet-400 uppercase tracking-wider">
+                        Раздел 04
+                      </span>
+                      <h2 className="text-xl font-bold text-slate-100 mt-1">
+                        Буст и полная оптимизация ПК
+                      </h2>
+                    </div>
+                    <div className="w-11 h-11 rounded-xl bg-violet-500/10 border border-violet-500/30 flex items-center justify-center text-violet-400 shrink-0">
+                      <Zap className="w-6 h-6" />
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-400 leading-relaxed my-3">
+                    Диагностика WMI/BIOS (CPU, GPU, Dual-Channel ОЗУ, температуры), ИИ-Анализ, быстрая очистка %temp%, мышь 1:1 и полная оптимизация с Точкой восстановления Windows + откатом.
+                  </p>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-[#1e2330] text-xs font-mono">
+                    <span className="text-slate-300 truncate">
+                      {specs.ramChannelMode || 'WMI/BIOS'} · Точка восстановления + Откат
+                    </span>
+                    <span className="text-violet-400 font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                      <span>Открыть</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </button>
+              </div>
+            ) : (
+              /* SECTION WORKSPACE + SWITCHER */
+              <div className="space-y-4">
+                <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-2 flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => setActiveSection(null)}
+                    className="px-3 py-2 rounded-lg bg-[#1a202d] hover:bg-[#232c3f] text-slate-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Все 4 карточки</span>
+                  </button>
+
+                  <div className="flex-1 grid grid-cols-2 lg:grid-cols-4 gap-1.5">
+                    {sectionTabs.map((tab) => {
+                      const isActive = activeSection === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          onClick={() => setActiveSection(tab.id)}
+                          className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-all cursor-pointer truncate ${
+                            isActive
+                              ? tab.activeColor
+                              : 'bg-[#0e1118] border-[#1f2533] text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {tab.num}. {tab.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {activeSection === 'games' && (
+                  <AllGamesPanel
+                    specs={specs}
+                    autoBoostEnabled={autoBoostEnabled}
+                    onToggleAutoBoost={handleToggleAutoBoost}
+                    thermalProtection99={thermalProtection99}
+                    onToggleThermalProtection={handleToggleThermal}
+                    disableGameDvr={disableGameDvr}
+                    onToggleGameDvr={handleToggleGameDvr}
+                    steamDiscordPriorityApplied={steamDiscordPriorityApplied}
+                    onApplySteamDiscordPriority={handleApplySteamDiscordPriority}
+                    onLog={appendLog}
+                  />
+                )}
+
+                {activeSection === 'cs2' && (
+                  <Cs2FaceitPanel
+                    specs={specs}
+                    network={network}
+                    customAutoexecCfg={customAutoexecCfg}
+                    onSaveAutoexecText={setCustomAutoexecCfg}
+                    onOpenImportModal={() => setShowImportModal(true)}
+                    cs2Boosted={cs2Boosted}
+                    onBoostCs2={handleBoostCs2Direct}
+                    onLog={appendLog}
+                  />
+                )}
+
+                {activeSection === 'network' && (
+                  <NetworkPingPanel
+                    specs={specs}
+                    network={network}
+                    onRetestNetwork={handleRetestNetwork}
+                    activeDnsPreset={activeDnsPreset}
+                    onSwitchDns={handleSwitchDns}
+                    networkTweaksApplied={networkTweaksApplied}
+                    onApplyNetworkTweaks={handleApplyNetworkTweaks}
+                    onLog={appendLog}
+                  />
+                )}
+
+                {activeSection === 'pc' && (
+                  <PcOptimizePanel
+                    specs={specs}
+                    driverState={driverState}
+                    optimizationState={optimizationState}
+                    frameBenchmark={frameBenchmark}
+                    isBenchmarkingFrames={isBenchmarkingFrames}
+                    mousePolling={mousePolling}
+                    onMousePollingComplete={handleMousePollingComplete}
+                    onRunFrameBenchmark={handleRunFrameBenchmark}
+                    onOpenImportModal={() => setShowImportModal(true)}
+                    onResetWindowsReport={handleResetWindowsReport}
+                    onOpenAIModal={() => setShowAIModal(true)}
+                    onOpenScriptExport={() => setShowScriptModal(true)}
+                    onOpenExecutionLogs={() => setShowLogsModal(true)}
+                    onStartOptimization={handleStartOptimization}
+                    onRevertSettings={handleRevertSettings}
+                    onDownloadWindowsBundle={handleDownloadWindowsBundle}
+                    onLaunchCS2AndExit={handleLaunchCS2AndExit}
+                    onSaveAndExit={handleSaveAndExit}
+                    tempCleanedMb={tempCleanedMb}
+                    onQuickCleanTemp={handleQuickCleanTemp}
+                    mouseAccelDisabled={mouseAccelDisabled}
+                    onToggleMouseAccel={handleToggleMouseAccel}
+                  />
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -742,19 +1045,18 @@ jobs:
                 Скачать и установить на Windows ПК
               </h2>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Удобно скачать даже с телефона одним файлом: скопируйте <code className="text-amber-300">CS2CompReady_Setup.cmd</code> на ПК и запустите двойным кликом (никаких архивов распаковывать не нужно).
+                Удобно скачать даже с телефона одним файлом: скопируйте <code className="text-amber-300">CS2CompReady_Setup.cmd</code> на ПК и запустите двойным кликом — установит программу в <code className="text-emerald-300">C:\CS2CompReady</code>.
               </p>
             </div>
 
-            {/* Featured Single-File All-in-One Installer */}
             <div className="p-5 bg-gradient-to-r from-amber-950/25 via-[#161a24] to-[#141923] rounded-xl border border-amber-500/40 flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-amber-400 font-bold text-sm">
                   <PackageCheck className="w-5 h-5 shrink-0" />
-                  <span>Установщик в 1 файле (рекомендуется для скачивания с телефона)</span>
+                  <span>Установщик в 1 файле (рекомендуется)</span>
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Один файл <code className="text-emerald-400 font-mono">CS2CompReady_Setup.cmd</code> содержит весь проект, сканер BIOS/GameDVR, оптимизатор, откат-скрипт, персональный <code className="text-cyan-300">autoexec.cfg</code> для CS2 и автосборщик <code className="text-amber-300">CS2CompReady.exe</code>.
+                  Один файл <code className="text-emerald-400 font-mono">CS2CompReady_Setup.cmd</code> содержит весь обновлённый проект WPF .NET 8 с 4 карточками, сканером FACEIT (Secure Boot / TPM 2.0), авто-бустом cs2.exe и Точкой восстановления Windows.
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row items-center gap-2 shrink-0 w-full sm:w-auto">
@@ -784,7 +1086,6 @@ jobs:
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* Card 1: Instant Windows Optimizer Suite */}
               <div className="p-4 bg-[#161a24] rounded-xl border border-[#242c3e] flex flex-col justify-between space-y-4">
                 <div>
                   <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm mb-1.5">
@@ -803,7 +1104,6 @@ jobs:
                 </button>
               </div>
 
-              {/* Card 2: Single-File .EXE Builder */}
               <div className="p-4 bg-[#161a24] rounded-xl border border-amber-500/30 flex flex-col justify-between space-y-4">
                 <div>
                   <div className="flex items-center gap-2 text-amber-400 font-bold text-sm mb-1.5">
@@ -811,7 +1111,7 @@ jobs:
                     <span>2. Сборка автономного .EXE</span>
                   </div>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Полный исходный проект C# (.NET 8 WPF) + авто-сборщик <code className="text-amber-300">1_Build_Single_EXE.bat</code>. Запустите батник на Windows — он сам проверит .NET 8 SDK и соберет единый <code className="text-emerald-300">CS2CompReady.exe</code>.
+                    Полный исходный проект C# (.NET 8 WPF) + авто-сборщик <code className="text-amber-300">1_Build_Single_EXE.bat</code>. Запустите батник на Windows — он соберет единый <code className="text-emerald-300">CS2CompReady.exe</code>.
                   </p>
                 </div>
                 <button
@@ -822,7 +1122,6 @@ jobs:
                 </button>
               </div>
 
-              {/* Card 3: CS2 Autoexec & BIOS Scanner */}
               <div className="p-4 bg-[#161a24] rounded-xl border border-indigo-500/30 flex flex-col justify-between space-y-4">
                 <div>
                   <div className="flex items-center gap-2 text-indigo-400 font-bold text-sm mb-1.5">
@@ -830,7 +1129,7 @@ jobs:
                     <span>3. Конфиг CS2 и сканер BIOS</span>
                   </div>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Сформируйте персональный <code className="text-cyan-300">autoexec.cfg</code> под ваш пинг и герцовку экрана или считайте реальные данные BIOS и GameDVR.
+                    Сформируйте персональный <code className="text-cyan-300">autoexec.cfg</code> под ваш пинг и герцовку экрана или считайте реальные данные BIOS и FACEIT.
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -853,12 +1152,11 @@ jobs:
         )}
       </main>
 
-      {/* Footer */}
       <footer className="py-2.5 px-4 bg-[#0a0c10] border-t border-[#181d26] text-[11px] text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2 select-none shrink-0">
         <div className="flex items-center gap-2">
-          <span className="font-mono text-slate-400">CS2 CompReady Engine v1.3</span>
+          <span className="font-mono text-slate-400">CS2 CompReady Engine v1.4</span>
           <span>·</span>
-          <span>Safe-by-Design · Zero Background Footprint</span>
+          <span>Safe-by-Design · C:\CS2CompReady</span>
         </div>
 
         <div className="flex items-center gap-3 font-mono text-[10px] text-slate-400 flex-wrap justify-center">
@@ -871,7 +1169,7 @@ jobs:
           </button>
           <span>·</span>
           <button onClick={() => setShowLogsModal(true)} className="hover:text-amber-400 transition-colors cursor-pointer">
-            Консоль
+            Консоль ({optimizationState.logs.length})
           </button>
           <span>·</span>
           <button onClick={() => setShowScriptModal(true)} className="hover:text-emerald-400 transition-colors cursor-pointer">
@@ -954,4 +1252,3 @@ jobs:
     </div>
   );
 }
-

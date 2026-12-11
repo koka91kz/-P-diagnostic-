@@ -13,10 +13,8 @@ namespace CS2CompReady.Windows
     {
         private readonly Cs2ConfigService _configService = new();
         private readonly SystemOptimizationService _optService = new();
-        private readonly HardwareSpecsResult? _specs;
-        private readonly NetworkJitterResult? _net;
-        private readonly Action<string> _onLog;
-
+        private readonly AdaptiveProfileService _adaptiveService = new();
+        private readonly AdaptivePcOptimizationProfile _adaptive;
         private readonly TextBlock _txtDetectedPath;
         private readonly TextBox _logBox;
         private readonly CheckBox _chkRawInput;
@@ -30,10 +28,11 @@ namespace CS2CompReady.Windows
             _onLog = onLog ?? throw new ArgumentNullException(nameof(onLog));
             _specs = specs;
             _net = net;
+            _adaptive = _adaptiveService.BuildProfile(_specs, _net);
 
-            Title = "CS2 CompReady // Оптимизатор FPS и плавности";
-            Width = 840;
-            Height = 670;
+            Title = "CS2 CompReady // Адаптивный оптимизатор FPS, Launch Options и autoexec.cfg";
+            Width = 880;
+            Height = 700;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x11, 0x17));
 
@@ -47,14 +46,14 @@ namespace CS2CompReady.Windows
             var header = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             header.Children.Add(new TextBlock
             {
-                Text = "🎮 НАСТРОЙКА CS2 (АВТОПОИСК + ОПТИМИЗАЦИЯ)",
+                Text = "🎮 АДАПТИВНАЯ НАСТРОЙКА CS2 & FACEIT ПОД ВАШ ПК",
                 Foreground = Brushes.White,
                 FontWeight = FontWeights.Bold,
                 FontSize = 14
             });
             header.Children.Add(new TextBlock
             {
-                Text = "Автоматический поиск CS2 по всем дискам и библиотекам Steam, создание autoexec.cfg, дискретная GPU и буст FPS.",
+                Text = $"Профиль под ваш ПК: {_adaptive.PcSummaryLine} | -threads {_adaptive.OptimalThreads} (ядра + 1)",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
                 FontSize = 11.5,
                 Margin = new Thickness(0, 4, 0, 0),
@@ -118,8 +117,8 @@ namespace CS2CompReady.Windows
             };
 
             var optionsPanel = new StackPanel();
-            _chkAutoexec = CreateCheckBox("Создать оптимальный autoexec.cfg в папке CS2 + привязать дискретную GPU", true);
-            _chkLaunchOptions = CreateCheckBox("Скопировать и показать рекомендуемые параметры запуска Steam (-novid -nojoy -high)", true);
+            _chkAutoexec = CreateCheckBox($"Создать адаптивный autoexec.cfg (fps_max {_adaptive.RecommendedFpsMax}, fps_max_ui {_adaptive.RecommendedFpsMaxUi}, rate {_adaptive.RecommendedRate}, cl_net_buffer_ticks {_adaptive.RecommendedNetBufferTicks}) + дискретная GPU", true);
+            _chkLaunchOptions = CreateCheckBox($"Записать в Steam и скопировать параметры запуска ({_adaptive.SteamLaunchOptions})", true);
             _chkRawInput = CreateCheckBox("Применить настройки мыши 1:1 и MMCSS Games (GPU 8, Priority 6)", true);
             _chkMaxPower = CreateCheckBox("Включить схему высокой производительности и отключить парковку ядер", true);
             _chkGameDvrOff = CreateCheckBox("Отключить Xbox GameDVR (убирает фоновые фризы)", true);
@@ -157,7 +156,7 @@ namespace CS2CompReady.Windows
 
             var btnApply = new Button
             {
-                Content = "⚡ Применить выбранные настройки",
+                Content = "⚡ Применить адаптивный профиль для этого ПК",
                 Background = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
                 Foreground = Brushes.Black,
                 FontWeight = FontWeights.Bold,
@@ -198,13 +197,19 @@ namespace CS2CompReady.Windows
             {
                 _txtDetectedPath.Text = $"✓ CS2 найден автоматически: {cfgDir}";
                 _txtDetectedPath.Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
-                _logBox.Text = $"[CS2 FPS] Папка конфига найдена автоматически:\n{cfgDir}\nНажмите «Применить выбранные настройки».";
+                _logBox.Text =
+                    $"[CS2 FPS] Папка конфига найдена: {cfgDir}\n\n" +
+                    $"{_adaptive.Stage3GpuPanelAndVideoText}\n\n" +
+                    $"{_adaptive.Stage4LaunchAndVideoSummary}\n\n" +
+                    "Нажмите «⚡ Применить адаптивный профиль для этого ПК», чтобы записать autoexec.cfg, параметры запуска в Steam и системные твики.";
             }
             else
             {
                 _txtDetectedPath.Text = "⚠ CS2 не найден на стандартных дисках — нажмите «Указать cs2.exe вручную»";
                 _txtDetectedPath.Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
-                _logBox.Text = "[CS2 FPS] Если CS2 перенесён на нестандартный путь, укажите cs2.exe кнопкой выше — программа запомнит его навсегда.";
+                _logBox.Text =
+                    "[CS2 FPS] Если CS2 перенесён на нестандартный путь, укажите cs2.exe кнопкой справа.\n\n" +
+                    _adaptive.Stage3GpuPanelAndVideoText;
             }
         }
 
@@ -232,10 +237,10 @@ namespace CS2CompReady.Windows
 
         private async Task ApplyFpsOptimizationsAsync()
         {
-            _logBox.Text = "[FPS Engine] Применение выбранных настроек CS2...\n";
+            _logBox.Text = "[FPS Engine] Применение адаптивных настроек CS2 под ваш ПК...\n";
 
             bool createAutoexec = _chkAutoexec.IsChecked == true;
-            bool showLaunchOptions = _chkLaunchOptions.IsChecked == true;
+            bool writeLaunchOptions = _chkLaunchOptions.IsChecked == true;
             bool applyMouseTweaks = _chkRawInput.IsChecked == true;
             bool applyPowerPlan = _chkMaxPower.IsChecked == true;
             bool disableGameDvr = _chkGameDvrOff.IsChecked == true;
@@ -253,13 +258,18 @@ namespace CS2CompReady.Windows
                         }
                         else
                         {
-                            string content = _configService.BuildAutoexec(_specs, _net, fpsMax: 400, maxPing: 75);
-                            string savedPath = _configService.SaveAutoexecWithBackup(cfgDir, content);
-                            AppendLog($"✓ autoexec.cfg сохранён: {savedPath}");
+                            string savedPath = _configService.SaveAutoexecWithBackup(cfgDir, _adaptive.Stage5AutoexecContent);
+                            AppendLog($"✓ Адаптивный autoexec.cfg сохранён (fps_max {_adaptive.RecommendedFpsMax}, fps_max_ui {_adaptive.RecommendedFpsMaxUi}): {savedPath}");
                         }
 
                         string gpuMsg = _optService.SetCs2HighPerformanceGpuPreference();
                         AppendLog($"✓ {gpuMsg}");
+                    }
+
+                    if (writeLaunchOptions)
+                    {
+                        var (_, launchLogs) = _adaptiveService.ApplyCs2LaunchOptionsToSteam(_adaptive.SteamLaunchOptions);
+                        foreach (var l in launchLogs) AppendLog(l);
                     }
 
                     if (applyMouseTweaks || applyPowerPlan)
@@ -271,7 +281,7 @@ namespace CS2CompReady.Windows
                         }
 
                         _optService.ApplyMMCSSAndMouseTweaks();
-                        AppendLog("✓ Настройки мыши и MMCSS Games применены.");
+                        AppendLog("✓ Настройки мыши 1:1 и MMCSS Games применены.");
                     }
 
                     if (disableGameDvr)
@@ -279,21 +289,22 @@ namespace CS2CompReady.Windows
                         _optService.DisableGameDvr();
                         AppendLog("✓ GameDVR отключён.");
                     }
+
+                    string guideFile = _adaptiveService.SaveGuideReportToDisk(_adaptive);
+                    AppendLog($"✓ Персональный 5-этапный гайд сохранён: {guideFile}");
                 });
 
-                if (showLaunchOptions)
+                if (writeLaunchOptions)
                 {
-                    const string launchFlags = "-novid -nojoy -high";
-                    try { Clipboard.SetText(launchFlags); } catch { }
+                    try { Clipboard.SetText(_adaptive.SteamLaunchOptions); } catch { }
                     AppendLog(
-                        "ℹ Параметры запуска CS2 (уже скопированы в буфер обмена!):\n" +
-                        launchFlags + "\n" +
-                        "Вставьте их (Ctrl+V) в Steam → Свойства CS2 → Параметры запуска.");
+                        $"\nℹ Параметры запуска (также скопированы в буфер обмена):\n{_adaptive.SteamLaunchOptions}\n" +
+                        "Важно для FACEIT: НЕ добавляйте флаг -allow_third_party_software!");
                 }
 
-                await RefreshDetectedCs2Async();
-                AppendLog("\n[Готово] Обработка выбранных настроек завершена.");
-                _onLog("[CS2 FPS] Обработка настроек завершена.");
+                AppendLog("\n" + _adaptive.Stage3GpuPanelAndVideoText);
+                AppendLog("\n[Готово] Адаптивная настройка CS2 завершена.");
+                _onLog($"[CS2 FPS] Адаптивная настройка под {_specs?.Cpu ?? "ПК"} завершена (-threads {_adaptive.OptimalThreads}).");
             }
             catch (Exception ex)
             {

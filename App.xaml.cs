@@ -10,6 +10,12 @@ namespace CS2CompReady
 
         private void Application_Startup(object sender, StartupEventArgs e)
         {
+            if (CS2CompReady.Services.AppInstallService.HandleStartupInstallAndRelocate(e.Args))
+            {
+                Environment.Exit(0);
+                return;
+            }
+
             const string mutexName = @"Global\CS2CompReady_SingleInstance_Mutex";
             _singleInstanceMutex = new Mutex(true, mutexName, out bool createdNew);
 

@@ -25,18 +25,21 @@ namespace CS2CompReady.Windows
         private readonly HardwareSpecsResult? _specs;
         private readonly Action<string> _onLog;
         private readonly BiosSupportLinks _links;
+        private readonly AdaptiveProfileService _adaptiveService = new();
+        private readonly AdaptivePcOptimizationProfile _adaptive;
 
-        public BiosOptimizerWindow(HardwareSpecsResult? specs, Action<string> onLog)
+        public BiosOptimizerWindow(HardwareSpecsResult? specs, Action<string> onLog, NetworkJitterResult? net = null)
         {
             _specs = specs;
             _onLog = onLog;
             _links = ResolveSupportLinks(_specs);
+            _adaptive = _adaptiveService.BuildProfile(_specs, net);
 
-            Title = "CS2 CompReady // ИИ-Анализ, скачивание BIOS и драйверов";
-            Width = 840;
-            Height = 670;
-            MinWidth = 700;
-            MinHeight = 540;
+            Title = "CS2 CompReady // 5-этапный профиль под этот ПК (BIOS + FACEIT AC + GPU + CS2)";
+            Width = 900;
+            Height = 710;
+            MinWidth = 740;
+            MinHeight = 560;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x11, 0x17));
 
@@ -49,16 +52,18 @@ namespace CS2CompReady.Windows
             var header = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             header.Children.Add(new TextBlock
             {
-                Text = "🤖 ИИ-ДИАГНОСТИКА BIOS И ПОДГОТОВЛЕННЫЕ ССЫЛКИ НА ПРОШИВКУ / ДРАЙВЕРЫ",
+                Text = "🤖 ПЕРСОНАЛЬНЫЙ ПРОФИЛЬ BIOS, FACEIT AC, ДРАЙВЕРОВ И 3D-ПАНЕЛИ ДЛЯ ВАШЕГО ПК",
                 Foreground = Brushes.White,
                 FontWeight = FontWeights.Bold,
                 FontSize = 14
             });
             string board = _specs?.Motherboard ?? "Не определена";
             string bios = _specs?.BiosVersion ?? "N/A";
+            string sbText = _specs?.SecureBootEnabled == true ? "SecureBoot: Вкл ✓" : _specs?.SecureBootEnabled == false ? "SecureBoot: ВЫКЛ ⚠" : "SecureBoot: проверить";
+            string tpmText = _specs?.TpmEnabled == true ? "TPM 2.0: OK ✓" : _specs?.TpmEnabled == false ? "TPM 2.0: ВЫКЛ ⚠" : "TPM 2.0: проверить";
             header.Children.Add(new TextBlock
             {
-                Text = $"Материнская плата / Модель: {board} | Версия BIOS: {bios}",
+                Text = $"Плата: {board} | BIOS: {bios} | {sbText} | {tpmText}",
                 Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
                 FontSize = 12,
                 Margin = new Thickness(0, 4, 0, 0)
@@ -116,7 +121,7 @@ namespace CS2CompReady.Windows
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 12,
                 Padding = new Thickness(12),
-                Text = BuildBiosReport(_specs, _links)
+                Text = _adaptive.Full5StageGuideText
             };
             Grid.SetRow(contentBox, 2);
             root.Children.Add(contentBox);
@@ -189,6 +194,52 @@ namespace CS2CompReady.Windows
                 }
             };
 
+            var btnCopyGuide = new Button
+            {
+                Content = "📋 Скопировать 5-этапный гайд",
+                Padding = new Thickness(12, 8, 12, 8),
+                Margin = new Thickness(0, 0, 8, 4),
+                Background = new SolidColorBrush(Color.FromRgb(0x26, 0x17, 0x3B)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24)),
+                FontWeight = FontWeights.SemiBold,
+                BorderThickness = new Thickness(0),
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            btnCopyGuide.Click += (_, _) =>
+            {
+                try
+                {
+                    Clipboard.SetText(_adaptive.Full5StageGuideText);
+                    btnCopyGuide.Content = "✓ Скопировано в буфер!";
+                }
+                catch { }
+            };
+
+            var btnSaveGuide = new Button
+            {
+                Content = "💾 Сохранить в .TXT",
+                Padding = new Thickness(12, 8, 12, 8),
+                Margin = new Thickness(0, 0, 8, 4),
+                Background = new SolidColorBrush(Color.FromRgb(0x16, 0x22, 0x35)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x34, 0xD3, 0x99)),
+                FontWeight = FontWeights.SemiBold,
+                BorderThickness = new Thickness(0),
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            btnSaveGuide.Click += (_, _) =>
+            {
+                try
+                {
+                    string path = _adaptiveService.SaveGuideReportToDisk(_adaptive);
+                    _onLog($"[BIOS / FACEIT] Персональный 5-этапный профиль сохранён: {path}");
+                    MessageBox.Show($"Персональный 5-этапный гайд именно под ваш ПК сохранён:\n{path}", "Готово", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"Ошибка сохранения: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            };
+
             var btnClose = new Button
             {
                 Content = "Закрыть",
@@ -204,6 +255,8 @@ namespace CS2CompReady.Windows
 
             bottomPanel.Children.Add(btnOpenBiosSite);
             bottomPanel.Children.Add(btnOpenDriversSite);
+            bottomPanel.Children.Add(btnCopyGuide);
+            bottomPanel.Children.Add(btnSaveGuide);
             bottomPanel.Children.Add(btnFlashGuide);
             bottomPanel.Children.Add(btnClose);
             Grid.SetRow(bottomPanel, 3);
@@ -352,36 +405,6 @@ namespace CS2CompReady.Windows
                 GpuDriverUrl = gpuUrl,
                 GpuLabel = gpuLabel
             };
-        }
-
-        private static string BuildBiosReport(HardwareSpecsResult? s, BiosSupportLinks links)
-        {
-            var sb = new StringBuilder();
-            sb.AppendLine("=== АНАЛИЗ И РЕКОМЕНДАЦИИ ИИ ПО НАСТРОЙКЕ BIOS ДЛЯ CS2 ===");
-            sb.AppendLine();
-            sb.AppendLine("1. ЧАСТОТА ОПЕРАТИВНОЙ ПАМЯТИ (XMP / EXPO):");
-            if (s != null && s.RamSpeedMhz < 2666)
-                sb.AppendLine($"   [ВНИМАНИЕ] Ваша память работает на частоте {s.RamSpeedMhz} MHz. В CS2 это вызывает сильные просадки 1% Low FPS.\n   Рекомендация: Зайдите в BIOS и включите профиль XMP (Intel) или EXPO (AMD), чтобы память заработала на полной штатной частоте (если ноутбук/плата поддерживает разгон памяти).");
-            else
-                sb.AppendLine($"   [ОК] Частота памяти: {s?.RamSpeedMhz ?? 0} MHz. Профиль высокой производительности активирован.");
-
-            sb.AppendLine();
-            sb.AppendLine("2. RESIZABLE BAR И ABOVE 4G DECODING:");
-            sb.AppendLine("   Рекомендация: В настройках BIOS (в разделе PCI Subsystem Settings) при наличии включите:\n   • Above 4G Decoding = Enabled\n   • Resizable BAR (ReBAR) = Enabled\n   Это дает прирост FPS в CS2 на 5-12% за счет прямого доступа процессора к видеопамяти.");
-
-            sb.AppendLine();
-            sb.AppendLine("3. УПРАВЛЕНИЕ ЭНЕРГОПОТРЕБЛЕНИЕМ CPU (C-STATES / INTEL SPEEDSTEP):");
-            sb.AppendLine("   Рекомендация: При микрофризах в игре в BIOS можно переключить C-States (Global C-State Control) в режим Disabled или Auto, чтобы процессор не сбрасывал частоту в момент перестрелок.");
-
-            sb.AppendLine();
-            sb.AppendLine("4. ОБНОВЛЕНИЕ BIOS (UEFI) И ПОДГОТОВЛЕННЫЕ ССЫЛКИ:");
-            sb.AppendLine($"   Текущая версия BIOS: {s?.BiosVersion ?? "N/A"} | Модель: {links.CleanModel}");
-            sb.AppendLine($"   • Прямая ссылка на обновление BIOS: {links.BiosUrl}");
-            sb.AppendLine($"   • Официальные драйверы платы/ноутбука: {links.BoardDriversUrl}");
-            sb.AppendLine($"   • {links.GpuLabel}: {links.GpuDriverUrl}");
-            sb.AppendLine("   Нажмите зелёную кнопку «Скачать BIOS» внизу или кликните по любой ссылке выше — браузер откроется сразу на странице загрузки.");
-
-            return sb.ToString();
         }
     }
 }

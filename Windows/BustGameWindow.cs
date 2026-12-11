@@ -620,7 +620,7 @@ namespace CS2CompReady.Windows
             _txtFpsSub.Text = $"{fpsEst.StatusBadge}  •  Рекомендованный пресет: {fpsEst.RecommendedPreset}";
             _txtFpsHardware.Text = $"Железо: {_specs?.Cpu ?? "CPU"}  •  {_specs?.Gpu ?? "GPU"}  •  {_specs?.RamTotalGb ?? 16} GB RAM\n{fpsEst.BottleneckAnalysis}";
 
-            _txtRecommendations.Text = _gameService.GetRecommendedGuide(game);
+            _txtRecommendations.Text = _gameService.GetRecommendedGuide(game, _specs, _net);
             _chkCs2Autoexec.Visibility = game.IsCs2 ? Visibility.Visible : Visibility.Collapsed;
             _btnRemoveCustom.Visibility = game.IsCustomAdded ? Visibility.Visible : Visibility.Collapsed;
         }

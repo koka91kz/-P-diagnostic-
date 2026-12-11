@@ -49,6 +49,23 @@ namespace CS2CompReady.Services
         public bool HasBattery { get; set; }
         public bool IsPluggedIn { get; set; } = true;
         public int BatteryPercent { get; set; } = 100;
+        public int VramGb { get; set; }
+        public int RamChannelCount { get; set; }
+        public string RamChannelMode => RamChannelCount >= 2
+            ? $"Dual-Channel ({RamChannelCount} планки)"
+            : RamChannelCount == 1
+                ? "Single-Channel (1 планка)"
+                : "Не определено";
+        public double? CpuTempCelsius { get; set; }
+        public int ProcessorMaxThrottlePercent { get; set; } = 100;
+        public string CurrentDnsPreset { get; set; } = "Авто (DHCP)";
+        public bool IsMouseAccelerationDisabled { get; set; }
+        public bool IsCs2HighPerfGpuSet { get; set; }
+        public bool IsCs2FsoDisabled { get; set; }
+        public bool? SecureBootEnabled { get; set; }
+        public bool? TpmEnabled { get; set; }
+        public int ScreenRefreshRateHz { get; set; } = 60;
+        public string CurrentResolution { get; set; } = "1920x1080";
     }
 
     public class HardwareDiagnosticService
@@ -85,6 +102,48 @@ namespace CS2CompReady.Services
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+        private struct DEVMODE
+        {
+            private const int CCHDEVICENAME = 32;
+            private const int CCHFORMNAME = 32;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = CCHDEVICENAME)]
+            public string dmDeviceName;
+            public short dmSpecVersion;
+            public short dmDriverVersion;
+            public short dmSize;
+            public short dmDriverExtra;
+            public int dmFields;
+            public int dmPositionX;
+            public int dmPositionY;
+            public int dmDisplayOrientation;
+            public int dmDisplayFixedOutput;
+            public short dmColor;
+            public short dmDuplex;
+            public short dmYResolution;
+            public short dmTTOption;
+            public short dmCollate;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = CCHFORMNAME)]
+            public string dmFormName;
+            public short dmLogPixels;
+            public int dmBitsPerPel;
+            public int dmPelsWidth;
+            public int dmPelsHeight;
+            public int dmDisplayFlags;
+            public int dmDisplayFrequency;
+            public int dmICMMethod;
+            public int dmICMIntent;
+            public int dmMediaType;
+            public int dmDitherType;
+            public int dmReserved1;
+            public int dmReserved2;
+            public int dmPanningWidth;
+            public int dmPanningHeight;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+        private static extern bool EnumDisplaySettings(string? lpszDeviceName, int iModeNum, ref DEVMODE lpDevMode);
 
         public Task<HardwareSpecsResult> GetHardwareSpecsAsync()
         {
@@ -157,7 +216,11 @@ namespace CS2CompReady.Services
                         ? $"{main.Name} (+ {integratedCandidates[0].Name})"
                         : main.Name;
                     result.GpuDriverVersion = main.Driver;
-                    if (vram > 0) result.Vram = $"{Math.Round(vram / (1024.0 * 1024.0 * 1024.0))} GB";
+                    if (vram > 0)
+                    {
+                        result.VramGb = Math.Max(1, (int)Math.Round(vram / (1024.0 * 1024.0 * 1024.0)));
+                        result.Vram = $"{result.VramGb} GB";
+                    }
                 }
                 else if (integratedCandidates.Count > 0)
                 {
@@ -165,7 +228,11 @@ namespace CS2CompReady.Services
                     long vram = main.VramBytes > 0 ? main.VramBytes : regVram;
                     result.Gpu = main.Name;
                     result.GpuDriverVersion = main.Driver;
-                    if (vram > 0) result.Vram = $"{Math.Round(vram / (1024.0 * 1024.0 * 1024.0))} GB";
+                    if (vram > 0)
+                    {
+                        result.VramGb = Math.Max(1, (int)Math.Round(vram / (1024.0 * 1024.0 * 1024.0)));
+                        result.Vram = $"{result.VramGb} GB";
+                    }
 
                     if (result.HasBasicMicrosoftAdapter && !string.IsNullOrEmpty(basicName))
                     {
@@ -187,11 +254,14 @@ namespace CS2CompReady.Services
                 }
                 using (var searcherRam = new ManagementObjectSearcher("SELECT ConfiguredClockSpeed, Speed FROM Win32_PhysicalMemory"))
                 {
+                    int sticks = 0;
                     foreach (var obj in searcherRam.Get())
                     {
+                        sticks++;
                         int speed = Convert.ToInt32(obj["ConfiguredClockSpeed"] ?? obj["Speed"] ?? 0);
                         if (speed > result.RamSpeedMhz) result.RamSpeedMhz = speed;
                     }
+                    result.RamChannelCount = sticks;
                 }
 
                 // 4. Плата и BIOS
@@ -237,16 +307,86 @@ namespace CS2CompReady.Services
                         result.IsPluggedIn = pwr.ACLineStatus == 1 || !result.HasBattery;
                         result.BatteryPercent = pwr.BatteryLifePercent <= 100 ? pwr.BatteryLifePercent : 100;
                     }
+
+                    using var sbKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\SecureBoot\State");
+                    var sbVal = sbKey?.GetValue("UEFISecureBootEnabled");
+                    if (sbVal != null) result.SecureBootEnabled = Convert.ToInt32(sbVal) == 1;
+
+                    // Дополнительная прямая проверка через Confirm-SecureBootUEFI
+                    try
+                    {
+                        using var sbPs = Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -Command \"try { Confirm-SecureBootUEFI } catch { '' }\"")
+                        {
+                            RedirectStandardOutput = true,
+                            CreateNoWindow = true,
+                            UseShellExecute = false
+                        });
+                        string sbOut = sbPs?.StandardOutput.ReadToEnd()?.Trim() ?? "";
+                        sbPs?.WaitForExit(1500);
+                        if (sbOut.Equals("True", StringComparison.OrdinalIgnoreCase)) result.SecureBootEnabled = true;
+                        else if (sbOut.Equals("False", StringComparison.OrdinalIgnoreCase)) result.SecureBootEnabled = false;
+                    }
+                    catch { }
+
+                    var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)) };
+                    if (EnumDisplaySettings(null, -1, ref dm))
+                    {
+                        if (dm.dmDisplayFrequency >= 30 && dm.dmDisplayFrequency <= 1000)
+                            result.ScreenRefreshRateHz = dm.dmDisplayFrequency;
+                        if (dm.dmPelsWidth > 0 && dm.dmPelsHeight > 0)
+                            result.CurrentResolution = $"{dm.dmPelsWidth}x{dm.dmPelsHeight}";
+                    }
                 }
                 catch { }
 
-                // 6. Сеть
+                try
+                {
+                    using var tpmSearcher = new ManagementObjectSearcher(@"root\CIMV2\Security\MicrosoftTpm", "SELECT IsActivated_InitialValue, IsEnabled_InitialValue, SpecVersion FROM Win32_Tpm");
+                    foreach (var obj in tpmSearcher.Get())
+                    {
+                        bool act = Convert.ToBoolean(obj["IsActivated_InitialValue"] ?? false);
+                        bool ena = Convert.ToBoolean(obj["IsEnabled_InitialValue"] ?? false);
+                        string spec = obj["SpecVersion"]?.ToString() ?? "";
+                        bool isV2 = string.IsNullOrWhiteSpace(spec) || spec.StartsWith("2.", StringComparison.OrdinalIgnoreCase);
+                        result.TpmEnabled = act && ena && isV2;
+                        break;
+                    }
+                }
+                catch { }
+
+                // Температура CPU/платы (ACPI ThermalZone, если поддерживается прошивкой)
+                try
+                {
+                    using var thermSearcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+                    double maxC = 0;
+                    foreach (var obj in thermSearcher.Get())
+                    {
+                        double raw = Convert.ToDouble(obj["CurrentTemperature"] ?? 0);
+                        double c = (raw / 10.0) - 273.15;
+                        if (c > 15 && c < 125 && c > maxC) maxC = c;
+                    }
+                    if (maxC > 0) result.CpuTempCelsius = Math.Round(maxC, 1);
+                }
+                catch { }
+
+                // 6. Сеть и активный DNS
                 foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
                 {
                     if (ni.OperationalStatus == OperationalStatus.Up && ni.NetworkInterfaceType != NetworkInterfaceType.Loopback)
                     {
                         result.NetworkAdapterName = ni.Description;
                         result.NetworkType = ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? "Wi-Fi" : "Ethernet";
+                        try
+                        {
+                            var dnsList = ni.GetIPProperties().DnsAddresses.Select(d => d.ToString()).ToList();
+                            if (dnsList.Any(d => d == "1.1.1.1" || d == "1.0.0.1"))
+                                result.CurrentDnsPreset = "Cloudflare (1.1.1.1)";
+                            else if (dnsList.Any(d => d == "8.8.8.8" || d == "8.8.4.4"))
+                                result.CurrentDnsPreset = "Google (8.8.8.8)";
+                            else
+                                result.CurrentDnsPreset = "Авто (DHCP)";
+                        }
+                        catch { }
                         break;
                     }
                 }
@@ -294,9 +434,56 @@ namespace CS2CompReady.Services
                 }
                 catch { }
 
+                try
+                {
+                    using var mouseKey = Registry.CurrentUser.OpenSubKey(@"Control Panel\Mouse");
+                    string ms = mouseKey?.GetValue("MouseSpeed")?.ToString() ?? "1";
+                    result.IsMouseAccelerationDisabled = ms == "0";
+                }
+                catch { }
+
+                try
+                {
+                    string? cs2Exe = new Cs2ConfigService().DetectCs2ExePath();
+                    if (!string.IsNullOrWhiteSpace(cs2Exe))
+                    {
+                        using var gpuPrefKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences");
+                        string? gVal = gpuPrefKey?.GetValue(cs2Exe)?.ToString();
+                        result.IsCs2HighPerfGpuSet = gVal != null && gVal.Contains("GpuPreference=2", StringComparison.OrdinalIgnoreCase);
+
+                        using var fsoKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers");
+                        string? fVal = fsoKey?.GetValue(cs2Exe)?.ToString();
+                        result.IsCs2FsoDisabled = fVal != null && fVal.Contains("DISABLEDXMAXIMIZEDWINDOWEDMODE", StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+                catch { }
+
+                result.ProcessorMaxThrottlePercent = ReadProcessorMaxThrottlePercent();
                 result.BackgroundProcessCount = Process.GetProcesses().Length;
                 return result;
             });
+        }
+
+        private static int ReadProcessorMaxThrottlePercent()
+        {
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo("powercfg.exe", "/query SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX")
+                {
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                string outTxt = p?.StandardOutput.ReadToEnd() ?? "";
+                p?.WaitForExit(1500);
+                var matches = System.Text.RegularExpressions.Regex.Matches(outTxt, @"0x([0-9a-fA-F]{8})");
+                if (matches.Count > 0)
+                {
+                    return Convert.ToInt32(matches[^1].Groups[1].Value, 16);
+                }
+            }
+            catch { }
+            return 100;
         }
 
         public int CalculateReadinessScore(HardwareSpecsResult specs, NetworkJitterResult? net)
@@ -339,6 +526,10 @@ namespace CS2CompReady.Services
                 IsPluggedIn = specs.IsPluggedIn,
                 VbsHvciEnabled = specs.VbsHvciEnabled,
                 SystemDriveFreeGb = specs.SystemDriveFreeGb,
+                VramGb = specs.VramGb,
+                SecureBootEnabled = specs.SecureBootEnabled,
+                TpmEnabled = specs.TpmEnabled,
+                ScreenRefreshRateHz = specs.ScreenRefreshRateHz,
                 RamFreeGb = Math.Max(specs.RamFreeGb, 4.5),
                 IsUltimatePowerActive = true,
                 IsNetworkThrottled = false,

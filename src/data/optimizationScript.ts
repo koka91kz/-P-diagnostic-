@@ -55,14 +55,33 @@ $ramTotalGb = [Math]::Round($os.TotalVisibleMemorySize / 1MB, 0)
 $ramFreeGb = [Math]::Round($os.FreePhysicalMemory / 1MB, 1)
 $ramConfMhz = ($ramSticks | Measure-Object -Property ConfiguredClockSpeed -Maximum).Maximum
 $ramRatedMhz = ($ramSticks | Measure-Object -Property Speed -Maximum).Maximum
+$ramChannelCount = @($ramSticks).Count
 $ramTypeCode = ($ramSticks | Select-Object -First 1).SMBIOSMemoryType
 $ramType = switch ($ramTypeCode) { 26 { "DDR4" } 34 { "DDR5" } Default { "DDR" } }
 
-# 4. Network & NetworkThrottlingIndex
+# ACPI CPU/Motherboard Temperature (if exposed by firmware)
+$cpuTempC = $null
+try {
+    $tz = Get-CimInstance -Namespace "root/WMI" -ClassName MSAcpi_ThermalZoneTemperature | Select-Object -First 1
+    if ($tz.CurrentTemperature) {
+        $c = [Math]::Round(($tz.CurrentTemperature / 10.0) - 273.15, 1)
+        if ($c -gt 15 -and $c -lt 125) { $cpuTempC = $c }
+    }
+} catch {}
+
+# 4. Network & NetworkThrottlingIndex & DNS
 $nic = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.InterfaceDescription -notmatch "Loopback|Virtual|VPN" } | Select-Object -First 1
 $netType = if ($nic.PhysicalMediaType -match "802.11|Wireless" -or $nic.InterfaceDescription -match "Wi-Fi|Wireless") { "Wi-Fi" } else { "Ethernet" }
+$dnsPreset = "Авто (DHCP)"
+try {
+    $dnsAddrs = (Get-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -AddressFamily IPv4).ServerAddresses
+    if ($dnsAddrs -contains "1.1.1.1") { $dnsPreset = "Cloudflare (1.1.1.1)" }
+    elseif ($dnsAddrs -contains "8.8.8.8") { $dnsPreset = "Google (8.8.8.8)" }
+} catch {}
 $throttleVal = (Get-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex").NetworkThrottlingIndex
 $isThrottled = ($null -eq $throttleVal) -or ($throttleVal -ne 0xffffffff -and $throttleVal -ne -1)
+$mouseSpeed = (Get-ItemProperty "HKCU:\\Control Panel\\Mouse" -Name "MouseSpeed").MouseSpeed
+$mouseAccelOff = ($mouseSpeed -eq "0")
 
 # 5. Power Scheme
 $powerOut = & powercfg.exe /getactivescheme
@@ -76,7 +95,13 @@ $bootMode = if (Test-Path "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot
 $secureBoot = $false
 try { $secureBoot = Confirm-SecureBootUEFI } catch { $secureBoot = $false }
 $tpmReady = $false
-try { $tpmReady = (Get-Tpm).TpmReady } catch { $tpmReady = $false }
+try {
+    $tpmWmi = Get-CimInstance -Namespace "root/CIMV2/Security/MicrosoftTpm" -ClassName Win32_Tpm | Select-Object -First 1
+    if ($tpmWmi) {
+        $isV2 = [string]::IsNullOrWhiteSpace($tpmWmi.SpecVersion) -or $tpmWmi.SpecVersion.StartsWith("2.")
+        $tpmReady = [bool]($tpmWmi.IsActivated_InitialValue -and $tpmWmi.IsEnabled_InitialValue -and $isV2)
+    }
+} catch { try { $tpmReady = (Get-Tpm).TpmReady } catch { $tpmReady = $false } }
 $hvci = (Get-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity" -Name "Enabled").Enabled
 $vbsEnabled = ($hvci -eq 1)
 
@@ -124,8 +149,12 @@ $report = [ordered]@{
     RamConfiguredMhz = $ramConfMhz
     RamRatedMhz = $ramRatedMhz
     RamType = $ramType
+    RamChannelCount = $ramChannelCount
+    CpuTempCelsius = $cpuTempC
     NetworkType = $netType
     NetworkAdapterName = $nic.InterfaceDescription
+    CurrentDnsPreset = $dnsPreset
+    IsMouseAccelerationDisabled = [bool]$mouseAccelOff
     OsVersion = "$($os.Caption) ($($os.Version))"
     PowerSchemeName = $powerName
     IsUltimatePowerActive = [bool]$isUltimate
@@ -179,16 +208,23 @@ Write-Host " [CS2 CompReady] Запуск оптимизации соревно�
 Write-Host " Zero Background Footprint * Safe-by-Design             " -ForegroundColor Green
 Write-Host "========================================================" -ForegroundColor Yellow
 
-# ШАГ 1: Создание резервной копии реестра и схемы питания
+# ШАГ 1: Точка восстановления Windows (Checkpoint-Computer) + резервная копия реестра
 Write-Host ""
-Write-Host "[1/5] Создание резервной копии Backups/restore.reg..." -ForegroundColor Yellow
+Write-Host "[1/5] Создание Точки восстановления Windows и бэкапа Backups/restore.reg..." -ForegroundColor Yellow
 $backupDir = "$PSScriptRoot\\Backups"
 if (!(Test-Path $backupDir)) { New-Item -ItemType Directory -Path $backupDir | Out-Null }
 $ts = Get-Date -Format 'yyyyMMdd_HHmmss'
 & reg.exe export "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" "$backupDir\\restore_$ts.reg" /y | Out-Null
 & reg.exe export "HKEY_CURRENT_USER\\Control Panel\\Mouse" "$backupDir\\restore_mouse_$ts.reg" /y | Out-Null
 (& powercfg.exe /getactivescheme) | Out-File "$backupDir\\restore_power_$ts.txt"
-Write-Host "  -> Резервные копии сохранены в $backupDir" -ForegroundColor Green
+try {
+    Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore" -Name "SystemRestorePointCreationFrequency" -Value 0 -Type DWord -ErrorAction SilentlyContinue
+    Enable-ComputerRestore -Drive "$env:SystemDrive\\" -ErrorAction SilentlyContinue
+    Checkpoint-Computer -Description "CS2 CompReady Pre-Optimization" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
+    Write-Host "  -> Точка восстановления Windows создана!" -ForegroundColor Green
+} catch {
+    Write-Host "  -> Локальный бэкап сохранён в $backupDir (служба точек восстановления отключена)" -ForegroundColor Yellow
+}
 
 # ШАГ 2: Схема электропитания Ultimate Performance и отключение парковки ядер CPU
 Write-Host ""
@@ -358,6 +394,7 @@ export interface Cs2AutoexecOptions {
   showTelemetryHud: boolean;
   skipIntro: boolean;
   measuredHz?: number | null;
+  cpuCores?: number | null;
 }
 
 export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
@@ -366,20 +403,32 @@ export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
 } {
   const cfgLines = [
     '// ============================================================================',
-    '// CS2 CompReady - Safe Competitive autoexec.cfg (Sub-Tick & Frame-Pacing)',
+    '// CS2 CompReady - Adaptive Competitive autoexec.cfg (Sub-Tick & FACEIT)',
     '// ============================================================================',
     '',
-    '// --- Сеть и Sub-Tick ---',
+    '// --- Сеть и соединение ---',
     `rate "${opts.rate}"`,
     `cl_net_buffer_ticks "${opts.netBufferTicks}"`,
     'cl_predict "1"',
+    'cq_netgraph "1"',
     '',
-    '// --- Производительность и стабильность 1% Low FPS ---',
+    '// --- FPS, фреймтайм и охлаждение ---',
     `fps_max "${opts.fpsMax}"`,
     `fps_max_ui "${opts.fpsMaxUi}"`,
+    'cl_showfps "1"',
     `engine_low_latency_sleep_after_client_tick "${opts.lowLatencyTick ? 'true' : 'false'}"`,
     `r_player_visibility_mode "${opts.playerContrast ? '1' : '0'}"`,
     'r_drawtracers_firstperson "1"',
+    '',
+    '// --- Радар и удобство ---',
+    'cl_radar_always_centered "0"',
+    'cl_radar_scale "0.35"',
+    'cl_use_opens_buy_menu "0"',
+    '',
+    '// --- Полезные бинды ---',
+    'bind "c" "toggle cl_radar_scale 0.35 0.7"',
+    'bind "alt" "player_ping"',
+    'bind "n" "sv_cheats 1; noclip"',
     '',
     '// --- Звук для позиционирования шагов ---',
     `snd_headphone_eq "${opts.headphoneEq}"`,
@@ -392,11 +441,12 @@ export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
     `cl_hud_telemetry_net_misdelivery_show "${opts.showTelemetryHud ? '2' : '0'}"`,
     '',
     'host_writeconfig',
-    'echo "[CS2 CompReady] Competitive autoexec loaded!"',
+    'echo "[CS2 CompReady] Adaptive competitive autoexec loaded!"',
   ];
 
-  const launchParts = ['-high'];
-  if (opts.skipIntro) launchParts.push('-novid');
+  const cores = opts.cpuCores && opts.cpuCores > 0 ? opts.cpuCores : 4;
+  const threads = Math.min(17, Math.max(3, cores + 1));
+  const launchParts = ['-high', `-threads ${threads}`, '-nojoy', '-console'];
   if (opts.measuredHz && opts.measuredHz >= 60) launchParts.push(`-freq ${opts.measuredHz}`);
   launchParts.push('+exec cs2_compready_autoexec.cfg');
 
@@ -404,6 +454,72 @@ export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
     cfgContent: cfgLines.join('\n'),
     launchOptions: launchParts.join(' '),
   };
+}
+
+export type AutoexecPresetId = 'max_fps' | 'faceit_lan' | 'wifi_buffer';
+
+export function buildCs2AutoexecPreset(
+  presetId: AutoexecPresetId,
+  opts?: { cpuCores?: number | null; measuredHz?: number | null }
+): { cfgContent: string; launchOptions: string } {
+  const hz = opts?.measuredHz && opts.measuredHz >= 60 ? opts.measuredHz : 144;
+  if (presetId === 'faceit_lan') {
+    return buildCs2AutoexecConfig({
+      fpsMax: Math.max(240, hz * 2),
+      fpsMaxUi: 120,
+      rate: 1000000,
+      netBufferTicks: 0,
+      lowLatencyTick: true,
+      playerContrast: true,
+      headphoneEq: 0,
+      showTelemetryHud: true,
+      skipIntro: true,
+      measuredHz: opts?.measuredHz,
+      cpuCores: opts?.cpuCores,
+    });
+  }
+  if (presetId === 'wifi_buffer') {
+    return buildCs2AutoexecConfig({
+      fpsMax: Math.max(144, hz),
+      fpsMaxUi: 60,
+      rate: 524288,
+      netBufferTicks: 1,
+      lowLatencyTick: true,
+      playerContrast: true,
+      headphoneEq: 0,
+      showTelemetryHud: true,
+      skipIntro: true,
+      measuredHz: opts?.measuredHz,
+      cpuCores: opts?.cpuCores,
+    });
+  }
+  return buildCs2AutoexecConfig({
+    fpsMax: 0,
+    fpsMaxUi: 60,
+    rate: 786432,
+    netBufferTicks: 0,
+    lowLatencyTick: true,
+    playerContrast: true,
+    headphoneEq: 0,
+    showTelemetryHud: true,
+    skipIntro: true,
+    measuredHz: opts?.measuredHz,
+    cpuCores: opts?.cpuCores,
+  });
+}
+
+export function buildDnsSwitchPowerShell(preset: 'cloudflare' | 'google' | 'auto'): string {
+  if (preset === 'cloudflare') {
+    return `Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' } | Set-DnsClientServerAddress -ServerAddresses ('1.1.1.1','1.0.0.1'); Clear-DnsClientCache`;
+  }
+  if (preset === 'google') {
+    return `Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' } | Set-DnsClientServerAddress -ServerAddresses ('8.8.8.8','8.8.4.4'); Clear-DnsClientCache`;
+  }
+  return `Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' } | Set-DnsClientServerAddress -ResetServerAddresses; Clear-DnsClientCache`;
+}
+
+export function buildQuickCleanTempPowerShell(): string {
+  return `$before = (Get-ChildItem $env:TEMP,'C:\\Windows\\Temp' -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum; Remove-Item "$env:TEMP\\*","C:\\Windows\\Temp\\*" -Recurse -Force -ErrorAction SilentlyContinue; Write-Host ("Очищено МБ: " + [Math]::Round($before / 1MB, 1))`;
 }
 
 export const INSTALL_CS2_CFG_SCRIPT = `# ============================================================================
