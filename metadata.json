@@ -1,6 +1,6 @@
 {
   "name": "CS2 CompReady - FPS & Jitter Optimizer",
-  "description": "Десктопное приложение для соревновательной подготовки ПК (Windows 10/11) к CS2: диагностика железа, Jitter & Packet Loss тест, умный центр драйверов и безопасная оптимизация FPS без фоновых служб.",
+  "description": "CS2 CompReady Engine v1.5 для Windows 10/11: авто-режим ПК/Ноутбук (WMI), Anti-Lag Guard, FACEIT, прицелы Pro-игроков, Чистый старт перед матчем, центр девайсов (VID/winget) и безопасная оптимизация.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

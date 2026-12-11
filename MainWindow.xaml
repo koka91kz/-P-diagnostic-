@@ -33,12 +33,15 @@
                     </Grid>
                 </Border>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="CS2 COMPREADY" Foreground="{StaticResource TextPrimary}" FontWeight="Bold" FontSize="15"/>
+                    <TextBlock Text="CS2 COMPREADY ENGINE v1.5" Foreground="{StaticResource TextPrimary}" FontWeight="Bold" FontSize="15"/>
                     <TextBlock x:Name="TxtHeaderSubtitle" Text="C:\CS2CompReady • Safe-by-Design • Права Администратора" Foreground="{StaticResource TextMuted}" FontSize="10.5"/>
                 </StackPanel>
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True">
+                <Border x:Name="BadgeDeviceMode" Background="#122136" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="9,4" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="Автоматически определяется через WMI Win32_SystemEnclosure (ChassisTypes)">
+                    <TextBlock x:Name="TxtDeviceModeBadge" Text="Режим: Определение..." Foreground="#38BDF8" FontWeight="Bold" FontSize="11"/>
+                </Border>
                 <Button x:Name="BtnReadinessHeader" Click="BtnReadinessBreakdown_Click" Content="Готовность: --%" Background="#161D2B" Foreground="#FBBF24" BorderBrush="#263147" BorderThickness="1" Padding="10,5" Margin="0,0,6,0" FontWeight="Bold" FontSize="11"/>
                 <Button x:Name="BtnUpdateApp" Click="BtnUpdateApp_Click" Content="↻ Обновить" Background="#162235" Foreground="#38BDF8" Padding="9,5" BorderThickness="0" Margin="0,0,2,0" FontWeight="SemiBold" FontSize="11"/>
                 <Button x:Name="BtnUpdateInfo" Click="BtnUpdateInfo_Click" Content="📋" ToolTip="Описание последнего обновления" Background="#162235" Foreground="#F59E0B" Width="28" Padding="0,5" BorderThickness="0" Margin="0,0,6,0" FontWeight="Bold"/>
@@ -123,7 +126,7 @@
                                 <TextBlock Text="🎮" FontSize="26" HorizontalAlignment="Right" VerticalAlignment="Top"/>
                             </Grid>
                             <TextBlock x:Name="TxtCard1Desc" Grid.Row="1" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#94A3B8" FontSize="12.5" LineHeight="19"
-                                       Text="Фоновый авто-буст при запуске игр (мониторинг cs2.exe), защита ноутбука от перегрева (CPU 99%), отключение GameDVR / Xbox Game Bar, приоритет над Steam и Discord."/>
+                                       Text="Авто-буст при запуске игр, Anti-Lag Guard (пауза служб Windows Update wuauserv/BITS во время матча), адаптивное питание ПК/Ноутбук, отключение GameDVR и приоритет над Steam/Discord."/>
                             <Grid Grid.Row="2" Margin="0,12,0,0">
                                 <TextBlock x:Name="TxtCard1Meta" Text="Статус: сканирование игр и питания..." Foreground="#CBD5E1" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock Text="Открыть →" Foreground="#F59E0B" FontSize="12" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -147,7 +150,7 @@
                                 <TextBlock Text="🎯" FontSize="26" HorizontalAlignment="Right" VerticalAlignment="Top"/>
                             </Grid>
                             <TextBlock x:Name="TxtCard2Desc" Grid.Row="1" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#94A3B8" FontSize="12.5" LineHeight="19"
-                                       Text="Проверка готовности к FACEIT (Secure Boot, TPM 2.0, Сеть), редактор autoexec.cfg с пресетами и сохранением в game\csgo\cfg\, конструктор запуска Steam и привязка дискретной GPU."/>
+                                       Text="Проверка готовности к FACEIT (Secure Boot, TPM 2.0, Сеть), редактор autoexec.cfg, про-прицелы (m0NESY, donk, ZywOo, NiKo) + viewmodel_fov 68, безопасный запуск Steam, буст GPU (включая AMD ULPS Off) и экспорт профиля JSON."/>
                             <Grid Grid.Row="2" Margin="0,12,0,0">
                                 <TextBlock x:Name="TxtCard2Meta" Text="FACEIT: проверка Secure Boot и TPM 2.0..." Foreground="#CBD5E1" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock Text="Открыть →" Foreground="#10B981" FontSize="12" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -171,7 +174,7 @@
                                 <TextBlock Text="🌐" FontSize="26" HorizontalAlignment="Right" VerticalAlignment="Top"/>
                             </Grid>
                             <TextBlock x:Name="TxtCard3Desc" Grid.Row="1" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#94A3B8" FontSize="12.5" LineHeight="19"
-                                       Text="Замер пинга и джиттера «До / После», быстрый переключатель DNS (Cloudflare 1.1.1.1, Google 8.8.8.8, Авто), отключение алгоритма Нейгла (TCPNoDelay), сброс Winsock и запрет сна сетевой карты."/>
+                                       Text="Честный замер пинга, джиттера и потерь «До / После», переключатель DNS (1.1.1.1 / 8.8.8.8 / Авто), отключение Нейгла, QoS DSCP 46 и отдельная кнопка аварийного сброса Winsock."/>
                             <Grid Grid.Row="2" Margin="0,12,0,0">
                                 <TextBlock x:Name="TxtCard3Meta" Text="Сеть: измерение пинга до серверов..." Foreground="#CBD5E1" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock Text="Открыть →" Foreground="#38BDF8" FontSize="12" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -195,7 +198,7 @@
                                 <TextBlock Text="⚡" FontSize="26" HorizontalAlignment="Right" VerticalAlignment="Top"/>
                             </Grid>
                             <TextBlock x:Name="TxtCard4Desc" Grid.Row="1" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#94A3B8" FontSize="12.5" LineHeight="19"
-                                       Text="Диагностика WMI/BIOS (CPU, GPU, Dual-Channel ОЗУ, температуры), ИИ-Анализ, быстрая очистка %TEMP%, отключение акселерации мыши и полная оптимизация ПК с Точкой восстановления Windows."/>
+                                       Text="Диагностика WMI/BIOS (XMP/EXPO, кабель GPU на ПК, температура), «Чистый старт перед матчем», Центр девайсов (VID) и обновлений (winget), мышь 1:1 и Точка восстановления Windows."/>
                             <Grid Grid.Row="2" Margin="0,12,0,0">
                                 <TextBlock x:Name="TxtCard4Meta" Text="Система: сканирование WMI и BIOS..." Foreground="#CBD5E1" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock Text="Открыть →" Foreground="#A78BFA" FontSize="12" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -210,11 +213,11 @@
                 <StackPanel Margin="0,0,4,0">
                     <Border Background="{StaticResource SurfaceDark}" BorderBrush="{StaticResource SurfaceBorder}" BorderThickness="1" CornerRadius="10" Padding="18" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Text="1. БУСТ ВСЕХ ИГР И ЗАЩИТА ПРОИЗВОДИТЕЛЬНОСТИ" Foreground="#F59E0B" FontSize="14" FontWeight="Bold" Margin="0,0,0,4"/>
-                            <TextBlock Text="Умный фоновый контроль игр, защита ноутбука от перегрева CPU и отключение системного захвата экрана." Foreground="{StaticResource TextMuted}" FontSize="11.5" Margin="0,0,0,14"/>
+                            <TextBlock Text="1. БУСТ ВСЕХ ИГР, ANTI-LAG GUARD И АДАПТИВНОЕ ПИТАНИЕ" Foreground="#F59E0B" FontSize="14" FontWeight="Bold" Margin="0,0,0,4"/>
+                            <TextBlock Text="Авто-мониторинг игр, пауза служб Windows Update на время матча и адаптивный режим питания для ПК / Ноутбука." Foreground="{StaticResource TextMuted}" FontSize="11.5" Margin="0,0,0,12"/>
 
                             <!-- Тумблер 1: Авто-буст при запуске игр -->
-                            <Border Background="#0D1017" BorderBrush="#22293A" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,10">
+                            <Border Background="#0D1017" BorderBrush="#22293A" BorderThickness="1" CornerRadius="8" Padding="13" Margin="0,0,0,9">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -222,29 +225,44 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="Авто-буст при запуске игр (мониторинг cs2.exe и игр)" Foreground="#F8FAFC" FontSize="13" FontWeight="Bold"/>
-                                        <TextBlock x:Name="TxtAutoBoostDesc" Text="При запуске cs2.exe включает схему питания «Максимальная производительность» и чистит кэш ОЗУ, при закрытии игры — возвращает обычный режим." Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" Margin="0,3,12,0"/>
+                                        <TextBlock x:Name="TxtAutoBoostDesc" Text="При запуске игры включает максимальную производительность под ПК/Ноутбук, чистит Standby List ОЗУ и повышает приоритет процесса, а при закрытии возвращает исходный режим питания." Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" Margin="0,3,12,0"/>
                                     </StackPanel>
                                     <CheckBox x:Name="ChkAutoBoostWatcher" Grid.Column="1" Checked="ChkAutoBoostWatcher_Changed" Unchecked="ChkAutoBoostWatcher_Changed" Content="Включено" Foreground="#FBBF24" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center" Cursor="Hand"/>
                                 </Grid>
                             </Border>
 
-                            <!-- Тумблер 2: Защита от перегрева ноутбука -->
-                            <Border Background="#0D1017" BorderBrush="#22293A" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,10">
+                            <!-- Тумблер 2: Anti-Lag Guard -->
+                            <Border Background="#0D1017" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="8" Padding="13" Margin="0,0,0,9">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="Защита от перегрева ноутбука (PROCTHROTTLEMAX 99%)" Foreground="#F8FAFC" FontSize="13" FontWeight="Bold"/>
-                                        <TextBlock x:Name="TxtThermalDesc" Text="Ограничивает максимальное состояние процессора до 99% через powercfg, чтобы убрать скачки Turbo Boost до 95°C и троттлинг FPS." Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" Margin="0,3,12,0"/>
+                                        <TextBlock Text="Anti-Lag Guard (блокировка фоновых обновлений Windows во время матча)" Foreground="#38BDF8" FontSize="13" FontWeight="Bold"/>
+                                        <TextBlock x:Name="TxtAntiLagGuardDesc" Text="При запуске cs2.exe автоматически ставит на паузу службы Windows Update (wuauserv и BITS), исключая скачки пинга и потери пакетов. После закрытия игры службы запускаются обратно." Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" Margin="0,3,12,0"/>
                                     </StackPanel>
-                                    <CheckBox x:Name="ChkLaptopThermal" Grid.Column="1" Checked="ChkLaptopThermal_Changed" Unchecked="ChkLaptopThermal_Changed" Content="Лимит 99%" Foreground="#38BDF8" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center" Cursor="Hand"/>
+                                    <CheckBox x:Name="ChkAntiLagGuard" Grid.Column="1" IsChecked="True" Checked="ChkAntiLagGuard_Changed" Unchecked="ChkAntiLagGuard_Changed" Content="Защита Вкл" Foreground="#38BDF8" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center" Cursor="Hand"/>
                                 </Grid>
                             </Border>
 
-                            <!-- Тумблер 3: GameDVR / Xbox Game Bar -->
-                            <Border Background="#0D1017" BorderBrush="#22293A" BorderThickness="1" CornerRadius="8" Padding="14">
+                            <!-- Тумблер 3: Адаптивное питание / Защита ноутбука -->
+                            <Border Background="#0D1017" BorderBrush="#22293A" BorderThickness="1" CornerRadius="8" Padding="13" Margin="0,0,0,9">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock x:Name="TxtThermalTitle" Text="Адаптивный тепловой лимит процессора (PROCTHROTTLEMAX 99%)" Foreground="#F8FAFC" FontSize="13" FontWeight="Bold"/>
+                                        <TextBlock x:Name="TxtThermalDesc" Text="На ноутбуках снижает нагрев при 90°C+, ограничивая PROCTHROTTLEMAX до 99%. На стационарном ПК рекомендуется держать выключенным (100% + Core Unpark)." Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" Margin="0,3,12,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkLaptopThermal" Grid.Column="1" Checked="ChkLaptopThermal_Changed" Unchecked="ChkLaptopThermal_Changed" Content="Лимит 99%" Foreground="#34D399" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center" Cursor="Hand"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- Тумблер 4: GameDVR / Xbox Game Bar -->
+                            <Border Background="#0D1017" BorderBrush="#22293A" BorderThickness="1" CornerRadius="8" Padding="13">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -260,24 +278,28 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Найденные игры, прогноз FPS и приоритет Steam/Discord -->
+                    <!-- Честные замеры До/После, найденные игры и приоритет Steam/Discord -->
                     <Border Background="{StaticResource SurfaceDark}" BorderBrush="{StaticResource SurfaceBorder}" BorderThickness="1" CornerRadius="10" Padding="18">
                         <StackPanel>
                             <Grid Margin="0,0,0,10">
                                 <StackPanel>
-                                    <TextBlock Text="НАЙДЕННЫЕ ИГРЫ, ПРОГНОЗ FPS И ПРИОРИТЕТ НАД STEAM / DISCORD" Foreground="#FBBF24" FontSize="12.5" FontWeight="Bold"/>
-                                    <TextBlock x:Name="TxtGamesHardwareNote" Text="Расчёт FPS под ваш процессор, видеокарту и ОЗУ" Foreground="{StaticResource TextMuted}" FontSize="11" Margin="0,3,0,0"/>
+                                    <TextBlock Text="РЕАЛЬНЫЕ ЗАМЕРЫ «ДО / ПОСЛЕ» И ОБНАРУЖЕННЫЕ ИГРЫ" Foreground="#FBBF24" FontSize="12.5" FontWeight="Bold"/>
+                                    <TextBlock x:Name="TxtGamesHardwareNote" Text="Только реальные показатели: ОЗУ, Пинг/Джиттер, Температура CPU и активное питание" Foreground="{StaticResource TextMuted}" FontSize="11" Margin="0,3,0,0"/>
                                 </StackPanel>
-                                <Button x:Name="BtnBustGame" Click="BtnBustGame_Click" HorizontalAlignment="Right" Content="🚀 BUSTGAME: Все игры и .exe" Background="#26173B" Foreground="#FBBF24" BorderBrush="#F59E0B" BorderThickness="1" Padding="12,6" FontWeight="Bold" FontSize="11.5"/>
+                                <Button x:Name="BtnBustGame" Click="BtnBustGame_Click" HorizontalAlignment="Right" Content="🚀 BUSTGAME: Игры и профили" Background="#26173B" Foreground="#FBBF24" BorderBrush="#F59E0B" BorderThickness="1" Padding="12,6" FontWeight="Bold" FontSize="11.5"/>
                             </Grid>
 
+                            <Border Background="#0D131D" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="7" Padding="12" Margin="0,0,0,8">
+                                <TextBlock x:Name="TxtRealMetricsSummary" Text="Сбор телеметрии: ОЗУ, Пинг, Температура, Схема питания..." Foreground="#38BDF8" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            </Border>
+
                             <Border Background="#0C0F16" BorderBrush="#1F2637" BorderThickness="1" CornerRadius="7" Padding="12" Margin="0,0,0,12">
-                                <TextBlock x:Name="TxtGamesFpsList" Text="⏳ Сканирование Steam/Epic/Riot и расчёт FPS..." Foreground="#E2E8F0" FontSize="12" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtGamesFpsList" Text="⏳ Сканирование библиотек Steam / Epic / Riot..." Foreground="#E2E8F0" FontSize="12" TextWrapping="Wrap"/>
                             </Border>
 
                             <WrapPanel>
                                 <Button Click="BtnApplySteamDiscordPriority_Click" Content="🎧 Понизить нагрузку Steam и Discord для приоритета игры" Background="#162235" Foreground="#38BDF8" Padding="14,8" BorderThickness="0" FontWeight="Bold" FontSize="11.5" Margin="0,0,8,4"/>
-                                <Button Click="BtnPeripherals_Click" Content="🎹 Девайсы и драйверы" Background="#1E1833" Foreground="#C4B5FD" Padding="12,8" BorderThickness="0" FontWeight="SemiBold" FontSize="11.5" Margin="0,0,8,4"/>
+                                <Button Click="BtnOpenDevicesUpdatesCenter_Click" Content="🎛 Центр девайсов и обновлений" Background="#1E1833" Foreground="#C4B5FD" Padding="12,8" BorderThickness="0" FontWeight="SemiBold" FontSize="11.5" Margin="0,0,8,4"/>
                                 <Button Click="BtnMouseTest_Click" Content="🎯 Тест мыши Hz и FPS" Background="#162235" Foreground="#A5B4FC" Padding="12,8" BorderThickness="0" FontWeight="SemiBold" FontSize="11.5" Margin="0,0,0,4"/>
                             </WrapPanel>
                         </StackPanel>
@@ -330,35 +352,68 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
 
-                        <!-- Левая колонка: Редактор autoexec.cfg -->
+                        <!-- Левая колонка: Редактор autoexec.cfg + Прицелы про-игроков -->
                         <Border Grid.Column="0" Background="{StaticResource SurfaceDark}" BorderBrush="{StaticResource SurfaceBorder}" BorderThickness="1" CornerRadius="10" Padding="16">
                             <StackPanel>
-                                <TextBlock Text="РЕДАКТОР AUTOEXEC.CFG И ПРЕСЕТЫ" Foreground="#F8FAFC" FontSize="13" FontWeight="Bold" Margin="0,0,0,8"/>
+                                <TextBlock Text="РЕДАКТОР AUTOEXEC.CFG, ПРЕСЕТЫ И ПРО-ПРИЦЕЛЫ" Foreground="#F8FAFC" FontSize="13" FontWeight="Bold" Margin="0,0,0,8"/>
                                 <WrapPanel Margin="0,0,0,8">
                                     <Button x:Name="BtnPresetMaxFps" Click="BtnPresetMaxFps_Click" Content="⚡ Макс. FPS" Background="#251F14" Foreground="#FBBF24" Padding="10,5" BorderThickness="0" FontWeight="Bold" FontSize="11" Margin="0,0,6,0"/>
                                     <Button x:Name="BtnPresetFaceitLan" Click="BtnPresetFaceitLan_Click" Content="🏆 FACEIT / LAN" Background="#132A22" Foreground="#34D399" Padding="10,5" BorderThickness="0" FontWeight="Bold" FontSize="11" Margin="0,0,6,0"/>
                                     <Button x:Name="BtnPresetWifiBuffer" Click="BtnPresetWifiBuffer_Click" Content="📶 Wi-Fi с буфером тиков" Background="#162235" Foreground="#38BDF8" Padding="10,5" BorderThickness="0" FontWeight="Bold" FontSize="11"/>
                                 </WrapPanel>
 
+                                <Border Background="#0B0E15" BorderBrush="#232B3D" BorderThickness="1" CornerRadius="7" Padding="8" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock x:Name="TxtSelectedCrosshairNote" Text="Прицелы про-игроков + viewmodel_fov 68 (вставляются прямо в autoexec.cfg):" Foreground="#94A3B8" FontSize="10.5" Margin="0,0,0,5"/>
+                                        <WrapPanel>
+                                            <Button Tag="monesy" Click="BtnProCrosshair_Click" Content="🎯 m0NESY" Background="#1A2233" Foreground="#34D399" Padding="9,4" BorderThickness="0" FontWeight="Bold" FontSize="11" Margin="0,0,6,0"/>
+                                            <Button Tag="donk" Click="BtnProCrosshair_Click" Content="⚡ donk" Background="#1A2233" Foreground="#38BDF8" Padding="9,4" BorderThickness="0" FontWeight="Bold" FontSize="11" Margin="0,0,6,0"/>
+                                            <Button Tag="zywoo" Click="BtnProCrosshair_Click" Content="🏆 ZywOo" Background="#1A2233" Foreground="#FBBF24" Padding="9,4" BorderThickness="0" FontWeight="Bold" FontSize="11" Margin="0,0,6,0"/>
+                                            <Button Tag="niko" Click="BtnProCrosshair_Click" Content="🔫 NiKo" Background="#1A2233" Foreground="#F472B6" Padding="9,4" BorderThickness="0" FontWeight="Bold" FontSize="11"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+
                                 <TextBlock Text="Папка game\csgo\cfg\:" Foreground="{StaticResource TextMuted}" FontSize="10.5" Margin="0,0,0,3"/>
                                 <TextBox x:Name="TxtCs2CfgFolderPath" Background="#0B0D11" Foreground="#CBD5E1" BorderBrush="#262E42" BorderThickness="1" Padding="8,5" FontFamily="Consolas" FontSize="11" Margin="0,0,0,8"/>
 
-                                <TextBox x:Name="TxtAutoexecEditor" Height="215" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Background="#090B10" Foreground="#67E8F9" BorderBrush="#22293A" BorderThickness="1" Padding="10" FontFamily="Consolas" FontSize="11.5" Margin="0,0,0,10"/>
+                                <TextBox x:Name="TxtAutoexecEditor" Height="185" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Background="#090B10" Foreground="#67E8F9" BorderBrush="#22293A" BorderThickness="1" Padding="10" FontFamily="Consolas" FontSize="11.5" Margin="0,0,0,10"/>
 
-                                <Button x:Name="BtnSaveAutoexecDirect" Click="BtnSaveAutoexecDirect_Click" Height="38" Content="💾 Сохранить autoexec.cfg в game\csgo\cfg\ (с бэкапом)" Background="#10B981" Foreground="#042117" FontWeight="Bold" FontSize="12" BorderThickness="0"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="BtnSaveAutoexecDirect" Grid.Column="0" Click="BtnSaveAutoexecDirect_Click" Height="38" Content="💾 Сохранить в game\csgo\cfg\" Background="#10B981" Foreground="#042117" FontWeight="Bold" FontSize="11.5" BorderThickness="0"/>
+                                    <Button x:Name="BtnExportCs2Profile" Grid.Column="2" Click="BtnExportCs2Profile_Click" Height="38" Padding="10,0" Content="📤 Экспорт .json" Background="#162235" Foreground="#38BDF8" FontWeight="Bold" FontSize="11" BorderThickness="0"/>
+                                    <Button x:Name="BtnImportCs2Profile" Grid.Column="4" Click="BtnImportCs2Profile_Click" Height="38" Padding="10,0" Content="📥 Импорт .json" Background="#1E293B" Foreground="#CBD5E1" FontWeight="Bold" FontSize="11" BorderThickness="0"/>
+                                </Grid>
                             </StackPanel>
                         </Border>
 
-                        <!-- Правая колонка: Конструктор параметров Steam и Забустить CS2 -->
+                        <!-- Правая колонка: Безопасный конструктор Steam и Забустить CS2 -->
                         <StackPanel Grid.Column="2">
                             <Border Background="{StaticResource SurfaceDark}" BorderBrush="{StaticResource SurfaceBorder}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,10">
                                 <StackPanel>
-                                    <TextBlock Text="КОНСТРУКТОР ПАРАМЕТРОВ ЗАПУСКА STEAM" Foreground="#F8FAFC" FontSize="13" FontWeight="Bold" Margin="0,0,0,8"/>
+                                    <TextBlock Text="БЕЗОПАСНЫЕ ПАРАМЕТРЫ ЗАПУСКА STEAM" Foreground="#F8FAFC" FontSize="13" FontWeight="Bold" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Без -high и -threads (рекомендация Valve для Source 2 против статтеров)." Foreground="#10B981" FontSize="10.5" Margin="0,0,0,8"/>
                                     <CheckBox x:Name="ChkLaunchConsole" IsChecked="True" Checked="SteamLaunchCheck_Changed" Unchecked="SteamLaunchCheck_Changed" Content="-console (консоль разработчика в игре)" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,0,5"/>
                                     <CheckBox x:Name="ChkLaunchNojoy" IsChecked="True" Checked="SteamLaunchCheck_Changed" Unchecked="SteamLaunchCheck_Changed" Content="-nojoy (отключить геймпады, экономия ОЗУ)" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,0,5"/>
-                                    <CheckBox x:Name="ChkLaunchExecAutoexec" IsChecked="True" Checked="SteamLaunchCheck_Changed" Unchecked="SteamLaunchCheck_Changed" Content="+exec autoexec.cfg (автозапуск вашего конфига)" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,0,5"/>
-                                    <CheckBox x:Name="ChkLaunchHigh" IsChecked="True" Checked="SteamLaunchCheck_Changed" Unchecked="SteamLaunchCheck_Changed" Content="-high (высокий приоритет процесса CS2)" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,5"/>
-                                    <CheckBox x:Name="ChkLaunchThreads" IsChecked="True" Checked="SteamLaunchCheck_Changed" Unchecked="SteamLaunchCheck_Changed" Content="-threads N (ядра + 1 под ваш процессор)" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,0,8"/>
+                                    <CheckBox x:Name="ChkLaunchExecAutoexec" IsChecked="True" Checked="SteamLaunchCheck_Changed" Unchecked="SteamLaunchCheck_Changed" Content="+exec autoexec.cfg (автозапуск вашего конфига)" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,0,7"/>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <TextBlock Text="Лимит +fps_max:" Foreground="#CBD5E1" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <ComboBox x:Name="CmbLaunchFpsMax" SelectionChanged="SteamLaunchCombo_Changed" Width="175" SelectedIndex="0" Background="#0B0D11" Foreground="#F8FAFC" BorderBrush="#262E42">
+                                            <ComboBoxItem Content="Не добавлять (из autoexec)" Tag="0"/>
+                                            <ComboBoxItem Content="+fps_max 144" Tag="144"/>
+                                            <ComboBoxItem Content="+fps_max 240" Tag="240"/>
+                                            <ComboBoxItem Content="+fps_max 300" Tag="300"/>
+                                            <ComboBoxItem Content="+fps_max 400" Tag="400"/>
+                                        </ComboBox>
+                                    </StackPanel>
 
                                     <TextBox x:Name="TxtSteamLaunchPreview" IsReadOnly="True" Background="#090B10" Foreground="#34D399" BorderBrush="#262E42" BorderThickness="1" Padding="8,6" FontFamily="Consolas" FontSize="11.5" Margin="0,0,0,8"/>
 
@@ -376,8 +431,8 @@
 
                             <Border Background="{StaticResource SurfaceDark}" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="10" Padding="16">
                                 <StackPanel>
-                                    <TextBlock Text="ПРИОРИТЕТ ГРАФИКИ И ЭКРАНА CS2" Foreground="#FBBF24" FontSize="12.5" FontWeight="Bold" Margin="0,0,0,4"/>
-                                    <TextBlock x:Name="TxtCs2BoostStatus" Text="Привяжет cs2.exe к дискретной видеокарте (GpuPreference=2) и отключит полноэкранную оптимизацию Windows (меньше input lag)." Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                    <TextBlock Text="ПРИОРИТЕТ ГРАФИКИ И ЭКРАНА CS2 (NVIDIA / AMD)" Foreground="#FBBF24" FontSize="12.5" FontWeight="Bold" Margin="0,0,0,4"/>
+                                    <TextBlock x:Name="TxtCs2BoostStatus" Text="Привяжет cs2.exe к дискретной GPU (GpuPreference=2), отключит полноэкранную оптимизацию Windows (FSO Off) и отключит AMD ULPS (EnableUlps=0)." Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10"/>
                                     <Button x:Name="BtnBoostCs2Direct" Click="BtnBoostCs2Direct_Click" Height="42" Content="🚀 Забустить CS2" Background="#F59E0B" Foreground="#0B0D12" FontWeight="Bold" FontSize="13" BorderThickness="0"/>
                                 </StackPanel>
                             </Border>
@@ -481,10 +536,10 @@
                                 <CheckBox x:Name="ChkNetNagle" IsChecked="True" Content="Отключить алгоритм Нейгла (TCPNoDelay=1, TcpAckFrequency=1 — мгновенная отправка пакетов)" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,0,7"/>
                                 <CheckBox x:Name="ChkNetNicPower" IsChecked="True" Content="Запретить энергосбережение сетевой карты (убирает микрофризы и отвалы адаптера)" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,0,7"/>
                                 <CheckBox x:Name="ChkNetQos46" IsChecked="True" Content="Включить QoS DSCP 46 для cs2.exe и убрать NetworkThrottlingIndex" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,0,7"/>
-                                <CheckBox x:Name="ChkNetDnsFlush" IsChecked="True" Content="Очистить кэш DNS (ipconfig /flushdns)" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,0,7"/>
-                                <CheckBox x:Name="ChkNetWinsock" IsChecked="True" Content="Сбросить каталог сокетов Winsock (netsh winsock reset)" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,0,12"/>
+                                <CheckBox x:Name="ChkNetDnsFlush" IsChecked="True" Content="Очистить кэш DNS (ipconfig /flushdns)" Foreground="#E2E8F0" FontSize="11.5" Margin="0,0,0,12"/>
 
                                 <Button x:Name="BtnApplyNetworkTweaks" Click="BtnApplyNetworkTweaks_Click" Height="40" Content="🌐 Применить сетевые твики и замерить ПОСЛЕ" Background="#10B981" Foreground="#042117" FontWeight="Bold" FontSize="12.5" BorderThickness="0"/>
+                                <Button x:Name="BtnEmergencyWinsockReset" Click="BtnEmergencyWinsockReset_Click" Height="34" Margin="0,8,0,0" Content="⚠ Аварийный сброс сети (netsh winsock reset — требует перезагрузки)" Background="#291216" Foreground="#FCA5A5" BorderBrush="#EF4444" BorderThickness="1" FontWeight="Bold" FontSize="11.5"/>
                             </StackPanel>
                         </Border>
                     </Grid>
@@ -510,13 +565,30 @@
                                 <TextBlock x:Name="TxtRam" Text="RAM: Сканирование (Dual/Single Channel)..." Foreground="#F8FAFC" FontSize="12" Margin="0,0,0,3"/>
                                 <TextBlock x:Name="TxtBiosInfo" Text="Плата / BIOS / Температура: Сканирование..." Foreground="#CBD5E1" FontSize="11.5" Margin="0,0,0,3" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock x:Name="TxtGamingFlags" Text="Питание / GameDVR / HAGS / Мышь: Проверка..." Foreground="#94A3B8" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="TxtDesktopCableAndXmpNote" Text="" Visibility="Collapsed" Foreground="#FBBF24" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"/>
                             </StackPanel>
 
-                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Width="245">
-                                <Button Click="BtnAiAudit_Click" Height="38" Content="⚡ ИИ-Анализ ПК и BIOS" Background="#F59E0B" Foreground="#0B0D12" FontWeight="Bold" FontSize="12" BorderThickness="0" Margin="0,0,0,6"/>
-                                <Button Click="BtnBiosOptimizer_Click" Height="32" Content="💻 Проверка и гайд BIOS" Background="#251F14" Foreground="#FBBF24" FontWeight="Bold" FontSize="11.5" BorderThickness="0" Margin="0,0,0,6"/>
-                                <Button x:Name="BtnAllDrivers" Click="BtnAllDrivers_Click" Height="32" Content="🔍 Драйверы (WHQL и девайсы)" Background="#162A24" Foreground="#34D399" FontWeight="Bold" FontSize="11.5" BorderThickness="0"/>
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Width="255">
+                                <Button Click="BtnAiAudit_Click" Height="34" Content="⚡ ИИ-Анализ ПК и BIOS" Background="#F59E0B" Foreground="#0B0D12" FontWeight="Bold" FontSize="12" BorderThickness="0" Margin="0,0,0,5"/>
+                                <Button Click="BtnBiosOptimizer_Click" Height="30" Content="💻 Проверка и гайд BIOS" Background="#251F14" Foreground="#FBBF24" FontWeight="Bold" FontSize="11.5" BorderThickness="0" Margin="0,0,0,5"/>
+                                <Button x:Name="BtnOpenDevicesUpdatesCenter" Click="BtnOpenDevicesUpdatesCenter_Click" Height="32" Content="🎛 Центр девайсов (VID) и обновлений" Background="#13253A" Foreground="#38BDF8" BorderBrush="#2563EB" BorderThickness="1" FontWeight="Bold" FontSize="11.5" Margin="0,0,0,5"/>
+                                <Button x:Name="BtnAllDrivers" Click="BtnAllDrivers_Click" Height="28" Content="🔍 WHQL драйверы Windows" Background="#162A24" Foreground="#34D399" FontWeight="SemiBold" FontSize="11" BorderThickness="0"/>
                             </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Чистый старт перед матчем + %TEMP% + Мышь 1:1 -->
+                    <Border Background="{StaticResource SurfaceDark}" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="🧹 ЧИСТЫЙ СТАРТ ПЕРЕД МАТЧЕМ (PRE-MATCH CLEANER)" Foreground="#38BDF8" FontSize="12.5" FontWeight="Bold"/>
+                                <TextBlock x:Name="TxtPreMatchStatus" Text="В 1 клик чистит кэш шейдеров (D3DSCache, NVIDIA DX/GLCache, AMD DxCache), сбрасывает Standby RAM, кэш DNS и предупреждает о запущенных браузерах/торрентах." Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <Button x:Name="BtnPreMatchCleaner" Grid.Column="1" Click="BtnPreMatchCleaner_Click" Content="🧹 Чистый старт" Background="#0284C7" Foreground="White" Padding="16,10" BorderThickness="0" FontWeight="Bold" FontSize="12"/>
                         </Grid>
                     </Border>
 

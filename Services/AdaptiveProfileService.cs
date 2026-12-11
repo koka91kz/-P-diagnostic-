@@ -54,17 +54,15 @@ namespace CS2CompReady.Services
             specs ??= new HardwareSpecsResult();
 
             int physCores = specs.CpuCores > 0 ? specs.CpuCores : 4;
-            int threadsParam = Math.Clamp(physCores + 1, 3, 17);
-            string launchOpts = $"-high -threads {threadsParam} -nojoy -console +exec autoexec.cfg";
+            int recFpsMax = Cs2ConfigService.GetRecommendedFpsMax(specs);
+            int recFpsUi = Cs2ConfigService.GetRecommendedFpsMaxUi(specs);
+            string launchOpts = Cs2ConfigService.BuildSafeSteamLaunchOptions(true, true, true, recFpsMax > 0 ? recFpsMax : 0);
 
-            bool isLaptop = specs.HasBattery;
+            bool isLaptop = specs.IsLaptop || specs.HasBattery;
             string deviceLabel = isLaptop ? "Ноутбук (с батареей / компактное охлаждение)" : "Стационарный ПК (Desktop)";
 
             var (vendor, cleanModel, biosKey) = DetectBoardVendor(specs.Motherboard);
             var (gpuVendor, gpuTier, isLegacyPreRtx) = ClassifyGpu(specs);
-
-            int recFpsMax = Cs2ConfigService.GetRecommendedFpsMax(specs);
-            int recFpsUi = Cs2ConfigService.GetRecommendedFpsMaxUi(specs);
 
             bool unstableNet = (net?.Jitter ?? 0) > 3.5 || (net?.PacketLossPercent ?? 0) > 0 || specs.NetworkType == "Wi-Fi";
             int recRate = unstableNet ? 524288 : 786432;
@@ -75,7 +73,7 @@ namespace CS2CompReady.Services
             string stage1 = BuildStage1BiosFaceit(specs, vendor, cleanModel, biosKey, isLaptop);
             string stage2 = BuildStage2DriverCoolingNetwork(specs, net, gpuVendor, gpuTier, isLegacyPreRtx, isLaptop);
             string stage3 = BuildStage3GpuControlPanelAndVideo(specs, gpuVendor, gpuTier, isLaptop);
-            string stage4 = BuildStage4SteamLaunchAndVideo(specs, threadsParam, launchOpts, gpuVendor, gpuTier);
+            string stage4 = BuildStage4SteamLaunchAndVideo(specs, launchOpts, gpuVendor, gpuTier);
 
             var cs2Cfg = new Cs2ConfigService();
             string autoexec = cs2Cfg.BuildAutoexec(specs, net, recFpsMax, unstableNet ? 75 : 60);
@@ -114,7 +112,7 @@ namespace CS2CompReady.Services
                 GpuVendor = gpuVendor,
                 GpuTier = gpuTier,
                 IsLegacyNvidiaPreRtx = isLegacyPreRtx,
-                OptimalThreads = threadsParam,
+                OptimalThreads = physCores,
                 RecommendedFpsMax = recFpsMax,
                 RecommendedFpsMaxUi = recFpsUi,
                 RecommendedRate = recRate,
@@ -374,11 +372,11 @@ namespace CS2CompReady.Services
 
             if (isLaptop)
             {
-                sb.AppendLine($"4. Ноутбук — питание и охлаждение: {(s.IsPluggedIn ? "Зарядка подключена ✓" : "⚠ ПОДКЛЮЧИТЕ ЗАРЯДКУ!")} Всегда играйте от сети, приподнимите заднюю часть ноутбука для притока воздуха и следите за чистотой кулеров от троттлинга CPU ({s.Cpu}).");
+                sb.AppendLine($"4. Ноутбук — питание и охлаждение: {(s.IsPluggedIn ? "Зарядка подключена ✓" : "⚠ ПОДКЛЮЧИТЕ ЗАРЯДКУ!")} Всегда играйте от сети и контролируйте температуру CPU (при >= 90°C включайте тепловую защиту 99%).");
             }
             else
             {
-                sb.AppendLine("4. Питание и охлаждение (ПК): Схема «Максимальная производительность» без парковки ядер; следите за температурами CPU/GPU под нагрузкой.");
+                sb.AppendLine("4. Стационарный ПК — питание и видеокабель: схема «Максимальная производительность» (100% без ограничений); проверьте, что кабель монитора воткнут напрямую в дискретную видеокарту, а не в материнскую плату.");
             }
             return sb.ToString().TrimEnd();
         }
@@ -455,18 +453,17 @@ namespace CS2CompReady.Services
 
         private static string BuildStage4SteamLaunchAndVideo(
             HardwareSpecsResult s,
-            int threadsParam,
             string launchOptions,
             AdaptiveGpuVendor gpuVendor,
             AdaptiveGpuTier gpuTier)
         {
-            int cores = s.CpuCores > 0 ? s.CpuCores : 4;
             var sb = new StringBuilder();
             sb.AppendLine("--------------------------------------------------------------------------------");
-            sb.AppendLine("ЭТАП 4. ПЕРСОНАЛЬНЫЕ ПАРАМЕТРЫ ЗАПУСКА STEAM ДЛЯ CS2");
+            sb.AppendLine("ЭТАП 4. БЕЗОПАСНЫЕ ПАРАМЕТРЫ ЗАПУСКА STEAM ДЛЯ CS2");
             sb.AppendLine("--------------------------------------------------------------------------------");
-            sb.AppendLine($"Подобрано под {s.Cpu} ({cores} физ. ядер -> формула «ядра + 1» = -threads {threadsParam}):");
+            sb.AppendLine($"Подобрано под {s.Cpu} и Source 2 (без устаревших флагов -high и -threads):");
             sb.AppendLine(launchOptions);
+            sb.AppendLine("• НЕ используйте -high и -threads в CS2 (движок Source 2 сам управляет потоками; -high вызывает микрофризы ввода и звука).");
             sb.AppendLine("• НЕ добавляйте -allow_third_party_software на FACEIT (конфликт с доверенным режимом/античитом).");
             sb.AppendLine($"• Автоматически применено под класс GPU ({TierLabel(gpuTier)}, {gpuVendor}) и экран {s.ScreenRefreshRateHz} Hz.");
             return sb.ToString().TrimEnd();

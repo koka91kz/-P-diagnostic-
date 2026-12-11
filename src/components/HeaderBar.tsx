@@ -1,5 +1,5 @@
 import React from 'react';
-import { Minus, X, Code2, Monitor, Download, ShieldCheck, RefreshCw, ClipboardList, BookOpen } from 'lucide-react';
+import { Minus, X, Code2, Monitor, Laptop, Download, ShieldCheck, RefreshCw, ClipboardList, BookOpen } from 'lucide-react';
 
 interface HeaderBarProps {
   activeTab: 'app' | 'code' | 'scripts';
@@ -7,6 +7,8 @@ interface HeaderBarProps {
   onClose: () => void;
   onMinimize: () => void;
   isOptimized: boolean;
+  isLaptop?: boolean;
+  deviceModeLabel?: string;
   onOpenAIModal: () => void;
   onOpenUpdateModal: () => void;
   onOpenAboutModal: () => void;
@@ -18,10 +20,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onClose,
   onMinimize,
   isOptimized,
+  isLaptop,
+  deviceModeLabel,
   onOpenAIModal,
   onOpenUpdateModal,
   onOpenAboutModal,
 }) => {
+  const modeText = deviceModeLabel || (isLaptop ? 'Режим: Ноутбук' : 'Режим: Стационарный ПК');
   return (
     <header className="min-h-12 bg-[#0c0e14] border-b border-[#1e2330] flex flex-wrap items-center justify-between gap-2 px-4 py-2 select-none shrink-0">
       {/* Brand & Title */}
@@ -34,7 +39,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
         <div className="flex items-center gap-2">
           <span className="text-slate-100 font-bold text-xs tracking-wider uppercase font-mono whitespace-nowrap">
-            CS2 CompReady
+            CS2 CompReady v1.5
+          </span>
+          <span
+            className={`hidden md:flex text-[10px] font-mono items-center gap-1 px-1.5 py-0.5 rounded border whitespace-nowrap ${
+              isLaptop
+                ? 'text-sky-300 bg-sky-500/10 border-sky-500/25'
+                : 'text-violet-300 bg-violet-500/10 border-violet-500/25'
+            }`}
+            title="Определяется автоматически через WMI (Win32_SystemEnclosure -> ChassisTypes)"
+          >
+            {isLaptop ? <Laptop className="w-3 h-3" /> : <Monitor className="w-3 h-3" />}
+            <span>{modeText}</span>
           </span>
           <span className="hidden xl:flex text-[10px] text-emerald-400/90 font-mono items-center gap-1 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
             <ShieldCheck className="w-3 h-3" />

@@ -8,7 +8,10 @@ import {
   MousePollingResult,
 } from '../../types';
 import { computeMousePollingStats } from '../../services/systemDetector';
-import { buildQuickCleanTempPowerShell } from '../../data/optimizationScript';
+import {
+  buildQuickCleanTempPowerShell,
+  buildPreMatchCleanerPowerShell,
+} from '../../data/optimizationScript';
 import { DriverCenterBlock } from '../DriverCenterBlock';
 import {
   Cpu,
@@ -28,7 +31,12 @@ import {
   Save,
   Gauge,
   Copy,
+  AlertTriangle,
+  Monitor,
 } from 'lucide-react';
+
+// Fallback icon alias in case lucide doesn't export Broom in this version
+const CleanIcon = Trash2;
 
 interface PcOptimizePanelProps {
   specs: HardwareSpecs;
@@ -46,13 +54,15 @@ interface PcOptimizePanelProps {
   onOpenExecutionLogs: () => void;
   onStartOptimization: () => void;
   onRevertSettings: () => void;
-  onDownloadWindowsBundle: () => void;
   onLaunchCS2AndExit: () => void;
   onSaveAndExit: () => void;
   tempCleanedMb: number | null;
   onQuickCleanTemp: () => void;
+  preMatchResult: { freedMb: number; heavyAppsNote: string } | null;
+  onRunPreMatchClean: () => void;
   mouseAccelDisabled: boolean;
   onToggleMouseAccel: () => void;
+  onLog: (msg: string) => void;
 }
 
 export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
@@ -71,17 +81,20 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
   onOpenExecutionLogs,
   onStartOptimization,
   onRevertSettings,
-  onDownloadWindowsBundle,
   onLaunchCS2AndExit,
   onSaveAndExit,
   tempCleanedMb,
   onQuickCleanTemp,
+  preMatchResult,
+  onRunPreMatchClean,
   mouseAccelDisabled,
   onToggleMouseAccel,
+  onLog,
 }) => {
   const [isTestingMouse, setIsTestingMouse] = useState(false);
   const [liveMouseSamples, setLiveMouseSamples] = useState(0);
   const [copiedCleanPs, setCopiedCleanPs] = useState(false);
+  const [copiedPreMatchPs, setCopiedPreMatchPs] = useState(false);
   const mouseTimestampsRef = useRef<number[]>([]);
   const mouseTimerRef = useRef<number | null>(null);
 
@@ -125,8 +138,52 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
     setTimeout(() => setCopiedCleanPs(false), 1800);
   };
 
+  const copyPreMatchPs = () => {
+    navigator.clipboard.writeText(buildPreMatchCleanerPowerShell());
+    setCopiedPreMatchPs(true);
+    onLog('[Чистый старт] Скопирована PowerShell-команда очистки кэша шейдеров (D3DSCache, NVIDIA DXCache/GLCache, AMD DxCache) и %TEMP%.');
+    setTimeout(() => setCopiedPreMatchPs(false), 1800);
+  };
+
   return (
     <div className="space-y-4">
+      {/* Desktop XMP/EXPO + Discrete GPU Cable Diagnostic Notice */}
+      {!specs.isLaptop && (
+        <div
+          className={`rounded-xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            specs.xmpNeedsAttentionDesktop
+              ? 'bg-amber-950/20 border-amber-500/45'
+              : 'bg-[#12151d] border-violet-500/30'
+          }`}
+        >
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-100">
+              {specs.xmpNeedsAttentionDesktop ? (
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              ) : (
+                <Monitor className="w-4 h-4 text-violet-400 shrink-0" />
+              )}
+              <span>
+                Проверка стационарного ПК: XMP / EXPO памяти и подключение кабеля монитора
+              </span>
+            </div>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              {specs.xmpNeedsAttentionDesktop
+                ? `Внимание: ОЗУ работает на базовой частоте JEDEC (${specs.ramSpeedMhz} MHz вместо ${specs.ramRatedSpeedMhz || 'паспортной'}). Включите XMP / EXPO в BIOS! `
+                : `Статус XMP / EXPO: ${specs.bios.xmpExpoStatus}. `}
+              Убедитесь, что кабель монитора (DisplayPort / HDMI) подключён напрямую в{' '}
+              <strong className="text-slate-200">дискретную видеокарту</strong>, а не в разъём материнской платы.
+            </p>
+          </div>
+          <button
+            onClick={onOpenAIModal}
+            className="px-3 py-1.5 rounded-lg bg-[#1a202d] hover:bg-[#242c3e] text-amber-300 border border-amber-500/30 text-xs font-semibold shrink-0 cursor-pointer"
+          >
+            Гид по BIOS (XMP/ReBAR)
+          </button>
+        </div>
+      )}
+
       {/* 1. WMI / BIOS Diagnostics + AI Analysis */}
       <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -137,7 +194,7 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
               {specs.source === 'windows_report'
-                ? 'Данные считаны с вашего Windows ПК (WMI / SMBIOS)'
+                ? `Данные считаны с вашего Windows ПК (${specs.deviceModeLabel || 'WMI / SMBIOS'})`
                 : 'Предварительные данные браузера — нажмите «Считать WMI / BIOS» для точного анализа'}
             </p>
           </div>
@@ -290,7 +347,44 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
         </div>
       </div>
 
-      {/* 2. Quick Clean (%temp%) + Mouse Acceleration 1:1 */}
+      {/* 2. Pre-Match Cleaner Card + Quick Clean (%temp%) + Mouse Acceleration 1:1 */}
+      <div className="bg-[#12151d] border border-cyan-500/35 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <h3 className="text-sm font-bold text-cyan-300 flex items-center gap-2">
+            <CleanIcon className="w-4 h-4 text-cyan-400" />
+            <span>🧹 Чистый старт перед матчем (Pre-Match Cleaner)</span>
+          </h3>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Очищает <code className="text-cyan-200 font-mono">D3DSCache</code>,{' '}
+            <code className="text-cyan-200 font-mono">NVIDIA\DXCache / GLCache</code>,{' '}
+            <code className="text-cyan-200 font-mono">AMD\DxCache</code>,{' '}
+            <code className="text-cyan-200 font-mono">%TEMP%</code>, Standby List ОЗУ, сбрасывает DNS-кэш и проверяет открытые браузеры/торренты.
+          </p>
+          {preMatchResult && (
+            <p className="text-[11px] font-mono text-emerald-400">
+              ✓ Очищено ~{preMatchResult.freedMb.toFixed(1)} МБ кэша шейдеров/TEMP и Standby RAM · {preMatchResult.heavyAppsNote}
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={copyPreMatchPs}
+            className="p-2 rounded-lg bg-[#161c28] hover:bg-[#1f283a] text-slate-300 border border-[#273147] cursor-pointer flex items-center gap-1 text-[11px] font-mono"
+            title="Копировать PowerShell-команду Чистого старта"
+          >
+            {copiedPreMatchPs ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>PS1</span>
+          </button>
+          <button
+            onClick={onRunPreMatchClean}
+            className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+          >
+            Чистый старт перед матчем
+          </button>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
@@ -346,12 +440,14 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
         </div>
       </div>
 
-      {/* 3. Smart Driver Center */}
+      {/* 3. Smart Device (VID), Utilities & Winget Update Center */}
       <DriverCenterBlock
+        specs={specs}
         driverState={driverState}
         hasWindowsReport={specs.source === 'windows_report'}
         onOpenImportModal={onOpenImportModal}
         onOpenScriptExport={onOpenScriptExport}
+        onLog={onLog}
       />
 
       {/* 4. Main Full PC Optimization (Restore Point Checkpoint-Computer + 5 Steps + Revert) */}
@@ -363,7 +459,7 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
               <span>Полная оптимизация компьютера (Точка восстановления Windows + 5 шагов)</span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Сначала создаёт Точку восстановления Windows (<code className="text-slate-300 font-mono">Checkpoint-Computer</code>) и бэкап реестра, затем применяет все безопасные твики.
+              Сначала создаёт Точку восстановления Windows (<code className="text-slate-300 font-mono">Checkpoint-Computer</code>) и бэкап <code className="text-slate-300 font-mono">C:\CS2CompReady\Backups\restore.reg</code>, затем применяет все безопасные твики.
             </p>
           </div>
 
@@ -482,18 +578,6 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             </button>
           )}
         </div>
-
-        {isCompleted && (
-          <div className="pt-1 flex justify-end">
-            <button
-              onClick={onDownloadWindowsBundle}
-              className="text-xs font-mono text-amber-400 hover:text-amber-300 underline cursor-pointer flex items-center gap-1"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Скачать готовый пакет для ПК (CS2_CompReady_Windows_Suite.zip)</span>
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );

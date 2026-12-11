@@ -64,7 +64,7 @@ export const Cs2ConfigModal: React.FC<Cs2ConfigModalProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'cs2_compready_autoexec.cfg';
+    a.download = 'autoexec.cfg';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

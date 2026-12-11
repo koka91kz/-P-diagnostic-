@@ -11,6 +11,7 @@ namespace CS2CompReady.Services
     public sealed class AutoBoostConfig
     {
         public bool AutoBoostOnGameLaunch { get; set; }
+        public bool AntiLagGuardEnabled { get; set; } = true;
     }
 
     public sealed class GameAutoBoostService : IDisposable
@@ -20,11 +21,16 @@ namespace CS2CompReady.Services
         private Timer? _pollTimer;
         private int _isChecking;
         private bool _boostActiveForGame;
+        private bool _antiLagPausedUpdates;
+        private List<string> _pausedServices = new();
         private string? _savedOriginalSchemeGuid;
         private string _activeGameName = "";
+        private bool _isLaptopDevice;
 
         public bool IsEnabled { get; private set; }
+        public bool AntiLagGuardEnabled { get; private set; } = true;
         public bool IsCurrentlyBoosted => _boostActiveForGame;
+        public bool IsAntiLagGuardActive => _antiLagPausedUpdates;
         public string ActiveGameName => _activeGameName;
 
         public event Action<string>? StatusLog;
@@ -33,6 +39,17 @@ namespace CS2CompReady.Services
         public GameAutoBoostService()
         {
             LoadConfig();
+            try
+            {
+                var (_, isLaptop) = HardwareDiagnosticService.DetectChassisMode();
+                _isLaptopDevice = isLaptop;
+            }
+            catch { }
+        }
+
+        public void SetDeviceIsLaptop(bool isLaptop)
+        {
+            _isLaptopDevice = isLaptop;
         }
 
         public void LoadConfig()
@@ -42,8 +59,28 @@ namespace CS2CompReady.Services
                 if (File.Exists(_configPath))
                 {
                     var cfg = JsonSerializer.Deserialize<AutoBoostConfig>(File.ReadAllText(_configPath));
-                    if (cfg != null) IsEnabled = cfg.AutoBoostOnGameLaunch;
+                    if (cfg != null)
+                    {
+                        IsEnabled = cfg.AutoBoostOnGameLaunch;
+                        AntiLagGuardEnabled = cfg.AntiLagGuardEnabled;
+                    }
                 }
+            }
+            catch { }
+        }
+
+        private void SaveConfig()
+        {
+            try
+            {
+                AppInstallService.EnsureDirectories();
+                File.WriteAllText(
+                    _configPath,
+                    JsonSerializer.Serialize(new AutoBoostConfig
+                    {
+                        AutoBoostOnGameLaunch = IsEnabled,
+                        AntiLagGuardEnabled = AntiLagGuardEnabled
+                    }, new JsonSerializerOptions { WriteIndented = true }));
             }
             catch { }
         }
@@ -51,24 +88,52 @@ namespace CS2CompReady.Services
         public void SetEnabled(bool enabled)
         {
             IsEnabled = enabled;
-            try
-            {
-                AppInstallService.EnsureDirectories();
-                File.WriteAllText(
-                    _configPath,
-                    JsonSerializer.Serialize(new AutoBoostConfig { AutoBoostOnGameLaunch = enabled }, new JsonSerializerOptions { WriteIndented = true }));
-            }
-            catch { }
+            SaveConfig();
 
-            if (enabled)
+            if (enabled || AntiLagGuardEnabled)
             {
-                StartMonitoring();
-                StatusLog?.Invoke("[Авто-буст] Мониторинг запуска cs2.exe и игр включён (проверка каждые 3 сек, ~0% CPU).");
+                if (enabled)
+                {
+                    StartMonitoring();
+                    StatusLog?.Invoke("[Авто-буст] Мониторинг запуска cs2.exe и игр включён (проверка каждые 3 сек, ~0% CPU).");
+                }
+                else
+                {
+                    // Если сам авто-буст выключен, но Anti-Lag Guard оставлен — останавливаем буст питания при активной игре
+                    if (_boostActiveForGame) RestoreAfterGameExit();
+                    if (!AntiLagGuardEnabled) StopMonitoring(restoreIfActive: true);
+                    StatusLog?.Invoke("[Авто-буст] Автоматический буст питания/ОЗУ при запуске игр выключен.");
+                }
             }
             else
             {
                 StopMonitoring(restoreIfActive: true);
-                StatusLog?.Invoke("[Авто-буст] Автоматический буст при запуске игр выключен.");
+                StatusLog?.Invoke("[Авто-буст] Автоматический буст и Anti-Lag Guard выключены.");
+            }
+            StateChanged?.Invoke();
+        }
+
+        public void SetAntiLagGuardEnabled(bool enabled)
+        {
+            AntiLagGuardEnabled = enabled;
+            SaveConfig();
+
+            if (enabled)
+            {
+                StartMonitoring();
+                StatusLog?.Invoke("[Anti-Lag Guard] Защита от обновлений Windows (wuauserv + BITS) во время матча ВКЛЮЧЕНА.");
+            }
+            else
+            {
+                if (_antiLagPausedUpdates)
+                {
+                    ResumeWindowsUpdates();
+                }
+                if (!IsEnabled)
+                {
+                    StopMonitoring(restoreIfActive: true);
+                }
+                StatusLog?.Invoke("[Anti-Lag Guard] Блокировка обновлений во время матча выключена.");
             }
             StateChanged?.Invoke();
         }
@@ -84,15 +149,21 @@ namespace CS2CompReady.Services
             try { _pollTimer?.Dispose(); } catch { }
             _pollTimer = null;
 
-            if (restoreIfActive && _boostActiveForGame)
+            if (restoreIfActive)
             {
-                RestoreNormalPowerScheme();
+                if (_boostActiveForGame) RestoreAfterGameExit();
+                if (_antiLagPausedUpdates) ResumeWindowsUpdates();
             }
+        }
+
+        public void RestoreAllOnAppExit()
+        {
+            StopMonitoring(restoreIfActive: true);
         }
 
         private void CheckProcessesTick()
         {
-            if (!IsEnabled) return;
+            if (!IsEnabled && !AntiLagGuardEnabled) return;
             if (Interlocked.Exchange(ref _isChecking, 1) == 1) return;
 
             try
@@ -130,17 +201,33 @@ namespace CS2CompReady.Services
                 {
                     try
                     {
-                        if (!_boostActiveForGame)
+                        if (IsEnabled && !_boostActiveForGame)
                         {
                             _savedOriginalSchemeGuid = CaptureCurrentPowerSchemeGuid();
-                            _opt.ApplyPowerPlanAndUnparkCores();
+                            bool cap99 = false;
+                            if (_isLaptopDevice)
+                            {
+                                double? temp = HardwareDiagnosticService.ReadCpuTempQuick();
+                                if (temp.HasValue && temp.Value >= 90.0)
+                                {
+                                    cap99 = true;
+                                    StatusLog?.Invoke($"[Тепловой контроль] Ноутбук: температура CPU {temp.Value:F0}°C >= 90°C -> включено ограничение 99% PROCTHROTTLEMAX.");
+                                }
+                            }
+                            _opt.ApplyPowerPlanAndUnparkCores(_isLaptopDevice, cap99);
                             _opt.CleanMemoryStandbyList(Array.Empty<string>());
                             _boostActiveForGame = true;
                             _activeGameName = foundName;
 
                             try { foundProc.PriorityClass = ProcessPriorityClass.High; } catch { }
-                            StatusLog?.Invoke($"[Авто-буст] Обнаружен запуск {foundName}: включена «Максимальная производительность» + очищен кэш ОЗУ.");
+                            StatusLog?.Invoke($"[Авто-буст] Обнаружен запуск {foundName}: включён игровой режим питания ({(_isLaptopDevice ? "Ноутбук" : "ПК")}), повышен приоритет и очищен кэш ОЗУ.");
                             StateChanged?.Invoke();
+                        }
+
+                        if (AntiLagGuardEnabled && !_antiLagPausedUpdates)
+                        {
+                            _activeGameName = string.IsNullOrWhiteSpace(_activeGameName) ? foundName : _activeGameName;
+                            PauseWindowsUpdates(foundName);
                         }
                     }
                     finally
@@ -148,9 +235,16 @@ namespace CS2CompReady.Services
                         foundProc.Dispose();
                     }
                 }
-                else if (_boostActiveForGame)
+                else
                 {
-                    RestoreNormalPowerScheme();
+                    if (_boostActiveForGame)
+                    {
+                        RestoreAfterGameExit();
+                    }
+                    if (_antiLagPausedUpdates)
+                    {
+                        ResumeWindowsUpdates();
+                    }
                 }
             }
             catch { }
@@ -160,7 +254,31 @@ namespace CS2CompReady.Services
             }
         }
 
-        private void RestoreNormalPowerScheme()
+        private void PauseWindowsUpdates(string gameName)
+        {
+            var stopped = _opt.PauseWindowsUpdateServices();
+            _pausedServices = stopped;
+            _antiLagPausedUpdates = true;
+            if (stopped.Count > 0)
+                StatusLog?.Invoke($"[Anti-Lag Guard] {gameName} запущен — службы обновлений Windows ({string.Join(", ", stopped)}) поставлены на паузу на время матча.");
+            else
+                StatusLog?.Invoke($"[Anti-Lag Guard] {gameName} запущен — службы Windows Update уже неактивны (сеть свободна).");
+            StateChanged?.Invoke();
+        }
+
+        private void ResumeWindowsUpdates()
+        {
+            var toResume = _pausedServices.Count > 0
+                ? _pausedServices.ToArray()
+                : new[] { "wuauserv", "BITS" };
+            _opt.ResumeWindowsUpdateServices(toResume);
+            _pausedServices.Clear();
+            _antiLagPausedUpdates = false;
+            StatusLog?.Invoke("[Anti-Lag Guard] Игра закрыта — службы Windows Update (wuauserv / BITS) запущены обратно.");
+            StateChanged?.Invoke();
+        }
+
+        private void RestoreAfterGameExit()
         {
             string closedGame = _activeGameName;
             _boostActiveForGame = false;
@@ -208,7 +326,7 @@ namespace CS2CompReady.Services
 
         public void Dispose()
         {
-            StopMonitoring(restoreIfActive: false);
+            StopMonitoring(restoreIfActive: true);
         }
     }
 }

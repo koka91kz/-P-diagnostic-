@@ -32,11 +32,11 @@ namespace CS2CompReady.Windows
         private readonly TextBox _txtRecommendations;
         private readonly TextBox _txtActionLog;
 
-        // Панель прогноза FPS на ПК
-        private readonly Border _borderFpsCard;
-        private readonly TextBlock _txtFpsMain;
-        private readonly TextBlock _txtFpsSub;
-        private readonly TextBlock _txtFpsHardware;
+        // Панель честного статуса оптимизации и железа ПК
+        private readonly Border _borderStatusCard;
+        private readonly TextBlock _txtOptSummaryMain;
+        private readonly TextBlock _txtOptSummarySub;
+        private readonly TextBlock _txtOptSummaryHw;
 
         // Чекбоксы автонастройки игры
         private readonly CheckBox _chkHighGpu;
@@ -63,7 +63,7 @@ namespace CS2CompReady.Windows
             _net = net;
             _onLog = onLog ?? (_ => { });
 
-            Title = "CS2 CompReady // BUSTGAME 🚀 — Игры, прогноз FPS и приоритет Steam/Discord";
+            Title = "CS2 CompReady Engine v1.5 // BUSTGAME 🚀 — Автопоиск игр и приоритет Steam/Discord";
             Width = 1040;
             Height = 740;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -82,14 +82,14 @@ namespace CS2CompReady.Windows
             var titleStack = new StackPanel();
             titleStack.Children.Add(new TextBlock
             {
-                Text = "🚀 BUSTGAME — ИГРЫ, ПРОГНОЗ FPS И ПРИОРИТЕТ STEAM / DISCORD",
+                Text = "🚀 BUSTGAME — АВТОПОИСК ИГР, ДИСКРЕТНАЯ GPU И ПРИОРИТЕТ STEAM / DISCORD",
                 Foreground = new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24)),
                 FontWeight = FontWeights.Bold,
                 FontSize = 15
             });
             titleStack.Children.Add(new TextBlock
             {
-                Text = "Автопоиск игр на ПК, точный расчёт FPS под ваш процессор и видеокарту + максимальный приоритет игры над Steam и Discord.",
+                Text = "Автопоиск игр на ПК, привязка дискретной GPU, отключение FSO, QoS DSCP 46 и приоритет игры над Steam и Discord.",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
                 FontSize = 11.5,
                 Margin = new Thickness(0, 3, 0, 0)
@@ -227,8 +227,8 @@ namespace CS2CompReady.Windows
             Grid.SetRow(infoHeader, 0);
             rightGrid.Children.Add(infoHeader);
 
-            // 1: Карточка расчёта FPS для характеристик данного ПК
-            _borderFpsCard = new Border
+            // 1: Карточка реального состояния оптимизации и железа ПК
+            _borderStatusCard = new Border
             {
                 Background = new SolidColorBrush(Color.FromRgb(0x0C, 0x14, 0x22)),
                 BorderBrush = new SolidColorBrush(Color.FromRgb(0x1E, 0x3A, 0x5F)),
@@ -238,15 +238,15 @@ namespace CS2CompReady.Windows
                 Margin = new Thickness(0, 0, 0, 8),
                 Visibility = Visibility.Collapsed
             };
-            var fpsStack = new StackPanel();
-            _txtFpsMain = new TextBlock
+            var statusStack = new StackPanel();
+            _txtOptSummaryMain = new TextBlock
             {
-                Text = "📊 Расчёт производительности...",
+                Text = "📊 Проверка параметров оптимизации...",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)),
                 FontWeight = FontWeights.Bold,
                 FontSize = 12
             };
-            _txtFpsSub = new TextBlock
+            _txtOptSummarySub = new TextBlock
             {
                 Text = "",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x34, 0xD3, 0x99)),
@@ -254,7 +254,7 @@ namespace CS2CompReady.Windows
                 FontSize = 11,
                 Margin = new Thickness(0, 3, 0, 0)
             };
-            _txtFpsHardware = new TextBlock
+            _txtOptSummaryHw = new TextBlock
             {
                 Text = "",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
@@ -262,12 +262,12 @@ namespace CS2CompReady.Windows
                 Margin = new Thickness(0, 2, 0, 0),
                 TextWrapping = TextWrapping.Wrap
             };
-            fpsStack.Children.Add(_txtFpsMain);
-            fpsStack.Children.Add(_txtFpsSub);
-            fpsStack.Children.Add(_txtFpsHardware);
-            _borderFpsCard.Child = fpsStack;
-            Grid.SetRow(_borderFpsCard, 1);
-            rightGrid.Children.Add(_borderFpsCard);
+            statusStack.Children.Add(_txtOptSummaryMain);
+            statusStack.Children.Add(_txtOptSummarySub);
+            statusStack.Children.Add(_txtOptSummaryHw);
+            _borderStatusCard.Child = statusStack;
+            Grid.SetRow(_borderStatusCard, 1);
+            rightGrid.Children.Add(_borderStatusCard);
 
             // 2: Рекомендации
             _txtRecommendations = new TextBox
@@ -531,8 +531,6 @@ namespace CS2CompReady.Windows
                 Grid.SetColumn(iconTxt, 0);
                 row.Children.Add(iconTxt);
 
-                var fpsEst = GameFpsEstimatorService.EstimateGameFps(game, _specs);
-
                 var info = new StackPanel();
                 info.Children.Add(new TextBlock
                 {
@@ -551,7 +549,7 @@ namespace CS2CompReady.Windows
                 });
                 info.Children.Add(new TextBlock
                 {
-                    Text = $"⚡ Сток: ~{fpsEst.StockAverageFps} → Буст: ~{fpsEst.BoostedAverageFps} FPS (+{fpsEst.GainPercent}%)",
+                    Text = $"GPU: {(game.HasDiscreteGpuFlag ? "✓" : "—")} · CPU: {(game.HasHighCpuPriority ? "✓" : "—")} · FSO Off: {(game.HasFsoDisabled ? "✓" : "—")}",
                     Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)),
                     FontSize = 10.5,
                     FontWeight = FontWeights.SemiBold,
@@ -597,7 +595,7 @@ namespace CS2CompReady.Windows
                 _txtSelectedTitle.Text = "Выберите игру слева или добавьте свою (.exe)";
                 _txtSelectedPath.Text = "Путь: —";
                 _txtSelectedStatus.Text = "Статус: нет выбранной игры";
-                _borderFpsCard.Visibility = Visibility.Collapsed;
+                _borderStatusCard.Visibility = Visibility.Collapsed;
                 _txtRecommendations.Text = "Нажмите «+ Добавить игру (.exe)», чтобы добавить любую игру с вашего ПК.";
                 _btnRemoveCustom.Visibility = Visibility.Collapsed;
                 _chkCs2Autoexec.Visibility = Visibility.Collapsed;
@@ -613,12 +611,10 @@ namespace CS2CompReady.Windows
                 ? Color.FromRgb(0x10, 0xB9, 0x81)
                 : Color.FromRgb(0xF5, 0x9E, 0x0B));
 
-            // Отображение точного расчёта FPS для железа ПК
-            var fpsEst = GameFpsEstimatorService.EstimateGameFps(game, _specs);
-            _borderFpsCard.Visibility = Visibility.Visible;
-            _txtFpsMain.Text = $"📊 СТОК: ~{fpsEst.StockAverageFps} FPS (1% Low: ~{fpsEst.Stock1PercentLow})  →  ПОСЛЕ БУСТА: ~{fpsEst.BoostedAverageFps} FPS (1% Low: ~{fpsEst.Boosted1PercentLow})  •  +{fpsEst.GainPercent}%";
-            _txtFpsSub.Text = $"{fpsEst.StatusBadge}  •  Рекомендованный пресет: {fpsEst.RecommendedPreset}";
-            _txtFpsHardware.Text = $"Железо: {_specs?.Cpu ?? "CPU"}  •  {_specs?.Gpu ?? "GPU"}  •  {_specs?.RamTotalGb ?? 16} GB RAM\n{fpsEst.BottleneckAnalysis}";
+            _borderStatusCard.Visibility = Visibility.Visible;
+            _txtOptSummaryMain.Text = $"🎮 Флаги Windows: GPU High {(game.HasDiscreteGpuFlag ? "✓" : "✕")}  |  CPU High {(game.HasHighCpuPriority ? "✓" : "✕")}  |  FSO Off {(game.HasFsoDisabled ? "✓" : "✕")}  |  QoS DSCP 46 {(game.HasQosPriority ? "✓" : "—")}";
+            _txtOptSummarySub.Text = $"{(_specs?.DeviceModeLabel ?? "ПК")}  •  Свободно ОЗУ: {(_specs?.RamFreeGb ?? 0):F1} / {(_specs?.RamTotalGb ?? 16)} GB  •  Экран: {(_specs?.ScreenRefreshRateHz ?? 60)} Hz";
+            _txtOptSummaryHw.Text = $"Система: {_specs?.Cpu ?? "CPU"}  •  {_specs?.Gpu ?? "GPU"}  •  Питание: {_specs?.ActivePowerSchemeName ?? "—"}";
 
             _txtRecommendations.Text = _gameService.GetRecommendedGuide(game, _specs, _net);
             _chkCs2Autoexec.Visibility = game.IsCs2 ? Visibility.Visible : Visibility.Collapsed;

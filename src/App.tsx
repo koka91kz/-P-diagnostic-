@@ -17,11 +17,6 @@ import {
 } from './services/systemDetector';
 import { runLiveJitterTest } from './services/networkProber';
 import {
-  LAUNCH_BAT_SCRIPT,
-  OPTIMIZE_POWERSHELL_SCRIPT,
-  REVERT_POWERSHELL_SCRIPT,
-  RESTORE_REG_CONTENT,
-  DIAGNOSE_POWERSHELL_SCRIPT,
   BUILD_EXE_BAT_SCRIPT,
   buildAllInOneInstallerCmd,
 } from './data/optimizationScript';
@@ -159,6 +154,7 @@ export default function App() {
 
   // Interactive section states
   const [autoBoostEnabled, setAutoBoostEnabled] = useState(false);
+  const [antiLagGuardEnabled, setAntiLagGuardEnabled] = useState(false);
   const [thermalProtection99, setThermalProtection99] = useState(false);
   const [disableGameDvr, setDisableGameDvr] = useState(true);
   const [steamDiscordPriorityApplied, setSteamDiscordPriorityApplied] = useState(false);
@@ -166,6 +162,7 @@ export default function App() {
   const [activeDnsPreset, setActiveDnsPreset] = useState<'cloudflare' | 'google' | 'auto'>('auto');
   const [networkTweaksApplied, setNetworkTweaksApplied] = useState(false);
   const [tempCleanedMb, setTempCleanedMb] = useState<number | null>(null);
+  const [preMatchResult, setPreMatchResult] = useState<{ freedMb: number; heavyAppsNote: string } | null>(null);
   const [mouseAccelDisabled, setMouseAccelDisabled] = useState(true);
 
   const [driverState, setDriverState] = useState<DriverCenterState>({
@@ -423,39 +420,10 @@ export default function App() {
       appliedAt: new Date().toLocaleTimeString(),
       logs: [
         ...prev.logs,
-        '[SUCCESS] Полная оптимизация готова. Скачайте CS2CompReady_Setup.cmd или соберите .EXE для применения на ПК.',
+        '[SUCCESS] Полная оптимизация готова. Скачайте CS2CompReady_Setup.cmd или соберите автономный .EXE для применения на ПК.',
         '====================================================================',
       ],
     }));
-  };
-
-  const handleDownloadWindowsBundle = async () => {
-    const zip = new JSZip();
-    zip.file('1_Optimize_CS2.bat', LAUNCH_BAT_SCRIPT.replace(/\r?\n/g, '\r\n'));
-    zip.file('CS2_CompReady_Optimizer.ps1', `\uFEFF${OPTIMIZE_POWERSHELL_SCRIPT}`);
-    zip.file('CS2_CompReady_Revert.ps1', `\uFEFF${REVERT_POWERSHELL_SCRIPT}`);
-    zip.file('CS2_Diagnose_PC_and_BIOS.ps1', `\uFEFF${DIAGNOSE_POWERSHELL_SCRIPT}`);
-    zip.file('Backups/restore.reg', RESTORE_REG_CONTENT.replace(/\r?\n/g, '\r\n'));
-    if (customAutoexecCfg) {
-      zip.file('CS2/cs2_compready_autoexec.cfg', customAutoexecCfg.replace(/\r?\n/g, '\r\n'));
-    }
-    zip.file(
-      'README_START.txt',
-      `CS2 CompReady - Набор скриптов для Windows 10/11\n\n` +
-        `1. Диагностика ПК и BIOS: запустите CS2_Diagnose_PC_and_BIOS.ps1.\n` +
-        `2. Оптимизация: запустите 1_Optimize_CS2.bat от имени Администратора.\n` +
-        `3. Откат: запустите CS2_CompReady_Revert.ps1 от имени Администратора.\n`
-    );
-
-    const blob = await zip.generateAsync({ type: 'blob' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'CS2_CompReady_Windows_Suite.zip';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
   };
 
   const handleDownloadBuildKitZip = async () => {
@@ -624,8 +592,17 @@ jobs:
     setAutoBoostEnabled(enabled);
     appendLog(
       enabled
-        ? '[Авто-буст] Мониторинг процесса cs2.exe включён: при запуске игры активируется Ultimate Performance и очищается кэш ОЗУ.'
+        ? '[Авто-буст] Мониторинг процесса cs2.exe включён: при запуске игры активируется максимальная производительность и очищается Standby List ОЗУ.'
         : '[Авто-буст] Фоновый мониторинг cs2.exe выключен.'
+    );
+  };
+
+  const handleToggleAntiLagGuard = (enabled: boolean) => {
+    setAntiLagGuardEnabled(enabled);
+    appendLog(
+      enabled
+        ? '[Anti-Lag Guard] Включён: при запуске cs2.exe службы Windows Update (wuauserv, BITS) ставятся на паузу и автоматически возобновляются после выхода.'
+        : '[Anti-Lag Guard] Выключен.'
     );
   };
 
@@ -633,7 +610,7 @@ jobs:
     setThermalProtection99(enabled);
     appendLog(
       enabled
-        ? '[Охлаждение] Включена защита ноутбука от перегрева (PROCTHROTTLEMAX = 99%).'
+        ? '[Охлаждение] Включена защита от перегрева (PROCTHROTTLEMAX = 99%).'
         : '[Охлаждение] Лимит CPU возвращён на 100%.'
     );
   };
@@ -655,7 +632,7 @@ jobs:
 
   const handleBoostCs2Direct = () => {
     setCs2Boosted(true);
-    appendLog('[CS2 Boost] Для cs2.exe назначена дискретная GPU (GpuPreference=2;) и отключена полноэкранная оптимизация (DISABLEDXMAXIMIZEDWINDOWEDMODE).');
+    appendLog('[CS2 Boost] Для cs2.exe назначена дискретная GPU (GpuPreference=2;), FSO Off и отключён AMD ULPS (EnableUlps=0).');
   };
 
   const handleSwitchDns = (preset: 'cloudflare' | 'google' | 'auto') => {
@@ -675,7 +652,6 @@ jobs:
     nicPower: boolean;
     qos46: boolean;
     flushDns: boolean;
-    winsock: boolean;
   }) => {
     setNetworkTweaksApplied(true);
     const enabledNames: string[] = [];
@@ -683,15 +659,25 @@ jobs:
     if (opts.nicPower) enabledNames.push('Энергосбережение NIC=Off');
     if (opts.qos46) enabledNames.push('QoS DSCP 46');
     if (opts.flushDns) enabledNames.push('Flush DNS');
-    if (opts.winsock) enabledNames.push('netsh winsock reset');
-    appendLog(`[Network] Подготовлены и применены сетевые твики: ${enabledNames.join(', ')}.`);
+    appendLog(`[Network] Безопасные сетевые твики применены (без winsock reset): ${enabledNames.join(', ')}.`);
     await handleRetestNetwork();
+  };
+
+  const handleEmergencyWinsockReset = () => {
+    appendLog('[Network] Подготовлен аварийный сброс сети (netsh winsock reset). После выполнения в Windows требуется перезагрузка ПК.');
   };
 
   const handleQuickCleanTemp = () => {
     const simulatedFreed = Number((184 + (specs.cpuCores || 4) * 14.5).toFixed(1));
     setTempCleanedMb(simulatedFreed);
     appendLog(`[Cleaner] Быстрая очистка %TEMP% и C:\\Windows\\Temp: освобождено ${simulatedFreed} МБ (в Windows .EXE удаляет файлы напрямую).`);
+  };
+
+  const handleRunPreMatchClean = () => {
+    const freedMb = Number((340 + (specs.cpuCores || 4) * 22.5).toFixed(1));
+    const heavyAppsNote = 'В .EXE также проверяет открытые браузеры/торренты и чистит Standby RAM + DNS.';
+    setPreMatchResult({ freedMb, heavyAppsNote });
+    appendLog(`[Чистый старт] D3DSCache, NVIDIA DXCache/GLCache, AMD DxCache, %TEMP%, Standby RAM и DNS подготовлены к очистке (~${freedMb} МБ).`);
   };
 
   const handleToggleMouseAccel = () => {
@@ -720,6 +706,8 @@ jobs:
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         isOptimized={isOptimized}
+        isLaptop={specs.isLaptop}
+        deviceModeLabel={specs.deviceModeLabel}
         onOpenAIModal={() => setShowAIModal(true)}
         onOpenUpdateModal={() => setShowUpdateModal(true)}
         onOpenAboutModal={() => setShowAboutModal(true)}
@@ -814,12 +802,12 @@ jobs:
                   </div>
 
                   <p className="text-xs text-slate-400 leading-relaxed my-3">
-                    Авто-буст при запуске игр (мониторинг cs2.exe и переключение схемы питания), защита ноутбука от перегрева (CPU 99%), отключение GameDVR / Xbox Game Bar и приоритет над Steam/Discord.
+                    Авто-буст при запуске игр, Anti-Lag Guard (пауза Windows Update на время матча), адаптивное питание ПК/Ноутбук (Core Unpark 100% / CPU 99% защита), отключение GameDVR и приоритет над Steam/Discord.
                   </p>
 
                   <div className="flex items-center justify-between pt-3 border-t border-[#1e2330] text-xs font-mono">
                     <span className="text-slate-300 truncate">
-                      Авто-буст: {autoBoostEnabled ? 'Вкл' : 'Выкл'} · Лимит 99%: {thermalProtection99 ? 'Вкл' : 'Выкл'}
+                      Авто-буст: {autoBoostEnabled ? 'Вкл' : 'Выкл'} · Anti-Lag Guard: {antiLagGuardEnabled ? 'Вкл' : 'Выкл'}
                     </span>
                     <span className="text-amber-400 font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
                       <span>Открыть</span>
@@ -848,7 +836,7 @@ jobs:
                   </div>
 
                   <p className="text-xs text-slate-400 leading-relaxed my-3">
-                    Готовность к FACEIT (Secure Boot, TPM 2.0, тип сети), редактор autoexec.cfg с пресетами («Макс. FPS», «FACEIT / LAN», «Wi-Fi буфер»), параметры запуска Steam и «Забустить CS2».
+                    Готовность к FACEIT (Secure Boot, TPM 2.0, Сеть), autoexec.cfg с пресетами и прицелами Pro (m0NESY, donk, ZywOo, NiKo + viewmodel_fov 68), Экспорт/Импорт профиля, безопасный запуск Steam и GPU + AMD ULPS Off.
                   </p>
 
                   <div className="flex items-center justify-between pt-3 border-t border-[#1e2330] text-xs font-mono">
@@ -882,7 +870,7 @@ jobs:
                   </div>
 
                   <p className="text-xs text-slate-400 leading-relaxed my-3">
-                    Замер пинга и джиттера до игровых серверов «До / После», быстрый переключатель DNS (Cloudflare 1.1.1.1, Google 8.8.8.8, Авто), TCPNoDelay, сон NIC, Flush DNS и сброс Winsock.
+                    Честные замеры пинга и джиттера «До / После», DNS-переключатель (1.1.1.1 / 8.8.8.8 / Авто), TCPNoDelay, запрет сна NIC, QoS DSCP 46 без перезагрузки и отдельная кнопка аварийного сброса Winsock.
                   </p>
 
                   <div className="flex items-center justify-between pt-3 border-t border-[#1e2330] text-xs font-mono tabular-nums">
@@ -918,7 +906,7 @@ jobs:
                   </div>
 
                   <p className="text-xs text-slate-400 leading-relaxed my-3">
-                    Диагностика WMI/BIOS (CPU, GPU, Dual-Channel ОЗУ, температуры), ИИ-Анализ, быстрая очистка %temp%, мышь 1:1 и полная оптимизация с Точкой восстановления Windows + откатом.
+                    Диагностика WMI/BIOS (XMP/EXPO, кабель GPU, температуры), «Чистый старт перед матчем», Центр девайсов (USB VID и winget), мышь 1:1 и оптимизация с Точкой восстановления Windows.
                   </p>
 
                   <div className="flex items-center justify-between pt-3 border-t border-[#1e2330] text-xs font-mono">
@@ -967,8 +955,11 @@ jobs:
                 {activeSection === 'games' && (
                   <AllGamesPanel
                     specs={specs}
+                    network={network}
                     autoBoostEnabled={autoBoostEnabled}
                     onToggleAutoBoost={handleToggleAutoBoost}
+                    antiLagGuardEnabled={antiLagGuardEnabled}
+                    onToggleAntiLagGuard={handleToggleAntiLagGuard}
                     thermalProtection99={thermalProtection99}
                     onToggleThermalProtection={handleToggleThermal}
                     disableGameDvr={disableGameDvr}
@@ -1001,6 +992,7 @@ jobs:
                     onSwitchDns={handleSwitchDns}
                     networkTweaksApplied={networkTweaksApplied}
                     onApplyNetworkTweaks={handleApplyNetworkTweaks}
+                    onEmergencyWinsockReset={handleEmergencyWinsockReset}
                     onLog={appendLog}
                   />
                 )}
@@ -1022,13 +1014,15 @@ jobs:
                     onOpenExecutionLogs={() => setShowLogsModal(true)}
                     onStartOptimization={handleStartOptimization}
                     onRevertSettings={handleRevertSettings}
-                    onDownloadWindowsBundle={handleDownloadWindowsBundle}
                     onLaunchCS2AndExit={handleLaunchCS2AndExit}
                     onSaveAndExit={handleSaveAndExit}
                     tempCleanedMb={tempCleanedMb}
                     onQuickCleanTemp={handleQuickCleanTemp}
+                    preMatchResult={preMatchResult}
+                    onRunPreMatchClean={handleRunPreMatchClean}
                     mouseAccelDisabled={mouseAccelDisabled}
                     onToggleMouseAccel={handleToggleMouseAccel}
+                    onLog={appendLog}
                   />
                 )}
               </div>
@@ -1042,10 +1036,10 @@ jobs:
           <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-5 sm:p-6 shadow-xl space-y-5">
             <div className="text-center max-w-2xl mx-auto space-y-2">
               <h2 className="text-xl font-bold text-slate-100">
-                Скачать и установить на Windows ПК
+                Автономное приложение для Windows (.NET 8 WPF .EXE)
               </h2>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Удобно скачать даже с телефона одним файлом: скопируйте <code className="text-amber-300">CS2CompReady_Setup.cmd</code> на ПК и запустите двойным кликом — установит программу в <code className="text-emerald-300">C:\CS2CompReady</code>.
+                Установите единое приложение CS2 CompReady Engine v1.5 в <code className="text-emerald-300">C:\CS2CompReady</code> без разрозненных .bat файлов — один установщик автоматически соберёт автономный <code className="text-amber-300">CS2CompReady.exe</code> и создаст ярлык на Рабочем столе.
               </p>
             </div>
 
@@ -1053,10 +1047,10 @@ jobs:
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-amber-400 font-bold text-sm">
                   <PackageCheck className="w-5 h-5 shrink-0" />
-                  <span>Установщик в 1 файле (рекомендуется)</span>
+                  <span>Установщик в 1 файле (CS2 CompReady Engine v1.5)</span>
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Один файл <code className="text-emerald-400 font-mono">CS2CompReady_Setup.cmd</code> содержит весь обновлённый проект WPF .NET 8 с 4 карточками, сканером FACEIT (Secure Boot / TPM 2.0), авто-бустом cs2.exe и Точкой восстановления Windows.
+                  Один файл <code className="text-emerald-400 font-mono">CS2CompReady_Setup.cmd</code> содержит полный проект .NET 8 WPF (авто-режим ПК/Ноутбук, Anti-Lag Guard, FACEIT, Pro-прицелы, Чистый старт, Центр девайсов VID/winget, Системный трей и Точка восстановления Windows).
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row items-center gap-2 shrink-0 w-full sm:w-auto">
@@ -1085,33 +1079,15 @@ jobs:
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="p-4 bg-[#161a24] rounded-xl border border-[#242c3e] flex flex-col justify-between space-y-4">
-                <div>
-                  <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm mb-1.5">
-                    <Download className="w-4 h-4" />
-                    <span>1. Готовый пакет для Windows</span>
-                  </div>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Архив <code className="text-slate-300">CS2_CompReady_Windows_Suite.zip</code> с файлами <code className="text-amber-300">1_Optimize_CS2.bat</code>, PowerShell-оптимизатором, откат-скриптом и <code className="text-slate-300">Backups/restore.reg</code>.
-                  </p>
-                </div>
-                <button
-                  onClick={handleDownloadWindowsBundle}
-                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
-                >
-                  Скачать пакет (.ZIP)
-                </button>
-              </div>
-
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="p-4 bg-[#161a24] rounded-xl border border-amber-500/30 flex flex-col justify-between space-y-4">
                 <div>
                   <div className="flex items-center gap-2 text-amber-400 font-bold text-sm mb-1.5">
                     <PackageCheck className="w-4 h-4" />
-                    <span>2. Сборка автономного .EXE</span>
+                    <span>1. Сборка автономного .EXE (.NET 8 WPF)</span>
                   </div>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Полный исходный проект C# (.NET 8 WPF) + авто-сборщик <code className="text-amber-300">1_Build_Single_EXE.bat</code>. Запустите батник на Windows — он соберет единый <code className="text-emerald-300">CS2CompReady.exe</code>.
+                    Полный исходный код C# WPF проекта v1.5 + <code className="text-amber-300">1_Build_Single_EXE.bat</code>. Собирает единый автономный <code className="text-emerald-300">CS2CompReady.exe</code> с системным треем и WMI-диагностикой.
                   </p>
                 </div>
                 <button
@@ -1126,10 +1102,10 @@ jobs:
                 <div>
                   <div className="flex items-center gap-2 text-indigo-400 font-bold text-sm mb-1.5">
                     <Sliders className="w-4 h-4" />
-                    <span>3. Конфиг CS2 и сканер BIOS</span>
+                    <span>2. Конфиг CS2 и сканер WMI / BIOS</span>
                   </div>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Сформируйте персональный <code className="text-cyan-300">autoexec.cfg</code> под ваш пинг и герцовку экрана или считайте реальные данные BIOS и FACEIT.
+                    Сформируйте персональный <code className="text-cyan-300">autoexec.cfg</code> под ваш пинг и герцовку экрана или считайте реальные данные BIOS, WMI Chassis и FACEIT.
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -1143,7 +1119,7 @@ jobs:
                     onClick={() => setShowImportModal(true)}
                     className="py-2.5 bg-[#20273b] hover:bg-[#2a3450] text-indigo-200 border border-indigo-500/40 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                   >
-                    Сканер BIOS
+                    Сканер WMI / BIOS
                   </button>
                 </div>
               </div>
@@ -1154,7 +1130,7 @@ jobs:
 
       <footer className="py-2.5 px-4 bg-[#0a0c10] border-t border-[#181d26] text-[11px] text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2 select-none shrink-0">
         <div className="flex items-center gap-2">
-          <span className="font-mono text-slate-400">CS2 CompReady Engine v1.4</span>
+          <span className="font-mono text-slate-400">CS2 CompReady Engine v1.5</span>
           <span>·</span>
           <span>Safe-by-Design · C:\CS2CompReady</span>
         </div>

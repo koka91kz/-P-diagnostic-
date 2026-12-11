@@ -15,6 +15,8 @@ namespace CS2CompReady.Services
 
         public static string InstalledExePath => Path.Combine(InstallDir, "CS2CompReady.exe");
         public static string BackupsDir => Path.Combine(InstallDir, "Backups");
+        public static string DownloadsDir => Path.Combine(InstallDir, "Downloads");
+        public static string CustomToolsJsonPath => Path.Combine(InstallDir, "custom_tools.json");
 
         public static string GetAppDataPath(string fileName)
         {
@@ -34,6 +36,7 @@ namespace CS2CompReady.Services
             {
                 if (!Directory.Exists(InstallDir)) Directory.CreateDirectory(InstallDir);
                 if (!Directory.Exists(BackupsDir)) Directory.CreateDirectory(BackupsDir);
+                if (!Directory.Exists(DownloadsDir)) Directory.CreateDirectory(DownloadsDir);
             }
             catch { }
         }

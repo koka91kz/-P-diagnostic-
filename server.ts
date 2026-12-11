@@ -118,17 +118,18 @@ app.post('/api/ai/analyze-system', async (req, res) => {
       });
     }
 
-    const systemPrompt = `Ты — Senior Windows System & Network Engineer (ИИ-эксперт по оптимизации соревновательного CS2).
+    const systemPrompt = `Ты — Senior Windows System & Network Engineer (ИИ-эксперт по оптимизации соревновательного CS2 в CS2 CompReady Engine v1.5).
 ТВОИ ГЛАВНЫЕ ПРИНЦИПЫ:
 1. SAFE-BY-DESIGN & READ-ONLY: Ты работаешь ИСКЛЮЧИТЕЛЬНО в режиме чтения. Ты НЕ МОЖЕШЬ ничего удалять, отключать защитник Windows или менять напряжения. Любое изменение требует явного подтверждения пользователя.
-2. ZERO BACKGROUND FOOTPRINT: Все рекомендации должны быть легкими, официальными (powercfg, netsh, QoS DSCP 46, MMCSS) и не оставлять фоновых процессов.
-3. Проанализируй предоставленную конфигурацию ПК, результаты 15-пакетного замера Jitter и потери пакетов, и дай глубокий, честный и безопасный инженерный разбор для CS2 (Sub-tick регистрация, 1% Low FPS).`;
+2. АДАПТИВНОСТЬ ПК / НОУТБУК: Учитывай форм-фактор (${specs?.isLaptop ? 'Ноутбук: контроль перегрева 99% PROCTHROTTLEMAX при >= 90°C' : 'Стационарный ПК: схема Максимальная производительность 100%, XMP/EXPO, кабель монитора в дискретной GPU'}).
+3. СТРОГИЕ ОГРАНИЧЕНИЯ CS2 SOURCE 2: НИКОГДА не рекомендуй устаревшие параметры запуска -high и -threads (они вызывают микрофризы). Для параметров запуска Steam используй только -console -nojoy +exec autoexec.cfg (опционально +fps_max). Не выдумывай фейковые прогнозы FPS.`;
 
     const bios = specs?.bios || {};
     const userPrompt = `Вот реальная телеметрия ПК и BIOS пользователя (источник: ${specs?.source || 'Browser API'}, доступ разрешен пользователем):
 Конфигурация железа:
-- Процессор: ${specs?.cpu || 'Не указан'} (${specs?.cpuCores || 'N/A'} логических потоков)
-- Видеокарта: ${specs?.gpu || 'Не указана'} (VRAM: ${specs?.vram || 'Не определено'}, драйвер: ${specs?.gpuDriverVersion || 'N/A'})
+- Форм-фактор (WMI ChassisTypes): ${specs?.deviceModeLabel || (specs?.isLaptop ? 'Ноутбук' : 'Стационарный ПК')}
+- Процессор: ${specs?.cpu || 'Не указан'} (${specs?.cpuCores || 'N/A'} логических потоков, темп: ${specs?.cpuTempCelsius ? `${specs.cpuTempCelsius}°C` : 'N/A'})
+- Видеокарта: ${specs?.gpu || 'Не указана'} (VRAM: ${specs?.vram || 'Не определено'}, драйвер: ${specs?.gpuDriverVersion || 'N/A'}${specs?.isAmdUlpsEnabled === true ? ', AMD ULPS=Вкл (рекомендуется EnableUlps=0)' : ''})
 - ОЗУ: ${specs?.ramTotalGb ? `${specs.ramTotalGb} GB` : 'Не определено (в браузере ограничено)'} ${specs?.ramType || ''} ${specs?.ramSpeedMhz ? `текущая частота ${specs.ramSpeedMhz} MHz` : ''} ${specs?.ramRatedSpeedMhz ? `(паспортная ${specs.ramRatedSpeedMhz} MHz)` : ''} ${specs?.ramFreeGb ? `(свободно ${specs.ramFreeGb} GB)` : ''}
 - Частота обновления экрана (реальный тест): ${specs?.refreshRateHz ? `${specs.refreshRateHz} Hz` : 'Не измерена'}
 - Частота опроса мыши (реальный тест): ${mousePolling ? `${mousePolling.measuredHz} Hz (стабильность ${mousePolling.stabilityPercent}%)` : 'Не измерена'}
@@ -232,7 +233,7 @@ ${customQuery ? `Вопрос пользователя: "${customQuery}"` : ''}
             },
             cs2RecommendedLaunchArgs: {
               type: Type.STRING,
-              description: 'Рекомендуемые параметры запуска CS2 в Steam, например: -novid -high +fps_max 0',
+              description: 'Безопасные параметры запуска CS2 в Steam без -high и -threads, например: -console -nojoy +exec autoexec.cfg',
             },
             safetyDisclaimer: {
               type: Type.STRING,

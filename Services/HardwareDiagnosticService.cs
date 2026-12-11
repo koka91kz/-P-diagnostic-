@@ -49,6 +49,14 @@ namespace CS2CompReady.Services
         public bool HasBattery { get; set; }
         public bool IsPluggedIn { get; set; } = true;
         public int BatteryPercent { get; set; } = 100;
+        public int[] ChassisTypesRaw { get; set; } = Array.Empty<int>();
+        public bool IsLaptop { get; set; }
+        public string DeviceModeLabel => IsLaptop ? "Режим: Ноутбук" : "Режим: Стационарный ПК";
+        public bool IsAmdGpu { get; set; }
+        public bool IsNvidiaGpu { get; set; }
+        public bool IsAmdUlpsEnabled { get; set; }
+        public bool XmpNeedsAttentionDesktop =>
+            !IsLaptop && RamSpeedMhz > 0 && (RamSpeedMhz == 2133 || RamSpeedMhz == 2400 || RamSpeedMhz == 2666 || RamSpeedMhz == 4800);
         public int VramGb { get; set; }
         public int RamChannelCount { get; set; }
         public string RamChannelMode => RamChannelCount >= 2
@@ -308,6 +316,16 @@ namespace CS2CompReady.Services
                         result.BatteryPercent = pwr.BatteryLifePercent <= 100 ? pwr.BatteryLifePercent : 100;
                     }
 
+                    // Авто-определение ПК / Ноутбук через WMI Win32_SystemEnclosure -> ChassisTypes
+                    var (chassisRaw, chassisIsLaptop) = DetectChassisMode();
+                    result.ChassisTypesRaw = chassisRaw;
+                    result.IsLaptop = chassisRaw.Length > 0 ? chassisIsLaptop : result.HasBattery;
+
+                    string gpuUpper = (result.Gpu ?? "").ToUpperInvariant();
+                    result.IsNvidiaGpu = gpuUpper.Contains("NVIDIA") || gpuUpper.Contains("GEFORCE") || gpuUpper.Contains("RTX") || gpuUpper.Contains("GTX");
+                    result.IsAmdGpu = gpuUpper.Contains("AMD") || gpuUpper.Contains("RADEON");
+                    result.IsAmdUlpsEnabled = CheckAmdUlpsEnabled();
+
                     using var sbKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\SecureBoot\State");
                     var sbVal = sbKey?.GetValue("UEFISecureBootEnabled");
                     if (sbVal != null) result.SecureBootEnabled = Convert.ToInt32(sbVal) == 1;
@@ -548,26 +566,32 @@ namespace CS2CompReady.Services
             var issues = new List<string>();
             if (specs.HasBasicMicrosoftAdapter || specs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase))
                 issues.Add("[Железо] Дискретная GPU без драйвера / Базовый видеоадаптер (-18%) — установите драйвер NVIDIA/AMD");
+            if (!specs.IsLaptop)
+                issues.Add("[Подключение монитора] Стационарный ПК: убедитесь, что кабель монитора (DP/HDMI) подключён напрямую в видеокарту, а не в материнскую плату");
+            if (specs.XmpNeedsAttentionDesktop)
+                issues.Add($"[BIOS XMP/EXPO] Частота ОЗУ на ПК: {specs.RamSpeedMhz} MHz (базовый профиль JEDEC) — включите XMP/EXPO в BIOS");
+            if (specs.IsAmdGpu && specs.IsAmdUlpsEnabled)
+                issues.Add("[GPU AMD] Активен энергосберегающий режим ULPS (EnableUlps=1) — отключается кнопкой «Забустить CS2»");
             if (specs.HasBattery && !specs.IsPluggedIn)
                 issues.Add($"[Питание] Ноутбук работает от батареи {specs.BatteryPercent}% (-12%) — подключите зарядку");
             if (!specs.IsUltimatePowerActive)
-                issues.Add("[Буст ПК] Схема питания не на максимуме (-12%) — исправляется кнопкой «🚀 БУСТ ПК»");
+                issues.Add("[Буст ПК] Схема питания не на максимуме (-12%) — исправляется оптимизацией ПК");
             if (specs.IsNetworkThrottled)
-                issues.Add("[Буст ПК] Включён NetworkThrottling Windows (-10%) — отключается кнопкой «🚀 БУСТ ПК»");
+                issues.Add("[Буст ПК] Включён NetworkThrottling Windows (-10%) — отключается оптимизацией ПК");
             if (specs.GameDvrEnabled)
-                issues.Add("[Буст ПК] Включена фоновая запись GameDVR (-6%) — отключается кнопкой «🚀 БУСТ ПК»");
+                issues.Add("[Буст ПК] Включена фоновая запись GameDVR (-6%) — отключается оптимизацией ПК");
             if (!specs.IsWin32PriorityBoosted)
-                issues.Add("[Буст ПК] Приоритет Win32PrioritySeparation не оптимизирован (-5%) — выставляется 0x26 в «🚀 БУСТ ПК»");
+                issues.Add("[Буст ПК] Приоритет Win32PrioritySeparation не оптимизирован (-5%) — выставляется 0x26");
             if (!specs.IsMmcssOptimized)
-                issues.Add("[Буст ПК] Планировщик MMCSS Games не настроен (-5%) — выставляется GPU 8 / Priority 6 в «🚀 БУСТ ПК»");
+                issues.Add("[Буст ПК] Планировщик MMCSS Games не настроен (-5%) — выставляется GPU 8 / Priority 6");
             if (!specs.IsTcpNoDelayActive)
-                issues.Add("[Буст ПК] TCPNoDelay / TcpAckFrequency не активны (-4%) — включается кнопкой «🚀 БУСТ ПК»");
+                issues.Add("[Буст ПК] TCPNoDelay / TcpAckFrequency не активны (-4%) — включается в разделе сети");
             if (!specs.GameModeEnabled)
-                issues.Add("[Буст ПК] Выключен Игровой режим Windows (-4%) — включается кнопкой «🚀 БУСТ ПК»");
+                issues.Add("[Буст ПК] Выключен Игровой режим Windows (-4%)");
             if (!specs.HagsEnabled)
-                issues.Add("[Буст ПК] Выключено аппаратное планирование GPU HAGS (-4%) — включается кнопкой «🚀 БУСТ ПК»");
+                issues.Add("[Буст ПК] Выключено аппаратное планирование GPU HAGS (-4%)");
             if (specs.RamFreeGb > 0 && specs.RamFreeGb < 4.0)
-                issues.Add($"[Буст ПК] Мало свободной ОЗУ ({specs.RamFreeGb:F1} GB) (-6%) — очищается кнопкой «🚀 БУСТ ПК»");
+                issues.Add($"[Буст ПК] Мало свободной ОЗУ ({specs.RamFreeGb:F1} GB) (-6%) — запустите «Чистый старт перед матчем»");
             if (net != null && net.PacketLossPercent > 0)
                 issues.Add($"[Сеть/Канал] Потери пакетов в сети {net.PacketLossPercent:F1}% (-10%) — проверьте роутер или подключите кабель");
             if (specs.NetworkType == "Wi-Fi")
@@ -579,6 +603,78 @@ namespace CS2CompReady.Services
             if (specs.SystemDriveFreeGb > 0 && specs.SystemDriveFreeGb < 25)
                 issues.Add($"[Диск] Мало места на диске C: ({specs.SystemDriveFreeGb} GB) (-4%)");
             return issues;
+        }
+
+        public static (int[] RawTypes, bool IsLaptop) DetectChassisMode()
+        {
+            var raw = new List<int>();
+            bool isLaptop = false;
+            int[] laptopChassisCodes = { 8, 9, 10, 11, 12, 14, 18, 21, 30, 31, 32 };
+            try
+            {
+                using var searcher = new ManagementObjectSearcher("SELECT ChassisTypes FROM Win32_SystemEnclosure");
+                foreach (var obj in searcher.Get())
+                {
+                    if (obj["ChassisTypes"] is ushort[] codes)
+                    {
+                        foreach (var code in codes)
+                        {
+                            raw.Add(code);
+                            if (laptopChassisCodes.Contains(code))
+                                isLaptop = true;
+                        }
+                    }
+                    else if (obj["ChassisTypes"] is Array arr)
+                    {
+                        foreach (var item in arr)
+                        {
+                            int code = Convert.ToInt32(item);
+                            raw.Add(code);
+                            if (laptopChassisCodes.Contains(code))
+                                isLaptop = true;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return (raw.ToArray(), isLaptop);
+        }
+
+        private static bool CheckAmdUlpsEnabled()
+        {
+            try
+            {
+                using var baseKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+                if (baseKey == null) return false;
+                foreach (var sub in baseKey.GetSubKeyNames())
+                {
+                    if (!sub.StartsWith("0")) continue;
+                    using var subKey = baseKey.OpenSubKey(sub);
+                    var val = subKey?.GetValue("EnableUlps");
+                    if (val != null && Convert.ToInt32(val) == 1)
+                        return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static double? ReadCpuTempQuick()
+        {
+            try
+            {
+                using var thermSearcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+                double maxC = 0;
+                foreach (var obj in thermSearcher.Get())
+                {
+                    double raw = Convert.ToDouble(obj["CurrentTemperature"] ?? 0);
+                    double c = (raw / 10.0) - 273.15;
+                    if (c > 15 && c < 125 && c > maxC) maxC = c;
+                }
+                if (maxC > 0) return Math.Round(maxC, 1);
+            }
+            catch { }
+            return null;
         }
 
         private static long GetExactGpuVramBytes()

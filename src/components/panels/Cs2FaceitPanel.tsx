@@ -1,6 +1,12 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { HardwareSpecs, NetworkHealth } from '../../types';
-import { AutoexecPresetId, buildCs2AutoexecPreset } from '../../data/optimizationScript';
+import {
+  AutoexecPresetId,
+  PRO_CROSSHAIR_PRESETS,
+  ProCrosshairPreset,
+  buildCs2AutoexecPreset,
+  insertProCrosshairIntoAutoexec,
+} from '../../data/optimizationScript';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -13,6 +19,8 @@ import {
   Sliders,
   Upload,
   FolderOpen,
+  Crosshair,
+  FileJson,
 } from 'lucide-react';
 
 interface Cs2FaceitPanelProps {
@@ -40,6 +48,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
     specs.networkType === 'Wi-Fi' ? 'wifi_buffer' : 'faceit_lan';
 
   const [selectedPreset, setSelectedPreset] = useState<AutoexecPresetId>(defaultPreset);
+  const [selectedProCrosshair, setSelectedProCrosshair] = useState<string>('');
   const [cfgPath, setCfgPath] = useState<string>(
     'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\cfg\\autoexec.cfg'
   );
@@ -51,15 +60,15 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
     }).cfgContent;
   });
 
-  // Steam Launch Options constructor state
+  // Safe Steam Launch Options (STRICTLY NO -high and NO -threads)
   const [optConsole, setOptConsole] = useState(true);
   const [optNojoy, setOptNojoy] = useState(true);
   const [optExecAutoexec, setOptExecAutoexec] = useState(true);
-  const [optHigh, setOptHigh] = useState(true);
-  const [optThreads, setOptThreads] = useState(false);
+  const [launchFpsMax, setLaunchFpsMax] = useState<number>(0);
 
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [copiedLaunch, setCopiedLaunch] = useState(false);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!customAutoexecCfg) {
@@ -75,10 +84,13 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
   const handleSelectPreset = (preset: AutoexecPresetId) => {
     setSelectedPreset(preset);
-    const next = buildCs2AutoexecPreset(preset, {
+    let next = buildCs2AutoexecPreset(preset, {
       cpuCores: specs.cpuCores,
       measuredHz: specs.refreshRateHz,
     }).cfgContent;
+    if (selectedProCrosshair) {
+      next = insertProCrosshairIntoAutoexec(next, selectedProCrosshair as ProCrosshairPreset['key']);
+    }
     setEditorText(next);
     const label =
       preset === 'max_fps'
@@ -89,18 +101,23 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
     onLog(`[autoexec.cfg] Загружен пресет «${label}».`);
   };
 
+  const handleInsertProCrosshair = (key: ProCrosshairPreset['key']) => {
+    const preset = PRO_CROSSHAIR_PRESETS.find((p) => p.key === key);
+    const updated = insertProCrosshairIntoAutoexec(editorText, key);
+    setSelectedProCrosshair(key);
+    setEditorText(updated);
+    onSaveAutoexecText(updated);
+    onLog(`[Прицел Pro] В autoexec.cfg добавлен прицел ${preset?.playerName} + viewmodel_fov 68.`);
+  };
+
   const launchString = useMemo(() => {
     const parts: string[] = [];
-    if (optHigh) parts.push('-high');
-    if (optThreads) {
-      const threads = Math.min(17, Math.max(3, (specs.cpuCores || 4) + 1));
-      parts.push(`-threads ${threads}`);
-    }
     if (optConsole) parts.push('-console');
     if (optNojoy) parts.push('-nojoy');
     if (optExecAutoexec) parts.push('+exec autoexec.cfg');
+    if (launchFpsMax > 0) parts.push(`+fps_max ${launchFpsMax}`);
     return parts.join(' ');
-  }, [optConsole, optNojoy, optExecAutoexec, optHigh, optThreads, specs.cpuCores]);
+  }, [optConsole, optNojoy, optExecAutoexec, launchFpsMax]);
 
   const handleSaveToFolder = () => {
     onSaveAutoexecText(editorText);
@@ -122,8 +139,68 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
   const handleCopyLaunch = () => {
     navigator.clipboard.writeText(launchString);
     setCopiedLaunch(true);
-    onLog(`[Steam] Скопированы параметры запуска CS2: ${launchString}`);
+    onLog(`[Steam] Скопированы безопасные параметры запуска CS2: ${launchString}`);
     setTimeout(() => setCopiedLaunch(false), 2000);
+  };
+
+  const handleExportProfileJson = () => {
+    const payload = {
+      engineVersion: '1.5.0',
+      exportedAt: new Date().toLocaleString('ru-RU'),
+      autoexecPreset: selectedPreset,
+      proCrosshairKey: selectedProCrosshair,
+      steamLaunchOptions: launchString,
+      cfgPath,
+      autoexecContent: editorText,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'cs2_compready_profile.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    onLog('[Профиль] Конфиг и параметры запуска CS2 экспортированы в cs2_compready_profile.json.');
+  };
+
+  const handleImportProfileJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        if (typeof parsed.autoexecContent === 'string' && parsed.autoexecContent.trim()) {
+          setEditorText(parsed.autoexecContent);
+          onSaveAutoexecText(parsed.autoexecContent);
+        }
+        if (typeof parsed.cfgPath === 'string' && parsed.cfgPath.trim()) {
+          setCfgPath(parsed.cfgPath);
+        }
+        if (typeof parsed.autoexecPreset === 'string') {
+          if (parsed.autoexecPreset === 'max_fps' || parsed.autoexecPreset === 'faceit_lan' || parsed.autoexecPreset === 'wifi_buffer') {
+            setSelectedPreset(parsed.autoexecPreset);
+          }
+        }
+        if (typeof parsed.proCrosshairKey === 'string') {
+          setSelectedProCrosshair(parsed.proCrosshairKey);
+        }
+        if (typeof parsed.steamLaunchOptions === 'string') {
+          setOptConsole(parsed.steamLaunchOptions.includes('-console'));
+          setOptNojoy(parsed.steamLaunchOptions.includes('-nojoy'));
+          setOptExecAutoexec(parsed.steamLaunchOptions.includes('autoexec.cfg'));
+          const fpsMatch = parsed.steamLaunchOptions.match(/\+fps_max\s+(\d+)/i);
+          setLaunchFpsMax(fpsMatch ? Number(fpsMatch[1]) : 0);
+        }
+        onLog(`[Профиль] Успешно импортирован профиль ${file.name} (небезопасные флаги отфильтрованы).`);
+      } catch {
+        onLog('[Профиль] Ошибка чтения JSON-файла профиля.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   };
 
   // FACEIT 3 checks
@@ -237,7 +314,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
       {/* Main Split: Autoexec.cfg Editor + Steam Launch & Boost CS2 */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Autoexec.cfg Editor with Presets (7 cols) */}
+        {/* Autoexec.cfg Editor with Presets & Pro Crosshairs (7 cols) */}
         <div className="lg:col-span-7 bg-[#12151d] border border-[#1f2533] rounded-xl p-5 flex flex-col justify-between space-y-3">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -280,6 +357,35 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
               </div>
             </div>
 
+            {/* Pro Crosshairs + viewmodel_fov 68 */}
+            <div className="p-2.5 rounded-xl bg-[#0d1017] border border-[#22293a] space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
+                <span className="flex items-center gap-1.5 font-bold text-amber-300">
+                  <Crosshair className="w-3.5 h-3.5" />
+                  <span>Прицелы Pro-игроков + viewmodel_fov 68 (вставка в autoexec.cfg):</span>
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {PRO_CROSSHAIR_PRESETS.map((pro) => {
+                  const active = selectedProCrosshair === pro.key;
+                  return (
+                    <button
+                      key={pro.key}
+                      onClick={() => handleInsertProCrosshair(pro.key)}
+                      title={pro.role}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                        active
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                          : 'bg-[#151a26] hover:bg-[#1d2536] text-slate-200 border-[#283146]'
+                      }`}
+                    >
+                      {pro.playerName}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div>
               <label className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5 mb-1">
                 <FolderOpen className="w-3.5 h-3.5 text-slate-400" />
@@ -296,31 +402,63 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
             <textarea
               value={editorText}
               onChange={(e) => setEditorText(e.target.value)}
-              rows={11}
+              rows={10}
               spellCheck={false}
               className="w-full p-3 rounded-xl bg-[#090b10] border border-[#232b3d] text-cyan-200 font-mono text-xs leading-relaxed focus:outline-none focus:border-cyan-500/50 resize-y"
             />
           </div>
 
-          <button
-            onClick={handleSaveToFolder}
-            className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
-          >
-            {savedSuccess ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4" />}
-            <span>
-              {savedSuccess
-                ? 'Сохранено! Конфиг autoexec.cfg скачан и встроен в установщик .cmd'
-                : 'Сохранить autoexec.cfg для папки game\\csgo\\cfg\\'}
-            </span>
-          </button>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              onClick={handleSaveToFolder}
+              className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+            >
+              {savedSuccess ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4" />}
+              <span>
+                {savedSuccess
+                  ? 'Сохранено! autoexec.cfg скачан'
+                  : 'Сохранить autoexec.cfg (game\\csgo\\cfg\\)'}
+              </span>
+            </button>
+
+            <button
+              onClick={handleExportProfileJson}
+              className="px-3 py-2.5 rounded-xl bg-[#162032] hover:bg-[#1f2c44] text-sky-300 border border-sky-500/30 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+              title="Экспорт профиля (autoexec.cfg + параметры запуска) в .json"
+            >
+              <FileJson className="w-3.5 h-3.5" />
+              <span>Экспорт .json</span>
+            </button>
+
+            <button
+              onClick={() => importFileRef.current?.click()}
+              className="px-3 py-2.5 rounded-xl bg-[#191d2b] hover:bg-[#232a3d] text-slate-200 border border-[#2e3850] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+              title="Импорт профиля (.json)"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Импорт .json</span>
+            </button>
+            <input
+              ref={importFileRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleImportProfileJson}
+              className="hidden"
+            />
+          </div>
         </div>
 
-        {/* Steam Launch Constructor & Direct Boost CS2 (5 cols) */}
+        {/* Safe Steam Launch Constructor & Direct Boost CS2 (5 cols) */}
         <div className="lg:col-span-5 flex flex-col justify-between gap-4">
           <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-5 space-y-3">
-            <h3 className="text-sm font-bold text-slate-100">
-              Конструктор параметров запуска Steam
-            </h3>
+            <div>
+              <h3 className="text-sm font-bold text-slate-100">
+                Безопасные параметры запуска Steam (Source 2)
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Только проверенные флаги CS2 — без устаревших <code className="text-rose-300 font-mono">-high</code> и <code className="text-rose-300 font-mono">-threads</code>, вызывающих статтеры.
+              </p>
+            </div>
 
             <div className="space-y-2 text-xs">
               <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
@@ -353,25 +491,23 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                 <span><code className="text-emerald-300 font-mono">+exec autoexec.cfg</code> — автозагрузка конфига</span>
               </label>
 
-              <label className="flex items-center gap-2.5 cursor-pointer text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={optHigh}
-                  onChange={(e) => setOptHigh(e.target.checked)}
-                  className="rounded accent-amber-500"
-                />
-                <span><code className="text-amber-300 font-mono">-high</code> — высокий приоритет CPU процесса</span>
-              </label>
-
-              <label className="flex items-center gap-2.5 cursor-pointer text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={optThreads}
-                  onChange={(e) => setOptThreads(e.target.checked)}
-                  className="rounded accent-amber-500"
-                />
-                <span><code className="text-amber-300 font-mono">-threads</code> — распределение потоков под CPU</span>
-              </label>
+              <div className="pt-1">
+                <label className="text-[11px] font-mono text-slate-400 block mb-1">
+                  Опциональный лимит +fps_max:
+                </label>
+                <select
+                  value={launchFpsMax}
+                  onChange={(e) => setLaunchFpsMax(Number(e.target.value))}
+                  className="w-full bg-[#090b10] border border-[#232b3d] text-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:border-emerald-500"
+                >
+                  <option value={0}>Не добавлять +fps_max (берётся из autoexec.cfg)</option>
+                  <option value={144}>+fps_max 144</option>
+                  <option value={165}>+fps_max 165</option>
+                  <option value={240}>+fps_max 240</option>
+                  <option value={300}>+fps_max 300</option>
+                  <option value={400}>+fps_max 400</option>
+                </select>
+              </div>
             </div>
 
             <div className="p-2.5 rounded-lg bg-[#090b10] border border-[#232b3d] font-mono text-xs text-emerald-300 break-all">
@@ -391,10 +527,10 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
           <div className="bg-[#12151d] border border-amber-500/40 rounded-xl p-5 space-y-3">
             <div>
               <h3 className="text-sm font-bold text-amber-400">
-                Привязка видеокарты и экрана для cs2.exe
+                Видеокарта High Performance, FSO Off и AMD ULPS Off
               </h3>
               <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                Привязывает <code className="text-slate-200 font-mono">cs2.exe</code> к дискретной видеокарте High Performance GPU (<code className="text-amber-300 font-mono">GpuPreference=2;</code>) в реестре Windows и отключает полноэкранную оптимизацию (<code className="text-amber-300 font-mono">DISABLEDXMAXIMIZEDWINDOWEDMODE</code>).
+                Привязывает <code className="text-slate-200 font-mono">cs2.exe</code> к дискретной GPU (<code className="text-amber-300 font-mono">GpuPreference=2;</code>), отключает полноэкранную оптимизацию (FSO Off) и отключает AMD ULPS (<code className="text-amber-300 font-mono">EnableUlps=0</code>) для устранения просадок частоты GPU.
               </p>
             </div>
 
@@ -407,7 +543,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
               }`}
             >
               {cs2Boosted ? <Check className="w-4 h-4" /> : <Rocket className="w-4 h-4" />}
-              <span>{cs2Boosted ? 'CS2 забустен (GPU High Perf + FSO Off)' : 'Забустить CS2'}</span>
+              <span>{cs2Boosted ? 'CS2 забустен (GPU High + FSO Off + ULPS Off)' : 'Забустить CS2'}</span>
             </button>
           </div>
         </div>

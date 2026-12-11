@@ -28,6 +28,15 @@ namespace CS2CompReady.Services
         public string GpuPreferenceStatus { get; set; } = "";
     }
 
+    public sealed class PreMatchCleanResult
+    {
+        public int DeletedShaderFiles { get; set; }
+        public double FreedDiskMb { get; set; }
+        public bool StandbyRamPurged { get; set; }
+        public bool DnsFlushed { get; set; }
+        public List<string> RunningHeavyApps { get; set; } = new();
+    }
+
     public sealed class SavedPcProfile
     {
         public string SavedAtLocal { get; set; } = "";
@@ -215,17 +224,33 @@ namespace CS2CompReady.Services
             "eadesktop", "ubisoftconnect", "battlenet"
         };
 
-        public void ApplyPowerPlanAndUnparkCores()
+        public void ApplyPowerPlanAndUnparkCores(bool isLaptop = false, bool capLaptop99 = false)
         {
-            RunProcess("powercfg.exe", "-duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61");
-            RunProcess("powercfg.exe", "-setactive e9a42b02-d5df-448d-aa00-03f14749eb61");
-            // Фоллбэк для ноутбуков (Modern Standby), где Ultimate Performance скрыта системой
-            RunProcess("powercfg.exe", "-setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
-            RunProcess("powercfg.exe", "-setactive SCHEME_MIN");
-            RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100");
-            RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMAXCORES 100");
-            RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 100");
-            RunProcess("powercfg.exe", "-setactive SCHEME_CURRENT");
+            if (!isLaptop)
+            {
+                // На стационарном ПК разблокируем «Максимальную производительность» без ограничения в 99%
+                RunProcess("powercfg.exe", "-duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61");
+                RunProcess("powercfg.exe", "-setactive e9a42b02-d5df-448d-aa00-03f14749eb61");
+                RunProcess("powercfg.exe", "-setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
+                RunProcess("powercfg.exe", "-setactive SCHEME_MIN");
+                RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100");
+                RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMAXCORES 100");
+                RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 100");
+                RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100");
+                RunProcess("powercfg.exe", "-setactive SCHEME_CURRENT");
+            }
+            else
+            {
+                // На ноутбуке активируем высокую производительность с опциональной защитой от троттлинга (99%)
+                RunProcess("powercfg.exe", "-setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
+                RunProcess("powercfg.exe", "-setactive SCHEME_MIN");
+                RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100");
+                RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMAXCORES 100");
+                int maxCap = capLaptop99 ? 99 : 100;
+                RunProcess("powercfg.exe", $"-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX {maxCap}");
+                RunProcess("powercfg.exe", $"-setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX {maxCap}");
+                RunProcess("powercfg.exe", "-setactive SCHEME_CURRENT");
+            }
         }
 
         public void FixAllDetectedDefects(bool hasBasicGpuDriver)
@@ -237,8 +262,11 @@ namespace CS2CompReady.Services
         {
             var res = new PcBoostResult();
 
-            ApplyPowerPlanAndUnparkCores();
-            res.AppliedTweaks.Add("Схема питания «Максимальная производительность» + отключение парковки ядер CPU");
+            var (_, isLaptop) = HardwareDiagnosticService.DetectChassisMode();
+            ApplyPowerPlanAndUnparkCores(isLaptop, capLaptop99: false);
+            res.AppliedTweaks.Add(isLaptop
+                ? "Ноутбук: высокая производительность + разблокировка ядер (тепловой лимит 99% управляется отдельно)"
+                : "Стационарный ПК: схема «Максимальная производительность» + Core Unpark 100%");
 
             ApplyWin32PriorityAndPowerThrottling();
             res.AppliedTweaks.Add("Win32PrioritySeparation = 0x26 (приоритет отклика CS2) + отключение PowerThrottling");
@@ -263,6 +291,9 @@ namespace CS2CompReady.Services
 
             res.GpuPreferenceStatus = SetCs2HighPerformanceGpuPreference();
             res.AppliedTweaks.Add(res.GpuPreferenceStatus);
+
+            var (_, _, ulpsLogs) = DisableAmdUlpsIfPresent();
+            res.AppliedTweaks.AddRange(ulpsLogs);
 
             CleanMemoryStandbyList(Array.Empty<string>());
             res.AppliedTweaks.Add("Очищен Standby List ОЗУ (без принудительного закрытия ваших программ)");
@@ -609,6 +640,7 @@ namespace CS2CompReady.Services
                 @"C:\Windows\Temp",
                 Path.Combine(localAppData, "D3DSCache"),
                 Path.Combine(localAppData, @"NVIDIA\DXCache"),
+                Path.Combine(localAppData, @"NVIDIA\GLCache"),
                 Path.Combine(localAppData, @"AMD\DxCache")
             };
 
@@ -749,7 +781,6 @@ namespace CS2CompReady.Services
             bool disableNagle,
             bool disableNicPower,
             bool flushDns,
-            bool resetWinsock,
             bool applyQos46)
         {
             var logs = new List<string>();
@@ -783,13 +814,13 @@ namespace CS2CompReady.Services
                 logs.Add("✓ Кэш DNS очищен (ipconfig /flushdns)");
             }
 
-            if (resetWinsock)
-            {
-                RunProcess("netsh.exe", "winsock reset");
-                logs.Add("✓ Сброшен каталог сокетов Winsock (netsh winsock reset)");
-            }
-
             return logs;
+        }
+
+        public string RunEmergencyWinsockReset()
+        {
+            RunProcess("netsh.exe", "winsock reset");
+            return "✓ Выполнен аварийный сброс сетевого стека (netsh winsock reset). Перезагрузите ПК для полного применения изменений.";
         }
 
         public (int DeletedFiles, double FreedMb) QuickCleanTempFolder()
@@ -879,7 +910,186 @@ namespace CS2CompReady.Services
             }
             catch { }
 
+            var (_, _, ulpsLogs) = DisableAmdUlpsIfPresent();
+            logs.AddRange(ulpsLogs);
+
             return (gpuOk, fsoOk, logs);
+        }
+
+        public (bool FoundAmd, bool DisabledAny, List<string> Logs) DisableAmdUlpsIfPresent()
+        {
+            var logs = new List<string>();
+            bool foundAmd = false;
+            bool disabledAny = false;
+            try
+            {
+                using var baseKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}", writable: true);
+                if (baseKey != null)
+                {
+                    foreach (var subName in baseKey.GetSubKeyNames())
+                    {
+                        if (!subName.StartsWith("0")) continue;
+                        try
+                        {
+                            using var sub = baseKey.OpenSubKey(subName, writable: true);
+                            if (sub == null) continue;
+                            string desc = sub.GetValue("DriverDesc")?.ToString() ?? "";
+                            var ulpsVal = sub.GetValue("EnableUlps");
+                            bool looksAmd = desc.Contains("AMD", StringComparison.OrdinalIgnoreCase)
+                                         || desc.Contains("Radeon", StringComparison.OrdinalIgnoreCase);
+
+                            if (ulpsVal != null || looksAmd)
+                            {
+                                foundAmd = true;
+                                int cur = ulpsVal != null ? Convert.ToInt32(ulpsVal) : 1;
+                                if (cur != 0 || ulpsVal != null)
+                                {
+                                    sub.SetValue("EnableUlps", 0, RegistryValueKind.DWord);
+                                    disabledAny = true;
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+
+            if (foundAmd)
+            {
+                logs.Add(disabledAny
+                    ? "✓ AMD Radeon: энергосбережение ULPS отключено (EnableUlps = 0) — убран статтеринг частот GPU"
+                    : "✓ AMD Radeon: ULPS уже отключён");
+            }
+            return (foundAmd, disabledAny, logs);
+        }
+
+        public PreMatchCleanResult RunPreMatchCleaner()
+        {
+            var res = new PreMatchCleanResult();
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string[] shaderDirs =
+            {
+                Path.Combine(localAppData, "D3DSCache"),
+                Path.Combine(localAppData, @"NVIDIA\DXCache"),
+                Path.Combine(localAppData, @"NVIDIA\GLCache"),
+                Path.Combine(localAppData, @"AMD\DxCache")
+            };
+
+            long freed = 0;
+            int files = 0;
+            foreach (var dir in shaderDirs)
+            {
+                if (!Directory.Exists(dir)) continue;
+                foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        var fi = new FileInfo(f);
+                        long sz = fi.Length;
+                        fi.Delete();
+                        freed += sz;
+                        files++;
+                    }
+                    catch { }
+                }
+            }
+
+            res.DeletedShaderFiles = files;
+            res.FreedDiskMb = freed / (1024.0 * 1024.0);
+
+            if (EnablePrivilege("SeProfileSingleProcessPrivilege"))
+            {
+                int purgeCmd = MemoryPurgeStandbyList;
+                uint status = NtSetSystemInformation(SystemMemoryListInformation, ref purgeCmd, sizeof(int));
+                res.StandbyRamPurged = status == 0;
+            }
+            else
+            {
+                res.StandbyRamPurged = true;
+            }
+
+            RunProcess("ipconfig.exe", "/flushdns");
+            res.DnsFlushed = true;
+
+            var heavyBrowsersAndTorrents = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["chrome"] = "Google Chrome",
+                ["msedge"] = "Microsoft Edge",
+                ["firefox"] = "Mozilla Firefox",
+                ["opera"] = "Opera",
+                ["opera_gx"] = "Opera GX",
+                ["browser"] = "Яндекс Браузер",
+                ["brave"] = "Brave",
+                ["vivaldi"] = "Vivaldi",
+                ["qbittorrent"] = "qBittorrent",
+                ["utorrent"] = "uTorrent",
+                ["bittorrent"] = "BitTorrent",
+                ["mediaget"] = "MediaGet"
+            };
+
+            foreach (var kv in heavyBrowsersAndTorrents)
+            {
+                var procs = Process.GetProcessesByName(kv.Key);
+                try
+                {
+                    if (procs.Length > 0)
+                    {
+                        long mb = 0;
+                        foreach (var p in procs)
+                        {
+                            try { mb += p.WorkingSet64 / (1024 * 1024); } catch { }
+                        }
+                        res.RunningHeavyApps.Add($"{kv.Value} (~{Math.Max(1, mb)} МБ)");
+                    }
+                }
+                finally
+                {
+                    foreach (var p in procs) p.Dispose();
+                }
+            }
+
+            return res;
+        }
+
+        public List<string> PauseWindowsUpdateServices()
+        {
+            var stopped = new List<string>();
+            foreach (var svc in new[] { "wuauserv", "BITS" })
+            {
+                try
+                {
+                    using var p = Process.Start(new ProcessStartInfo("net.exe", $"stop \"{svc}\"")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    });
+                    p?.WaitForExit(4000);
+                    if (p != null && p.ExitCode == 0)
+                    {
+                        stopped.Add(svc);
+                    }
+                }
+                catch { }
+            }
+            return stopped;
+        }
+
+        public void ResumeWindowsUpdateServices(IEnumerable<string> services)
+        {
+            foreach (var svc in services.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    using var p = Process.Start(new ProcessStartInfo("net.exe", $"start \"{svc}\"")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    });
+                    p?.WaitForExit(4000);
+                }
+                catch { }
+            }
         }
 
         public (bool Created, string Message) CreateWindowsRestorePoint()

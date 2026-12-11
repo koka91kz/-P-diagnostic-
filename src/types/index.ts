@@ -13,6 +13,14 @@ export interface BiosInfo {
   rebarStatus?: 'Enabled' | 'Disabled / Unavailable' | 'Не определено';
 }
 
+export interface DetectedUsbPeripheral {
+  vid: string;
+  brand: string;
+  deviceName: string;
+  officialUtility: string;
+  url: string;
+}
+
 export interface HardwareSpecs {
   source: 'browser' | 'windows_report';
   cpu: string;
@@ -20,6 +28,13 @@ export interface HardwareSpecs {
   gpu: string;
   vram: string;
   gpuDriverVersion?: string;
+  isLaptop?: boolean;
+  deviceModeLabel?: string;
+  chassisTypes?: number[];
+  isAmdGpu?: boolean;
+  isAmdUlpsEnabled?: boolean | null;
+  xmpNeedsAttentionDesktop?: boolean;
+  detectedUsbPeripherals?: DetectedUsbPeripheral[];
   ramTotalGb: number | null;
   ramFreeGb?: number | null;
   ramSpeedMhz: number | null;

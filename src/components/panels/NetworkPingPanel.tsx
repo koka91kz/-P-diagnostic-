@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { HardwareSpecs, NetworkHealth } from '../../types';
-import { buildDnsSwitchPowerShell } from '../../data/optimizationScript';
-import { Globe, RotateCw, Check, Zap, ShieldCheck, Copy } from 'lucide-react';
+import {
+  buildDnsSwitchPowerShell,
+  buildEmergencyWinsockResetPowerShell,
+} from '../../data/optimizationScript';
+import { Globe, RotateCw, Check, Zap, ShieldCheck, Copy, AlertTriangle } from 'lucide-react';
 
 interface NetworkPingPanelProps {
   specs: HardwareSpecs;
@@ -15,8 +18,8 @@ interface NetworkPingPanelProps {
     nicPower: boolean;
     qos46: boolean;
     flushDns: boolean;
-    winsock: boolean;
   }) => void;
+  onEmergencyWinsockReset: () => void;
   onLog: (msg: string) => void;
 }
 
@@ -28,6 +31,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
   onSwitchDns,
   networkTweaksApplied,
   onApplyNetworkTweaks,
+  onEmergencyWinsockReset,
   onLog,
 }) => {
   const [beforeBaseline, setBeforeBaseline] = useState<{
@@ -40,8 +44,9 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
   const [chkNicPower, setChkNicPower] = useState(true);
   const [chkQos46, setChkQos46] = useState(true);
   const [chkFlushDns, setChkFlushDns] = useState(true);
-  const [chkWinsock, setChkWinsock] = useState(true);
   const [copiedCmd, setCopiedCmd] = useState(false);
+  const [confirmWinsockOpen, setConfirmWinsockOpen] = useState(false);
+  const [winsockDone, setWinsockDone] = useState(false);
 
   // Capture initial completed probe result as "ДО" baseline automatically
   useEffect(() => {
@@ -80,11 +85,10 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
       parts.push(`Set-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex" -Value 0xffffffff -Type DWord`);
     }
     if (chkFlushDns) parts.push(`ipconfig /flushdns`);
-    if (chkWinsock) parts.push(`netsh winsock reset`);
 
     navigator.clipboard.writeText(parts.join('\n'));
     setCopiedCmd(true);
-    onLog('[Network] Скопирован готовый PowerShell-пакет сетевых твиков для Администратора.');
+    onLog('[Network] Скопирован безопасный PowerShell-пакет сетевых твиков (без перезагрузки и без winsock reset).');
     setTimeout(() => setCopiedCmd(false), 2000);
   };
 
@@ -239,7 +243,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
         </div>
       </div>
 
-      {/* DNS Switcher & Low-Level Network Tweaks */}
+      {/* DNS Switcher & Safe Network Tweaks (Without Winsock Reset) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Fast DNS Switcher (5 cols) */}
         <div className="lg:col-span-5 bg-[#12151d] border border-[#1f2533] rounded-xl p-5 space-y-3">
@@ -294,13 +298,13 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
           </div>
         </div>
 
-        {/* TCPNoDelay, NIC Power, DNS Flush & Winsock (7 cols) */}
+        {/* TCPNoDelay, NIC Power, QoS DSCP 46, FlushDNS + Separate Emergency Winsock Reset */}
         <div className="lg:col-span-7 bg-[#12151d] border border-[#1f2533] rounded-xl p-5 flex flex-col justify-between space-y-4">
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>Оптимизация TCP/IP, сетевой карты и сокетов</span>
+                <span>Безопасные сетевые твики (без перезагрузки ПК)</span>
               </h3>
               <button
                 onClick={handleCopyFullNetScript}
@@ -354,42 +358,71 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                 />
                 <span>Очистить кэш DNS (<code className="text-sky-300 font-mono">ipconfig /flushdns</code>)</span>
               </label>
-
-              <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={chkWinsock}
-                  onChange={(e) => setChkWinsock(e.target.checked)}
-                  className="rounded accent-emerald-500"
-                />
-                <span>Сбросить каталог сокетов Winsock (<code className="text-sky-300 font-mono">netsh winsock reset</code>)</span>
-              </label>
             </div>
           </div>
 
-          <button
-            onClick={() =>
-              onApplyNetworkTweaks({
-                nagle: chkNagle,
-                nicPower: chkNicPower,
-                qos46: chkQos46,
-                flushDns: chkFlushDns,
-                winsock: chkWinsock,
-              })
-            }
-            className={`w-full py-3 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              networkTweaksApplied
-                ? 'bg-emerald-500 text-slate-950'
-                : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-sm'
-            }`}
-          >
-            <Zap className="w-4 h-4" />
-            <span>
-              {networkTweaksApplied
-                ? '✓ Сетевые твики применены — обновить замер ПОСЛЕ'
-                : 'Применить сетевые твики и замерить ПОСЛЕ'}
-            </span>
-          </button>
+          <div className="space-y-2.5 pt-2 border-t border-[#1e2330]">
+            <button
+              onClick={() =>
+                onApplyNetworkTweaks({
+                  nagle: chkNagle,
+                  nicPower: chkNicPower,
+                  qos46: chkQos46,
+                  flushDns: chkFlushDns,
+                })
+              }
+              className="w-full py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+            >
+              <Zap className="w-4 h-4" />
+              <span>
+                {networkTweaksApplied
+                  ? '✓ Безопасные твики применены — обновить замер ПОСЛЕ'
+                  : 'Применить сетевые твики и замерить ПОСЛЕ'}
+              </span>
+            </button>
+
+            {/* Separate Red Emergency Winsock Reset */}
+            {!confirmWinsockOpen ? (
+              <button
+                onClick={() => setConfirmWinsockOpen(true)}
+                className="w-full py-2 px-3 rounded-xl bg-[#251317] hover:bg-[#331920] text-rose-300 border border-rose-500/40 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                <span>⚠ Аварийный сброс сети (netsh winsock reset — требует перезагрузки)</span>
+              </button>
+            ) : (
+              <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-500/50 space-y-2 text-xs">
+                <p className="text-rose-200 font-semibold">
+                  Сброс Winsock требует перезагрузки Windows и временно разрывает VPN. Выполнить только при поломке сети?
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(buildEmergencyWinsockResetPowerShell());
+                      onEmergencyWinsockReset();
+                      setWinsockDone(true);
+                      setConfirmWinsockOpen(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
+                  >
+                    Подтвердить (копировать команду &amp; записать в лог)
+                  </button>
+                  <button
+                    onClick={() => setConfirmWinsockOpen(false)}
+                    className="px-3 py-1.5 rounded-lg bg-[#1a202c] hover:bg-[#232b3b] text-slate-300 cursor-pointer"
+                  >
+                    Отмена
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {winsockDone && (
+              <p className="text-[11px] font-mono text-rose-300">
+                Команда <code className="text-white">netsh winsock reset</code> скопирована — после выполнения на ПК перезагрузите Windows.
+              </p>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -126,7 +126,63 @@ $cTotalGb = if ($cDrive.Size) { [Math]::Round($cDrive.Size / 1GB, 0) } else { $n
 $steamPath = (Get-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath").SteamPath
 $steamDetected = [bool]($steamPath -and (Test-Path $steamPath))
 
-# 8. Pending WHQL Drivers via Microsoft.Update.Session
+# 8. Desktop/Laptop Chassis (Win32_SystemEnclosure) + AMD ULPS + USB Gaming VID Scan
+$chassis = @()
+try {
+    $enc = Get-CimInstance Win32_SystemEnclosure | Select-Object -First 1
+    if ($enc.ChassisTypes) { $chassis = @($enc.ChassisTypes | ForEach-Object { [int]$_ }) }
+} catch {}
+$laptopChassisCodes = @(8, 9, 10, 11, 12, 14, 18, 21, 30, 31, 32)
+$hasBattery = $false
+try { $hasBattery = [bool](Get-CimInstance Win32_Battery | Select-Object -First 1) } catch {}
+$isLaptop = ($chassis | Where-Object { $laptopChassisCodes -contains $_ }).Count -gt 0 -or $hasBattery
+$deviceModeLabel = if ($isLaptop) { "Режим: Ноутбук" } else { "Режим: Стационарный ПК" }
+
+$isAmdUlpsEnabled = $null
+if ($gpu.Name -match "AMD|Radeon") {
+    try {
+        Get-ChildItem "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue | ForEach-Object {
+            $ulps = (Get-ItemProperty $_.PSPath -Name "EnableUlps" -ErrorAction SilentlyContinue).EnableUlps
+            if ($null -ne $ulps) { $isAmdUlpsEnabled = ($ulps -eq 1) }
+        }
+    } catch {}
+}
+
+$vidMap = @{
+    "VID_046D" = @{ Brand = "Logitech"; Util = "Logitech G HUB / OMM"; Url = "https://www.logitechg.com/en-us/innovation/g-hub.html" }
+    "VID_1532" = @{ Brand = "Razer"; Util = "Razer Synapse"; Url = "https://www.razer.com/synapse-4" }
+    "VID_1038" = @{ Brand = "SteelSeries"; Util = "SteelSeries GG / Sonar"; Url = "https://steelseries.com/gg" }
+    "VID_0951" = @{ Brand = "HyperX"; Util = "HyperX NGENUITY"; Url = "https://hyperx.com/pages/ngenuity" }
+    "VID_03F0" = @{ Brand = "HyperX / HP"; Util = "HyperX NGENUITY"; Url = "https://hyperx.com/pages/ngenuity" }
+    "VID_0B05" = @{ Brand = "ASUS / ROG"; Util = "Armoury Crate Gear"; Url = "https://www.asus.com/supportonly/armoury%20crate/helpdesk_download/" }
+    "VID_3554" = @{ Brand = "Lamzu / VXE"; Util = "Lamzu Aurora / Driver"; Url = "https://lamzu.com/pages/download" }
+    "VID_373B" = @{ Brand = "Pulsar"; Util = "Pulsar Fusion"; Url = "https://www.pulsar.gg/pages/downloads" }
+    "VID_09DA" = @{ Brand = "A4Tech / Bloody"; Util = "Bloody Official"; Url = "https://www.bloody.com/en/download.php" }
+}
+$usbPeripherals = @()
+$seenPeripherals = @{}
+try {
+    Get-CimInstance Win32_PnPEntity | ForEach-Object {
+        $devId = [string]$_.DeviceID
+        $name = [string]$_.Name
+        if ($devId -and $name) {
+            foreach ($vid in $vidMap.Keys) {
+                if ($devId.ToUpperInvariant().Contains($vid) -and -not $seenPeripherals.ContainsKey("$vid|$name")) {
+                    $seenPeripherals["$vid|$name"] = $true
+                    $usbPeripherals += [ordered]@{
+                        Vid = $vid
+                        Brand = $vidMap[$vid].Brand
+                        DeviceName = $name
+                        OfficialUtility = $vidMap[$vid].Util
+                        Url = $vidMap[$vid].Url
+                    }
+                }
+            }
+        }
+    }
+} catch {}
+
+# 9. Pending WHQL Drivers via Microsoft.Update.Session
 $pendingDrivers = @()
 try {
     $session = New-Object -ComObject Microsoft.Update.Session
@@ -144,6 +200,11 @@ $report = [ordered]@{
     GpuVramGb = $vramGb
     GpuDriverVersion = $gpu.DriverVersion
     GpuDriverDate = if ($gpu.DriverDate) { $gpu.DriverDate.ToString("yyyy-MM-dd") } else { "" }
+    IsLaptop = [bool]$isLaptop
+    DeviceModeLabel = $deviceModeLabel
+    ChassisTypes = $chassis
+    IsAmdUlpsEnabled = $isAmdUlpsEnabled
+    DetectedUsbPeripherals = $usbPeripherals
     RamTotalGb = $ramTotalGb
     RamFreeGb = $ramFreeGb
     RamConfiguredMhz = $ramConfMhz
@@ -395,6 +456,7 @@ export interface Cs2AutoexecOptions {
   skipIntro: boolean;
   measuredHz?: number | null;
   cpuCores?: number | null;
+  launchFpsMax?: number | null;
 }
 
 export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
@@ -403,7 +465,7 @@ export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
 } {
   const cfgLines = [
     '// ============================================================================',
-    '// CS2 CompReady - Adaptive Competitive autoexec.cfg (Sub-Tick & FACEIT)',
+    '// CS2 CompReady Engine v1.5 - Adaptive Competitive autoexec.cfg',
     '// ============================================================================',
     '',
     '// --- Сеть и соединение ---',
@@ -441,19 +503,128 @@ export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
     `cl_hud_telemetry_net_misdelivery_show "${opts.showTelemetryHud ? '2' : '0'}"`,
     '',
     'host_writeconfig',
-    'echo "[CS2 CompReady] Adaptive competitive autoexec loaded!"',
+    'echo "[CS2 CompReady v1.5] Adaptive competitive autoexec loaded!"',
   ];
 
-  const cores = opts.cpuCores && opts.cpuCores > 0 ? opts.cpuCores : 4;
-  const threads = Math.min(17, Math.max(3, cores + 1));
-  const launchParts = ['-high', `-threads ${threads}`, '-nojoy', '-console'];
-  if (opts.measuredHz && opts.measuredHz >= 60) launchParts.push(`-freq ${opts.measuredHz}`);
-  launchParts.push('+exec cs2_compready_autoexec.cfg');
+  // Безопасные параметры запуска CS2 Source 2 (без устаревших -high и -threads)
+  const launchParts = ['-console', '-nojoy', '+exec autoexec.cfg'];
+  if (opts.launchFpsMax && opts.launchFpsMax > 0) {
+    launchParts.push(`+fps_max ${opts.launchFpsMax}`);
+  }
 
   return {
     cfgContent: cfgLines.join('\n'),
     launchOptions: launchParts.join(' '),
   };
+}
+
+export interface ProCrosshairPreset {
+  key: 'monesy' | 'donk' | 'zywoo' | 'niko';
+  playerName: string;
+  role: string;
+  commands: string[];
+}
+
+export const PRO_CROSSHAIR_PRESETS: ProCrosshairPreset[] = [
+  {
+    key: 'monesy',
+    playerName: 'm0NESY',
+    role: 'AWP / Снайпер (зелёный компактный + viewmodel_fov 68)',
+    commands: [
+      'cl_crosshairstyle 4',
+      'cl_crosshairsize 2',
+      'cl_crosshairthickness 0',
+      'cl_crosshairgap -3',
+      'cl_crosshair_drawoutline 0',
+      'cl_crosshairdot 0',
+      'cl_crosshaircolor 1',
+      'cl_crosshairalpha 255',
+      'viewmodel_fov 68',
+      'viewmodel_offset_x 2.5',
+      'viewmodel_offset_y 0',
+      'viewmodel_offset_z -1.5',
+      'viewmodel_presetpos 2',
+    ],
+  },
+  {
+    key: 'donk',
+    playerName: 'donk',
+    role: 'Агрессивный рифлер (бирюзовый без обводки + viewmodel_fov 68)',
+    commands: [
+      'cl_crosshairstyle 4',
+      'cl_crosshairsize 1',
+      'cl_crosshairthickness 0',
+      'cl_crosshairgap -4',
+      'cl_crosshair_drawoutline 0',
+      'cl_crosshairdot 0',
+      'cl_crosshaircolor 4',
+      'cl_crosshairalpha 255',
+      'viewmodel_fov 68',
+      'viewmodel_offset_x 2.5',
+      'viewmodel_offset_y 0',
+      'viewmodel_offset_z -1.5',
+      'viewmodel_presetpos 2',
+    ],
+  },
+  {
+    key: 'zywoo',
+    playerName: 'ZywOo',
+    role: 'Универсальный гибрид (зелёный + viewmodel_fov 68)',
+    commands: [
+      'cl_crosshairstyle 4',
+      'cl_crosshairsize 2',
+      'cl_crosshairthickness 0.5',
+      'cl_crosshairgap -3',
+      'cl_crosshair_drawoutline 0',
+      'cl_crosshairdot 0',
+      'cl_crosshaircolor 1',
+      'cl_crosshairalpha 255',
+      'viewmodel_fov 68',
+      'viewmodel_offset_x 2.5',
+      'viewmodel_offset_y 0',
+      'viewmodel_offset_z -1.5',
+      'viewmodel_presetpos 2',
+    ],
+  },
+  {
+    key: 'niko',
+    playerName: 'NiKo',
+    role: 'One-Tap / Хедшотер (точка + бирюзовый крест + viewmodel_fov 68)',
+    commands: [
+      'cl_crosshairstyle 4',
+      'cl_crosshairsize 1.5',
+      'cl_crosshairthickness 0.5',
+      'cl_crosshairgap -4',
+      'cl_crosshair_drawoutline 0',
+      'cl_crosshairdot 1',
+      'cl_crosshaircolor 4',
+      'cl_crosshairalpha 255',
+      'viewmodel_fov 68',
+      'viewmodel_offset_x 2.5',
+      'viewmodel_offset_y 0',
+      'viewmodel_offset_z -1.5',
+      'viewmodel_presetpos 2',
+    ],
+  },
+];
+
+export function insertProCrosshairIntoAutoexec(existingCfg: string, presetKey: ProCrosshairPreset['key']): string {
+  const preset = PRO_CROSSHAIR_PRESETS.find((p) => p.key === presetKey) || PRO_CROSSHAIR_PRESETS[0];
+  const cleaned = existingCfg.replace(
+    /(\r?\n)*\/\/ --- Прицел про-игрока и Viewmodel[\s\S]*?\/\/ --- Конец блока прицела ---(\r?\n)*/g,
+    '\n'
+  );
+  const block = [
+    `// --- Прицел про-игрока и Viewmodel [${preset.playerName}] ---`,
+    ...preset.commands,
+    '// --- Конец блока прицела ---',
+  ].join('\n');
+
+  const hwIdx = cleaned.toLowerCase().lastIndexOf('host_writeconfig');
+  if (hwIdx >= 0) {
+    return `${cleaned.slice(0, hwIdx).trimEnd()}\n\n${block}\n\n${cleaned.slice(hwIdx)}`;
+  }
+  return `${cleaned.trimEnd()}\n\n${block}\nhost_writeconfig\n`;
 }
 
 export type AutoexecPresetId = 'max_fps' | 'faceit_lan' | 'wifi_buffer';
@@ -520,6 +691,22 @@ export function buildDnsSwitchPowerShell(preset: 'cloudflare' | 'google' | 'auto
 
 export function buildQuickCleanTempPowerShell(): string {
   return `$before = (Get-ChildItem $env:TEMP,'C:\\Windows\\Temp' -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum; Remove-Item "$env:TEMP\\*","C:\\Windows\\Temp\\*" -Recurse -Force -ErrorAction SilentlyContinue; Write-Host ("Очищено МБ: " + [Math]::Round($before / 1MB, 1))`;
+}
+
+export function buildAntiLagGuardPowerShell(): string {
+  return `while ($true) { if (Get-Process cs2 -ErrorAction SilentlyContinue) { Stop-Service wuauserv,BITS -Force -ErrorAction SilentlyContinue } else { Start-Service wuauserv,BITS -ErrorAction SilentlyContinue }; Start-Sleep -Seconds 5 }`;
+}
+
+export function buildPreMatchCleanerPowerShell(): string {
+  return `$targets = @("$env:LOCALAPPDATA\\D3DSCache","$env:LOCALAPPDATA\\NVIDIA\\DXCache","$env:LOCALAPPDATA\\NVIDIA\\GLCache","$env:LOCALAPPDATA\\AMD\\DxCache","$env:TEMP"); $freed = 0; foreach($t in $targets){ if(Test-Path $t){ $freed += (Get-ChildItem $t -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum; Remove-Item "$t\\*" -Recurse -Force -ErrorAction SilentlyContinue } }; Clear-DnsClientCache; $heavy = Get-Process chrome,msedge,firefox,opera,qbittorrent,utorrent -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ProcessName -Unique; Write-Host ("Очищено кэша шейдеров и TEMP: " + [Math]::Round($freed/1MB,1) + " МБ"); if($heavy){ Write-Warning ("Закройте перед матчем: " + ($heavy -join ", ")) }`;
+}
+
+export function buildEmergencyWinsockResetPowerShell(): string {
+  return `netsh winsock reset; Write-Host "[Winsock] Каталог сокетов сброшен. Перезагрузите Windows для применения." -ForegroundColor Yellow`;
+}
+
+export function buildWingetUpgradeCheckPowerShell(): string {
+  return `winget upgrade --include-unknown --accept-source-agreements`;
 }
 
 export const INSTALL_CS2_CFG_SCRIPT = `# ============================================================================
@@ -590,7 +777,7 @@ Write-Host "[Updater] Проверка обновлений в https://github.co
 
 $exeUpdated = $false
 try {
-    $headers = @{ "User-Agent" = "CS2CompReady-Updater/1.3" }
+    $headers = @{ "User-Agent" = "CS2CompReady-Updater/1.5" }
     $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers $headers -TimeoutSec 15
     $asset = $rel.assets | Where-Object { $_.name -like "*.exe" } | Select-Object -First 1
     if ($asset) {
@@ -722,7 +909,7 @@ export function buildAllInOneInstallerCmd(
 
   const cmdBody = `@echo off
 chcp 65001 >nul
-title CS2 CompReady - Установщик (Windows 10/11)
+title CS2 CompReady Engine v1.5 - Установщик (Windows 10/11)
 
 REM Проверка прав администратора (UAC)
 >nul 2>&1 "%SYSTEMROOT%\\system32\\cacls.exe" "%SYSTEMROOT%\\system32\\config\\system"
@@ -738,7 +925,7 @@ if exist "%temp%\\cs2_uac.vbs" del "%temp%\\cs2_uac.vbs"
 set "INSTALL_DIR=C:\\CS2CompReady"
 set "SETUP_FILE=%~f0"
 echo ============================================================
-echo   CS2 CompReady - Установка в %INSTALL_DIR%
+echo   CS2 CompReady Engine v1.5 - Установка в %INSTALL_DIR%
 echo ============================================================
 echo.
 echo [1/2] Распаковка компонентов и создание ярлыка на Рабочем столе...
@@ -757,7 +944,7 @@ echo.
 :MENU
 cls
 echo ============================================================
-echo   CS2 CompReady Engine (Safe-by-Design, 0%% нагрузки в фоне)
+echo   CS2 CompReady Engine v1.5 (Safe-by-Design .NET 8 WPF)
 echo ============================================================
 echo   Папка установки: %INSTALL_DIR%
 echo.

@@ -54,12 +54,20 @@ export function detectLocalHardware(): Promise<HardwareSpecs> {
     else if (ua.includes('Mac OS X')) osVersion = 'macOS';
     else if (ua.includes('Linux')) osVersion = 'Linux';
 
+    const isAmdGpu = /amd|radeon/i.test(gpuName);
     resolve({
       source: 'browser',
       cpu: cpuName,
       cpuCores,
       gpu: gpuName,
       vram: 'Определяется через WMI',
+      isLaptop: false,
+      deviceModeLabel: 'Режим: Стационарный ПК (по умолчанию до WMI)',
+      chassisTypes: [],
+      isAmdGpu,
+      isAmdUlpsEnabled: null,
+      xmpNeedsAttentionDesktop: false,
+      detectedUsbPeripherals: [],
       ramTotalGb,
       ramSpeedMhz: null,
       ramType: ramTotalGb ? `>= ${ramTotalGb} GB (лимит браузера)` : 'Определяется через WMI',
@@ -237,13 +245,45 @@ export function parseWindowsReportJson(rawText: string): ParsedWindowsTelemetry 
         ? 'Single-Channel (1 планка)'
         : 'Определяется через WMI';
 
+  const isLaptop = Boolean(data.IsLaptop);
+  const deviceModeLabel =
+    typeof data.DeviceModeLabel === 'string' && data.DeviceModeLabel.trim()
+      ? data.DeviceModeLabel.trim()
+      : isLaptop
+        ? 'Режим: Ноутбук'
+        : 'Режим: Стационарный ПК';
+  const chassisTypes = Array.isArray(data.ChassisTypes)
+    ? data.ChassisTypes.map((n: unknown) => Number(n)).filter((n: number) => !Number.isNaN(n))
+    : [];
+  const gpuText = data.Gpu || 'Не определен';
+  const isAmdGpu = /amd|radeon/i.test(gpuText);
+  const detectedUsbPeripherals = Array.isArray(data.DetectedUsbPeripherals)
+    ? data.DetectedUsbPeripherals.map((p: Record<string, unknown>) => ({
+        vid: String(p.Vid || p.vid || ''),
+        brand: String(p.Brand || p.brand || ''),
+        deviceName: String(p.DeviceName || p.deviceName || ''),
+        officialUtility: String(p.OfficialUtility || p.officialUtility || ''),
+        url: String(p.Url || p.url || ''),
+      }))
+    : [];
+
   const specs: HardwareSpecs = {
     source: 'windows_report',
     cpu: data.Cpu || 'Не определен',
     cpuCores: Number(data.LogicalProcessors || data.CpuCores || 8),
-    gpu: data.Gpu || 'Не определен',
+    gpu: gpuText,
     vram: data.GpuVramGb ? `${data.GpuVramGb} GB` : 'Определено',
     gpuDriverVersion: data.GpuDriverVersion || undefined,
+    isLaptop,
+    deviceModeLabel,
+    chassisTypes,
+    isAmdGpu,
+    isAmdUlpsEnabled:
+      data.IsAmdUlpsEnabled !== undefined && data.IsAmdUlpsEnabled !== null
+        ? Boolean(data.IsAmdUlpsEnabled)
+        : null,
+    xmpNeedsAttentionDesktop: !isLaptop && xmpStatus === 'Disabled (JEDEC Base)',
+    detectedUsbPeripherals,
     ramTotalGb: Number(data.RamTotalGb || 0) || null,
     ramFreeGb: data.RamFreeGb !== undefined ? Number(data.RamFreeGb) : null,
     ramSpeedMhz: ramConfigured,

@@ -414,7 +414,7 @@ namespace CS2CompReady.Services
         {
             if (specs == null) return 0;
             int hz = specs.ScreenRefreshRateHz >= 60 ? specs.ScreenRefreshRateHz : 60;
-            bool isLaptop = specs.HasBattery;
+            bool isLaptop = specs.IsLaptop || specs.HasBattery;
             int vram = specs.VramGb > 0 ? specs.VramGb : 4;
 
             if (isLaptop && vram <= 4)
@@ -430,7 +430,7 @@ namespace CS2CompReady.Services
 
         public static int GetRecommendedFpsMaxUi(HardwareSpecsResult? specs)
         {
-            return specs?.HasBattery == true ? 60 : 120;
+            return (specs?.IsLaptop == true || specs?.HasBattery == true) ? 60 : 120;
         }
 
         public string BuildAutoexec(HardwareSpecsResult? specs, NetworkJitterResult? net, int fpsMax, int maxPing)
@@ -564,6 +564,174 @@ namespace CS2CompReady.Services
             }
             File.WriteAllText(target, content, new UTF8Encoding(false));
             return target;
+        }
+
+        public static string BuildSafeSteamLaunchOptions(bool useConsole, bool useNoJoy, bool useExecAutoexec, int fpsMax = 0)
+        {
+            var args = new List<string>();
+            if (useConsole) args.Add("-console");
+            if (useNoJoy) args.Add("-nojoy");
+            if (useExecAutoexec) args.Add("+exec autoexec.cfg");
+            if (fpsMax > 0) args.Add($"+fps_max {fpsMax}");
+            return string.Join(" ", args);
+        }
+
+        public static string SanitizeLaunchOptions(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "-console -nojoy +exec autoexec.cfg";
+            // Убираем устаревшие/вредные флаги -high и -threads <N>
+            string cleaned = Regex.Replace(raw, @"(^|\s)-threads\s+\d+(?=\s|$)", " ", RegexOptions.IgnoreCase);
+            cleaned = Regex.Replace(cleaned, @"(^|\s)-high(?=\s|$)", " ", RegexOptions.IgnoreCase);
+            cleaned = Regex.Replace(cleaned, @"\s{2,}", " ").Trim();
+            return string.IsNullOrWhiteSpace(cleaned) ? "-console -nojoy +exec autoexec.cfg" : cleaned;
+        }
+
+        public sealed record ProCrosshairPreset(string Key, string PlayerName, string Description, string[] Commands);
+
+        public static IReadOnlyList<ProCrosshairPreset> GetProCrosshairPresets() => new[]
+        {
+            new ProCrosshairPreset(
+                "monesy",
+                "m0NESY",
+                "AWP / Снайпер (маленький динамический/статичный зелёный, viewmodel_fov 68)",
+                new[]
+                {
+                    "cl_crosshairstyle 4",
+                    "cl_crosshairsize 2",
+                    "cl_crosshairthickness 0",
+                    "cl_crosshairgap -3",
+                    "cl_crosshair_drawoutline 0",
+                    "cl_crosshairdot 0",
+                    "cl_crosshaircolor 1",
+                    "cl_crosshairalpha 255",
+                    "viewmodel_fov 68",
+                    "viewmodel_offset_x 2.5",
+                    "viewmodel_offset_y 0",
+                    "viewmodel_offset_z -1.5",
+                    "viewmodel_presetpos 2"
+                }),
+            new ProCrosshairPreset(
+                "donk",
+                "donk",
+                "Агрессивный рифлер (компактный голубой/белый без обводки, viewmodel_fov 68)",
+                new[]
+                {
+                    "cl_crosshairstyle 4",
+                    "cl_crosshairsize 1",
+                    "cl_crosshairthickness 0",
+                    "cl_crosshairgap -4",
+                    "cl_crosshair_drawoutline 0",
+                    "cl_crosshairdot 0",
+                    "cl_crosshaircolor 4",
+                    "cl_crosshairalpha 255",
+                    "viewmodel_fov 68",
+                    "viewmodel_offset_x 2.5",
+                    "viewmodel_offset_y 0",
+                    "viewmodel_offset_z -1.5",
+                    "viewmodel_presetpos 2"
+                }),
+            new ProCrosshairPreset(
+                "zywoo",
+                "ZywOo",
+                "Универсальный гибрид (чёткий зелёный + точка/баланс, viewmodel_fov 68)",
+                new[]
+                {
+                    "cl_crosshairstyle 4",
+                    "cl_crosshairsize 2",
+                    "cl_crosshairthickness 0.5",
+                    "cl_crosshairgap -3",
+                    "cl_crosshair_drawoutline 0",
+                    "cl_crosshairdot 0",
+                    "cl_crosshaircolor 1",
+                    "cl_crosshairalpha 255",
+                    "viewmodel_fov 68",
+                    "viewmodel_offset_x 2.5",
+                    "viewmodel_offset_y 0",
+                    "viewmodel_offset_z -1.5",
+                    "viewmodel_presetpos 2"
+                }),
+            new ProCrosshairPreset(
+                "niko",
+                "NiKo",
+                "Хедшотер / One-Tap (тонкий бирюзовый крест, viewmodel_fov 68)",
+                new[]
+                {
+                    "cl_crosshairstyle 4",
+                    "cl_crosshairsize 1.5",
+                    "cl_crosshairthickness 0.5",
+                    "cl_crosshairgap -4",
+                    "cl_crosshair_drawoutline 0",
+                    "cl_crosshairdot 1",
+                    "cl_crosshaircolor 4",
+                    "cl_crosshairalpha 255",
+                    "viewmodel_fov 68",
+                    "viewmodel_offset_x 2.5",
+                    "viewmodel_offset_y 0",
+                    "viewmodel_offset_z -1.5",
+                    "viewmodel_presetpos 2"
+                })
+        };
+
+        public string AppendProCrosshairToAutoexec(string existingCfg, string proKey)
+        {
+            var preset = Array.Find(
+                GetProCrosshairPresets() as ProCrosshairPreset[] ?? System.Linq.Enumerable.ToArray(GetProCrosshairPresets()),
+                p => p.Key.Equals(proKey, StringComparison.OrdinalIgnoreCase)) ?? GetProCrosshairPresets()[0];
+
+            string cleaned = Regex.Replace(
+                existingCfg ?? "",
+                @"(\r?\n)*// --- Прицел про-игрока и Viewmodel.*?// --- Конец блока прицела ---(\r?\n)*",
+                Environment.NewLine,
+                RegexOptions.Singleline);
+
+            var block = new StringBuilder();
+            block.AppendLine($"// --- Прицел про-игрока и Viewmodel [{preset.PlayerName}] ---");
+            foreach (var cmd in preset.Commands)
+            {
+                block.AppendLine(cmd);
+            }
+            block.AppendLine("// --- Конец блока прицела ---");
+
+            int hwIdx = cleaned.LastIndexOf("host_writeconfig", StringComparison.OrdinalIgnoreCase);
+            if (hwIdx >= 0)
+            {
+                return cleaned.Substring(0, hwIdx).TrimEnd()
+                     + Environment.NewLine + Environment.NewLine
+                     + block.ToString()
+                     + Environment.NewLine
+                     + cleaned.Substring(hwIdx);
+            }
+
+            return cleaned.TrimEnd() + Environment.NewLine + Environment.NewLine + block.ToString() + "host_writeconfig" + Environment.NewLine;
+        }
+
+        public sealed class Cs2PortableProfile
+        {
+            public string EngineVersion { get; set; } = "1.5.0";
+            public string ExportedAtLocal { get; set; } = "";
+            public string SourceDeviceMode { get; set; } = "";
+            public string AutoexecPreset { get; set; } = "max_fps";
+            public string ProCrosshairKey { get; set; } = "";
+            public string SteamLaunchOptions { get; set; } = "-console -nojoy +exec autoexec.cfg";
+            public string AutoexecContent { get; set; } = "";
+        }
+
+        public string ExportProfileToJson(Cs2PortableProfile profile)
+        {
+            profile.EngineVersion = "1.5.0";
+            profile.ExportedAtLocal = DateTime.Now.ToString("dd.MM.yyyy HH:mm");
+            profile.SteamLaunchOptions = SanitizeLaunchOptions(profile.SteamLaunchOptions);
+            return System.Text.Json.JsonSerializer.Serialize(profile, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }
+
+        public Cs2PortableProfile? ImportProfileFromJson(string json)
+        {
+            var profile = System.Text.Json.JsonSerializer.Deserialize<Cs2PortableProfile>(json);
+            if (profile != null)
+            {
+                profile.SteamLaunchOptions = SanitizeLaunchOptions(profile.SteamLaunchOptions);
+            }
+            return profile;
         }
     }
 }

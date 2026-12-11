@@ -53,7 +53,7 @@ namespace CS2CompReady.Windows
             });
             header.Children.Add(new TextBlock
             {
-                Text = $"Профиль под ваш ПК: {_adaptive.PcSummaryLine} | -threads {_adaptive.OptimalThreads} (ядра + 1)",
+                Text = $"Профиль под ваш ПК: {_adaptive.PcSummaryLine} | Запуск: {_adaptive.SteamLaunchOptions}",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
                 FontSize = 11.5,
                 Margin = new Thickness(0, 4, 0, 0),
@@ -264,6 +264,8 @@ namespace CS2CompReady.Windows
 
                         string gpuMsg = _optService.SetCs2HighPerformanceGpuPreference();
                         AppendLog($"✓ {gpuMsg}");
+                        var (_, _, ulpsLogs) = _optService.DisableAmdUlpsIfPresent();
+                        foreach (var u in ulpsLogs) AppendLog(u);
                     }
 
                     if (writeLaunchOptions)
@@ -276,8 +278,9 @@ namespace CS2CompReady.Windows
                     {
                         if (applyPowerPlan)
                         {
-                            _optService.ApplyPowerPlanAndUnparkCores();
-                            AppendLog("✓ Схема высокой производительности применена.");
+                            bool isLaptop = _specs?.IsLaptop == true || _specs?.HasBattery == true;
+                            _optService.ApplyPowerPlanAndUnparkCores(isLaptop, capLaptop99: false);
+                            AppendLog("✓ Адаптивная схема производительности применена.");
                         }
 
                         _optService.ApplyMMCSSAndMouseTweaks();
@@ -304,7 +307,7 @@ namespace CS2CompReady.Windows
 
                 AppendLog("\n" + _adaptive.Stage3GpuPanelAndVideoText);
                 AppendLog("\n[Готово] Адаптивная настройка CS2 завершена.");
-                _onLog($"[CS2 FPS] Адаптивная настройка под {_specs?.Cpu ?? "ПК"} завершена (-threads {_adaptive.OptimalThreads}).");
+                _onLog($"[CS2 FPS] Адаптивная настройка под {_specs?.Cpu ?? "ПК"} завершена ({_adaptive.SteamLaunchOptions}).");
             }
             catch (Exception ex)
             {
