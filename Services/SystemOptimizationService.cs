@@ -627,6 +627,36 @@ namespace CS2CompReady.Services
             {
                 return $"Не удалось задать GPU-приоритет для cs2.exe: {ex.Message}";
             }
+        public int CleanGpuShaderCachesSafe()
+        {
+            int deleted = 0;
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string[] safeDirs =
+            {
+                Path.Combine(localAppData, "D3DSCache"),
+                Path.Combine(localAppData, @"NVIDIA\DXCache"),
+                Path.Combine(localAppData, @"NVIDIA\GLCache"),
+                Path.Combine(localAppData, @"AMD\DxCache")
+            };
+
+            foreach (var dir in safeDirs)
+            {
+                if (!Directory.Exists(dir)) continue;
+                try
+                {
+                    foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
+                    {
+                        try
+                        {
+                            File.Delete(file);
+                            deleted++;
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+            return deleted;
         }
 
         public (int DeletedFiles, double FreedMb) CleanCs2AndSystemCaches(bool cleanSteamCache = true)
