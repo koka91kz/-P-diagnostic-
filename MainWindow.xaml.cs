@@ -158,6 +158,42 @@ namespace CS2CompReady
                 AppendLog($"[Profile] Загружен профиль ПК от {savedProfile.SavedAtLocal} (индекс: {savedProfile.ReadinessScore}%).");
             }
 
+            // Фоновая проверка обновлений на старте (в узкой строке футера, без блокировки)
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    Dispatcher.Invoke(() => TxtLastLogLine.Text = "[Обновление] Проверка новой версии на GitHub...");
+                    string repo = _updateService.GetEffectiveRepo();
+                    var task = _updateService.CheckLatestReleaseAsync(repo);
+                    if (await Task.WhenAny(task, Task.Delay(4000)) == task)
+                    {
+                        var res = await task;
+                        if (res.Success && res.IsNewer)
+                        {
+                            Dispatcher.Invoke(() =>
+                            {
+                                TxtLastLogLine.Text = $"[Обновление] Доступна новая версия {res.TagName}! Нажмите «↻ Обновить» вверху.";
+                                BtnUpdateApp.Content = $"↻ {res.TagName} доступна!";
+                                BtnUpdateApp.Foreground = Brushes.Gold;
+                            });
+                        }
+                        else
+                        {
+                            Dispatcher.Invoke(() => TxtLastLogLine.Text = $"[Обновление] Установлена актуальная версия ({res.TagName}).");
+                        }
+                    }
+                    else
+                    {
+                        Dispatcher.Invoke(() => TxtLastLogLine.Text = "[Обновление] Проверка обновлений пропущена (таймаут сети).");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.Invoke(() => TxtLastLogLine.Text = $"[Обновление] Ошибка проверки: {ex.Message}");
+                }
+            });
+
             await RunNetworkTestAsync(saveAsBeforeIfNull: true);
             UpdateReadinessDisplay();
 
