@@ -791,13 +791,29 @@ export function insertProCrosshairIntoAutoexec(existingCfg: string, presetKey: P
   return `${cleaned.trimEnd()}\n\n${block}\nhost_writeconfig\n`;
 }
 
-export type AutoexecPresetId = 'max_fps' | 'faceit_lan' | 'wifi_buffer';
+export type AutoexecPresetId = 'best_for_pc' | 'max_fps' | 'faceit_lan' | 'wifi_buffer';
 
 export function buildCs2AutoexecPreset(
   presetId: AutoexecPresetId,
-  opts?: { cpuCores?: number | null; measuredHz?: number | null }
+  opts?: { cpuCores?: number | null; measuredHz?: number | null; isWifi?: boolean; isLaptop?: boolean }
 ): { cfgContent: string; launchOptions: string } {
   const hz = opts?.measuredHz && opts.measuredHz >= 60 ? opts.measuredHz : 144;
+  if (presetId === 'best_for_pc') {
+    const isWifi = opts?.isWifi ?? false;
+    return buildCs2AutoexecConfig({
+      fpsMax: 0,
+      fpsMaxUi: opts?.isLaptop ? 64 : 120,
+      rate: isWifi ? 786432 : 1000000,
+      netBufferTicks: isWifi ? 1 : 0,
+      lowLatencyTick: false,
+      playerContrast: true,
+      headphoneEq: 0,
+      showTelemetryHud: true,
+      skipIntro: true,
+      measuredHz: opts?.measuredHz,
+      cpuCores: opts?.cpuCores,
+    });
+  }
   if (presetId === 'faceit_lan') {
     return buildCs2AutoexecConfig({
       fpsMax: Math.max(240, hz * 2),

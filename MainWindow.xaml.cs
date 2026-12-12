@@ -460,6 +460,27 @@ namespace CS2CompReady
             UpdateSteamLaunchPreview();
         }
 
+        private void BtnPresetBestForMyPc_Click(object sender, RoutedEventArgs e)
+        {
+            _activeAutoexecPreset = "best_for_pc";
+            TxtAutoexecEditor.Text = _cs2ConfigService.BuildBestForPcAutoexec(_lastSpecs, _lastNetwork);
+            string cpuSummary = _lastSpecs?.Cpu ?? "CPU";
+            string gpuSummary = _lastSpecs?.Gpu ?? "GPU";
+            int hz = _lastSpecs?.ScreenRefreshRateHz > 0 ? _lastSpecs.ScreenRefreshRateHz : 144;
+            string netSummary = _lastSpecs?.NetworkType ?? "Ethernet";
+            AppendLog($"[autoexec.cfg] Сгенерирован лучший соревновательный конфиг под действующий ПК ({cpuSummary} | {gpuSummary} | {hz} Hz | {netSummary}).");
+            MessageBox.Show(
+                $"Сгенерирован соревновательный autoexec.cfg под характеристики вашего компьютера:\n\n" +
+                $"• Процессор: {cpuSummary}\n" +
+                $"• Видеокарта: {gpuSummary}\n" +
+                $"• Монитор: {hz} Hz\n" +
+                $"• Сеть: {netSummary} (Буфер: {(_lastSpecs?.NetworkType == "Wi-Fi" ? "1 тик" : "0 тиков")})\n\n" +
+                $"Конфиг загружен в редактор. Нажмите «💾 Сохранить в game\\csgo\\cfg\\», чтобы применить его с автоматическим бэкапом предыдущего файла.",
+                "Лучший конфиг под ваш ПК",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+
         private void BtnPresetMaxFps_Click(object sender, RoutedEventArgs e)
         {
             _activeAutoexecPreset = "max_fps";

@@ -108,20 +108,25 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
   const handleSelectPreset = (preset: AutoexecPresetId) => {
     setSelectedPreset(preset);
+    const isWifi = specs.networkType === 'Wi-Fi' || (network.jitter ?? 0) > 3.0 || (network.packetLossPercent ?? 0) > 0;
     let next = buildCs2AutoexecPreset(preset, {
       cpuCores: specs.cpuCores,
       measuredHz: specs.refreshRateHz,
+      isWifi,
+      isLaptop: specs.isLaptop,
     }).cfgContent;
     if (selectedProCrosshair) {
       next = insertProCrosshairIntoAutoexec(next, selectedProCrosshair as ProCrosshairPreset['key']);
     }
     setEditorText(next);
     const label =
-      preset === 'max_fps'
-        ? 'Макс. FPS'
-        : preset === 'faceit_lan'
-          ? 'FACEIT / LAN'
-          : 'Wi-Fi с буфером тиков';
+      preset === 'best_for_pc'
+        ? `Лучший конфиг под действующий ПК (${specs.cpu} | ${specs.gpu} | ${specs.refreshRateHz || 144}Hz)`
+        : preset === 'max_fps'
+          ? 'Макс. FPS'
+          : preset === 'faceit_lan'
+            ? 'FACEIT / LAN'
+            : 'Wi-Fi с буфером тиков';
     onLog(`[autoexec.cfg] Загружен пресет «${label}».`);
   };
 
@@ -581,6 +586,18 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  onClick={() => handleSelectPreset('best_for_pc')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer border flex items-center gap-1.5 ${
+                    selectedPreset === 'best_for_pc'
+                      ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm shadow-emerald-900/50'
+                      : 'bg-emerald-950/40 text-emerald-300 border-emerald-700/60 hover:bg-emerald-900/50'
+                  }`}
+                  title="Определяет процессор, видеокарту, экран и сеть — собирает идеальный соревновательный autoexec.cfg под действующий компьютер"
+                >
+                  <Flame className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>🔥 Лучший конфиг под мой ПК (Макс. FPS)</span>
+                </button>
                 <button
                   onClick={() => handleSelectPreset('max_fps')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${

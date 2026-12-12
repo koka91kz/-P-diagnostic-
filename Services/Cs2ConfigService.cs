@@ -486,6 +486,11 @@ namespace CS2CompReady.Services
             int recUi = GetRecommendedFpsMaxUi(specs);
             string id = (presetId ?? "").Trim().ToLowerInvariant();
 
+            if (id == "best_for_pc" || id == "smart_pc" || id == "best")
+            {
+                return BuildBestForPcAutoexec(specs, net);
+            }
+
             if (id == "faceit_lan" || id == "faceit")
             {
                 var sb = new StringBuilder();
@@ -552,6 +557,62 @@ namespace CS2CompReady.Services
             maxSb.AppendLine("snd_headphone_eq 0");
             maxSb.AppendLine("host_writeconfig");
             return maxSb.ToString();
+        }
+
+        public string BuildBestForPcAutoexec(HardwareSpecsResult? specs, NetworkJitterResult? net)
+        {
+            var sb = new StringBuilder();
+            bool isWifi = specs?.NetworkType == "Wi-Fi" || (net?.Jitter ?? 0) > 3.0 || (net?.PacketLossPercent ?? 0) > 0;
+            int rate = isWifi ? 786432 : 1000000;
+            int buffer = isWifi ? 1 : 0;
+            int hz = specs?.ScreenRefreshRateHz > 0 ? specs.ScreenRefreshRateHz : 144;
+            int recMax = GetRecommendedFpsMax(specs);
+            int recUi = specs?.IsLaptop == true ? 64 : 120;
+
+            sb.AppendLine("// ===============================================================================");
+            sb.AppendLine("// 🔥 CS2 CompReady // ЛУЧШИЙ КОНФИГ ПОД ВАШ ПК (МАКСИМАЛЬНЫЙ FPS И МИН. ЗАДЕРЖКА)");
+            sb.AppendLine($"// Процессор: {specs?.Cpu ?? "Авто"} ({specs?.CpuCores ?? 6} ядер / {specs?.LogicalProcessors ?? 12} потоков)");
+            sb.AppendLine($"// Видеокарта: {specs?.Gpu ?? "Авто"} ({specs?.Vram ?? "VRAM"}) | Платформа: {(specs?.IsLaptop == true ? "Ноутбук" : "ПК")}");
+            sb.AppendLine($"// Экран: {hz} Hz | Сеть: {specs?.NetworkType ?? "Ethernet"} (Буфер тиков: {buffer})");
+            sb.AppendLine("// ===============================================================================");
+            sb.AppendLine();
+            sb.AppendLine("// --- СЕТЬ, HITREG И СУБ-ТИК ---");
+            sb.AppendLine($"rate {rate}                       // Максимальный сетевой битрейт под ваш канал");
+            sb.AppendLine($"cl_net_buffer_ticks {buffer}              // {(buffer == 0 ? "0 = нулевая задержка тиков для оптики/LAN" : "1 = сглаживание скачков Wi-Fi и джиттера")}");
+            sb.AppendLine("mm_dedicated_search_maxping 50");
+            sb.AppendLine("cq_netgraph 1                      // Визуальный индикатор потерь пакетов и сети");
+            sb.AppendLine();
+            sb.AppendLine("// --- FPS И СТАБИЛЬНОСТЬ ВРЕМЕНИ КАДРА ---");
+            sb.AppendLine($"fps_max {(recMax > 0 ? recMax : 0)}                          // 0 = максимальная частота кадров без задержки");
+            sb.AppendLine($"fps_max_ui {recUi}                     // Ограничение FPS в главном меню для сбережения температур");
+            sb.AppendLine("engine_low_latency_sleep_after_client_tick false // Устраняет микрозадержки рендера кадров");
+            sb.AppendLine("r_player_visibility_mode 1         // Высокий контраст контуров игроков для мгновенной реакции");
+            sb.AppendLine();
+            sb.AppendLine("// --- ТЕЛЕМЕТРИЯ FACEIT & СОСТЯЗАНИЙ ---");
+            sb.AppendLine("cl_hud_telemetry_frametime_show 2  // Мониторинг времени кадра (ms)");
+            sb.AppendLine("cl_hud_telemetry_ping_show 2       // Мониторинг пинга в реальном времени");
+            sb.AppendLine("cl_hud_telemetry_net_misdelivery_show 2 // Мониторинг дропов пакетов");
+            sb.AppendLine();
+            sb.AppendLine("// --- КИБЕРСПОРТИВНЫЙ РАДАР И ЗВУК ---");
+            sb.AppendLine("cl_radar_always_centered 0         // Обзор всей карты на радаре");
+            sb.AppendLine("cl_radar_scale 0.35                // Оптимальный масштаб карты");
+            sb.AppendLine("cl_radar_rotate 1");
+            sb.AppendLine("cl_radar_icon_scale_min 0.6");
+            sb.AppendLine("cl_use_opens_buy_menu 0            // Запрет случайного открытия магазина на E");
+            sb.AppendLine("snd_headphone_eq 0                 // Чистый нейтральный звук без искажения шагов");
+            sb.AppendLine("snd_mixahead 0.011                 // Минимальная задержка звука (Ultra-low latency audio)");
+            sb.AppendLine("vprof_off 1                        // Отключение внутреннего профилировщика");
+            sb.AppendLine("cl_autohelp 0                      // Отключение всплывающих подсказок");
+            sb.AppendLine("gameinstructor_enable 0");
+            sb.AppendLine("r_drawtracers_firstperson 1        // Трассеры от первого лица для контроля спрея");
+            sb.AppendLine();
+            sb.AppendLine("// --- КИБЕРСПОРТИВНЫЕ БИНДЫ ---");
+            sb.AppendLine("bind \"mwheeldown\" \"+jump\"          // Прыжок на колесо мыши вниз (распрыг)");
+            sb.AppendLine("bind \"mwheelup\" \"+jump\"            // Прыжок на колесо мыши вверх");
+            sb.AppendLine("bind \"alt\" \"player_ping\"           // Быстрая метка врага/позиции на Alt");
+            sb.AppendLine();
+            sb.AppendLine("host_writeconfig");
+            return sb.ToString();
         }
 
         public string SaveAutoexecWithBackup(string cfgDir, string content)
