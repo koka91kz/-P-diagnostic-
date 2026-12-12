@@ -125,7 +125,7 @@ namespace CS2CompReady.Windows
             _chkLaunchOptions = CreateCheckBox($"Записать безопасные параметры запуска Steam ({_adaptive.SteamLaunchOptions})", true);
             _chkRawInput = CreateCheckBox("Применить настройки мыши 1:1 и MMCSS Games (GPU 8, Priority 6)", true);
             _chkMaxPower = CreateCheckBox("Максимальная производительность + отключение парковки ядер (CPMINCORES 100)", true);
-            _chkGameDvrOff = CreateCheckBox("Отключить Xbox GameDVR и очистить кэш шейдеров GPU", true);
+            _chkGameDvrOff = CreateCheckBox("Отключить Xbox GameDVR (кэш шейдеров GPU сохраняется для быстрого старта CS2)", true);
 
             optionsPanel.Children.Add(_chkAutoexec);
             optionsPanel.Children.Add(_chkLaunchOptions);
@@ -154,9 +154,11 @@ namespace CS2CompReady.Windows
             Grid.SetRow(_logBox, 3);
             root.Children.Add(_logBox);
 
-            // Bottom panel with Red Button and Backup restore button
+            // Bottom panel with Red Button, Steam Cache Clean, Backup restore, and Close
             var bottomPanel = new Grid { Margin = new Thickness(0, 12, 0, 0) };
             bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
@@ -169,12 +171,26 @@ namespace CS2CompReady.Windows
                 Background = new SolidColorBrush(Color.FromRgb(0xD3, 0x2F, 0x2F)),
                 Foreground = Brushes.White,
                 FontWeight = FontWeights.Bold,
-                FontSize = 12.5,
-                Padding = new Thickness(14, 10, 14, 10),
+                FontSize = 12,
+                Padding = new Thickness(12, 10, 12, 10),
                 BorderThickness = new Thickness(0)
             };
             btnRedBoost.Click += async (_, _) => await ApplySmartAutoBoostAndLaunchAsync();
             Grid.SetColumn(btnRedBoost, 0);
+
+            var btnCleanSteam = new Button
+            {
+                Content = "🧹 Очистить кэш Steam",
+                Background = new SolidColorBrush(Color.FromRgb(0x16, 0x22, 0x35)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)),
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Padding = new Thickness(11, 10, 11, 10),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)),
+                BorderThickness = new Thickness(1)
+            };
+            btnCleanSteam.Click += async (_, _) => await CleanSteamCacheSafelyFromDialogAsync(btnCleanSteam);
+            Grid.SetColumn(btnCleanSteam, 2);
 
             var btnRestoreBackup = new Button
             {
@@ -183,11 +199,11 @@ namespace CS2CompReady.Windows
                 Foreground = new SolidColorBrush(Color.FromRgb(0x93, 0xC5, 0xFD)),
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
-                Padding = new Thickness(12, 10, 12, 10),
+                Padding = new Thickness(11, 10, 11, 10),
                 BorderThickness = new Thickness(0)
             };
             btnRestoreBackup.Click += BtnRestoreBackup_Click;
-            Grid.SetColumn(btnRestoreBackup, 2);
+            Grid.SetColumn(btnRestoreBackup, 4);
 
             var btnClose = new Button
             {
@@ -195,13 +211,14 @@ namespace CS2CompReady.Windows
                 Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x22, 0x32)),
                 Foreground = Brushes.White,
                 FontSize = 11,
-                Padding = new Thickness(14, 10, 14, 10),
+                Padding = new Thickness(12, 10, 12, 10),
                 BorderThickness = new Thickness(0)
             };
             btnClose.Click += (_, _) => Close();
-            Grid.SetColumn(btnClose, 4);
+            Grid.SetColumn(btnClose, 6);
 
             bottomPanel.Children.Add(btnRedBoost);
+            bottomPanel.Children.Add(btnCleanSteam);
             bottomPanel.Children.Add(btnRestoreBackup);
             bottomPanel.Children.Add(btnClose);
 
@@ -248,6 +265,28 @@ namespace CS2CompReady.Windows
 
             Cs2ConfigService.SaveCustomCs2ExePath(dlg.FileName);
             await RefreshDetectedCs2Async();
+        }
+
+        private async Task CleanSteamCacheSafelyFromDialogAsync(Button btn)
+        {
+            btn.IsEnabled = false;
+            btn.Content = "⏳ Очистка...";
+            AppendLog("[Steam Cache] Штатное закрытие Steam (-shutdown) и безопасная очистка веб-кэша...");
+            try
+            {
+                var (ok, msg) = await _optService.CleanSteamWebCacheSafelyAsync(m => AppendLog(m));
+                _onLog(msg);
+                MessageBox.Show(msg, "Очистка кэша Steam", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"✕ Ошибка очистки кэша Steam: {ex.Message}");
+            }
+            finally
+            {
+                btn.IsEnabled = true;
+                btn.Content = "🧹 Очистить кэш Steam";
+            }
         }
 
         private void BtnRestoreBackup_Click(object sender, RoutedEventArgs e)
@@ -350,9 +389,10 @@ namespace CS2CompReady.Windows
                 AppendLog("\n[OK] Система готова (конфиги сгенерированы, бэкап сохранён, сбойные ключи запуска очищены).");
                 _onLog($"[Smart Auto-Boost] Успешно выполнено для класса {tier}. Запуск CS2...");
 
-                // Автоматический запуск CS2 через 1.5 секунды
-                AppendLog("\n⏳ Запуск Counter-Strike 2 через Steam...");
-                await Task.Delay(1500);
+                // Автоматическая проверка готовности Steam и запуск CS2
+                AppendLog("\n⏳ Проверка готовности Steam и запуск Counter-Strike 2...");
+                await _optService.EnsureSteamReadyForLaunchAsync(msg => AppendLog(msg));
+                await Task.Delay(700);
 
                 try
                 {

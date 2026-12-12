@@ -450,9 +450,18 @@ namespace CS2CompReady.Services
             {
                 try
                 {
-                    using var prioKey = Registry.LocalMachine.CreateSubKey($@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\{exeName}\PerfOptions");
-                    prioKey?.SetValue("CpuPriorityClass", 3, RegistryValueKind.DWord);
-                    logs.Add($"✓ [{game.Name}] Задан высокий приоритет CPU (IFEO CpuPriorityClass=3)");
+                    if (game.IsCs2)
+                    {
+                        using var ifeoKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options", writable: true);
+                        ifeoKey?.DeleteSubKeyTree(exeName, false);
+                        logs.Add($"✓ [{game.Name}] IFEO PerfOptions пропущен/очищен для CS2 (защита VAC и Source 2 от вылетов при запуске)");
+                    }
+                    else
+                    {
+                        using var prioKey = Registry.LocalMachine.CreateSubKey($@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\{exeName}\PerfOptions");
+                        prioKey?.SetValue("CpuPriorityClass", 3, RegistryValueKind.DWord);
+                        logs.Add($"✓ [{game.Name}] Задан высокий приоритет CPU (IFEO CpuPriorityClass=3)");
+                    }
                 }
                 catch (Exception ex) { logs.Add($"⚠ Приоритет CPU: {ex.Message}"); }
             }
@@ -461,9 +470,18 @@ namespace CS2CompReady.Services
             {
                 try
                 {
-                    using var fsoKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers");
-                    fsoKey?.SetValue(game.ExePath, "~ DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE", RegistryValueKind.String);
-                    logs.Add($"✓ [{game.Name}] Отключена оптимизация во весь экран (снижен input lag)");
+                    if (game.IsCs2)
+                    {
+                        using var fsoKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", writable: true);
+                        fsoKey?.DeleteValue(game.ExePath, false);
+                        logs.Add($"✓ [{game.Name}] AppCompatFlags\\Layers очищен для CS2 (исключены чёрный экран и вылеты на Windows 11)");
+                    }
+                    else
+                    {
+                        using var fsoKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers");
+                        fsoKey?.SetValue(game.ExePath, "~ DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE", RegistryValueKind.String);
+                        logs.Add($"✓ [{game.Name}] Отключена оптимизация во весь экран (снижен input lag)");
+                    }
                 }
                 catch (Exception ex) { logs.Add($"⚠ FSO-флаг: {ex.Message}"); }
             }

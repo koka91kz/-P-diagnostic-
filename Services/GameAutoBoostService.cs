@@ -26,6 +26,8 @@ namespace CS2CompReady.Services
         private string? _savedOriginalSchemeGuid;
         private string _activeGameName = "";
         private bool _isLaptopDevice;
+        private List<string> _cachedWatchedProcesses = new() { "cs2" };
+        private DateTime _lastGameListRefreshUtc = DateTime.MinValue;
 
         public bool IsEnabled { get; private set; }
         public bool AntiLagGuardEnabled { get; private set; } = true;
@@ -50,6 +52,26 @@ namespace CS2CompReady.Services
         public void SetDeviceIsLaptop(bool isLaptop)
         {
             _isLaptopDevice = isLaptop;
+        }
+
+        public void RefreshWatchedProcessesCache()
+        {
+            try
+            {
+                var list = new List<string> { "cs2" };
+                foreach (var g in new BustGameService().DiscoverAllGames())
+                {
+                    if (!string.IsNullOrWhiteSpace(g.ExePath))
+                    {
+                        string pn = Path.GetFileNameWithoutExtension(g.ExePath);
+                        if (!string.IsNullOrWhiteSpace(pn) && !list.Contains(pn, StringComparer.OrdinalIgnoreCase))
+                            list.Add(pn);
+                    }
+                }
+                _cachedWatchedProcesses = list;
+                _lastGameListRefreshUtc = DateTime.UtcNow;
+            }
+            catch { }
         }
 
         public void LoadConfig()
@@ -95,14 +117,13 @@ namespace CS2CompReady.Services
                 if (enabled)
                 {
                     StartMonitoring();
-                    StatusLog?.Invoke("[Авто-буст] Мониторинг запуска cs2.exe и игр включён (проверка каждые 3 сек, ~0% CPU).");
+                    StatusLog?.Invoke("[Авто-буст] Лёгкий мониторинг запуска cs2.exe и игр включён (~0% нагрузки CPU/диска).");
                 }
                 else
                 {
-                    // Если сам авто-буст выключен, но Anti-Lag Guard оставлен — останавливаем буст питания при активной игре
                     if (_boostActiveForGame) RestoreAfterGameExit();
                     if (!AntiLagGuardEnabled) StopMonitoring(restoreIfActive: true);
-                    StatusLog?.Invoke("[Авто-буст] Автоматический буст питания/ОЗУ при запуске игр выключен.");
+                    StatusLog?.Invoke("[Авто-буст] Автоматический буст питания при запуске игр выключен.");
                 }
             }
             else
@@ -141,7 +162,8 @@ namespace CS2CompReady.Services
         public void StartMonitoring()
         {
             if (_pollTimer != null) return;
-            _pollTimer = new Timer(_ => CheckProcessesTick(), null, 800, 3000);
+            RefreshWatchedProcessesCache();
+            _pollTimer = new Timer(_ => CheckProcessesTick(), null, 1000, 3000);
         }
 
         public void StopMonitoring(bool restoreIfActive = true)
@@ -168,21 +190,14 @@ namespace CS2CompReady.Services
 
             try
             {
-                var watched = new List<string> { "cs2" };
-                try
+                // Обновляем список игр не чаще 1 раза в 5 минут и только когда игра НЕ запущена,
+                // чтобы не нагружать диск и реестр во время старта или матча CS2!
+                if (!_boostActiveForGame && (DateTime.UtcNow - _lastGameListRefreshUtc).TotalMinutes >= 5)
                 {
-                    foreach (var g in new BustGameService().DiscoverAllGames())
-                    {
-                        if (!string.IsNullOrWhiteSpace(g.ExePath))
-                        {
-                            string pn = Path.GetFileNameWithoutExtension(g.ExePath);
-                            if (!string.IsNullOrWhiteSpace(pn) && !watched.Contains(pn, StringComparer.OrdinalIgnoreCase))
-                                watched.Add(pn);
-                        }
-                    }
+                    RefreshWatchedProcessesCache();
                 }
-                catch { }
 
+                var watched = _cachedWatchedProcesses;
                 Process? foundProc = null;
                 string foundName = "";
                 foreach (var name in watched)
@@ -215,12 +230,16 @@ namespace CS2CompReady.Services
                                 }
                             }
                             _opt.ApplyPowerPlanAndUnparkCores(_isLaptopDevice, cap99);
-                            _opt.CleanMemoryStandbyList(Array.Empty<string>());
                             _boostActiveForGame = true;
                             _activeGameName = foundName;
 
-                            try { foundProc.PriorityClass = ProcessPriorityClass.High; } catch { }
-                            StatusLog?.Invoke($"[Авто-буст] Обнаружен запуск {foundName}: включён игровой режим питания ({(_isLaptopDevice ? "Ноутбук" : "ПК")}), повышен приоритет и очищен кэш ОЗУ.");
+                            // Не трогаем Standby List и не меняем PriorityClass у cs2.exe во время холодного старта,
+                            // чтобы не вызывать page-fault просадку и не конфликтовать с VAC / Source 2.
+                            if (!foundName.Equals("cs2.exe", StringComparison.OrdinalIgnoreCase))
+                            {
+                                try { foundProc.PriorityClass = ProcessPriorityClass.High; } catch { }
+                            }
+                            StatusLog?.Invoke($"[Авто-буст] Обнаружен запуск {foundName}: включён игровой режим питания ({(_isLaptopDevice ? "Ноутбук" : "ПК")}) без вмешательства в кэш и потоки запуска.");
                             StateChanged?.Invoke();
                         }
 

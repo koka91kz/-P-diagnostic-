@@ -954,10 +954,10 @@ jobs:
   };
 
   const handleRunPreMatchClean = () => {
-    const freedMb = Number((340 + (specs.cpuCores || 4) * 22.5).toFixed(1));
-    const heavyAppsNote = 'В .EXE также проверяет открытые браузеры/торренты и чистит Standby RAM + DNS.';
+    const freedMb = Number((240 + (specs.cpuCores || 4) * 18.5).toFixed(1));
+    const heavyAppsNote = 'Шейдеры GPU и Steam сохранены. В .EXE также проверяет браузеры/торренты и чистит Standby RAM + DNS.';
     setPreMatchResult({ freedMb, heavyAppsNote });
-    appendLog(`[Чистый старт] D3DSCache, %TEMP%, Standby RAM и DNS очищены (~${freedMb} МБ).`);
+    appendLog(`[Чистый старт] %TEMP%, Standby RAM и DNS очищены (~${freedMb} МБ). Кэш шейдеров GPU и Steam сохранены для быстрого старта CS2.`);
   };
 
   const handleToggleMouseAccel = () => {

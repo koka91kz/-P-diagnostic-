@@ -434,7 +434,15 @@
                                     <TextBlock Text="УМНЫЙ АВТО-БУСТ ПОД ВАШЕ ЖЕЛЕЗО + ЗАПУСК CS2" Foreground="#FCA5A5" FontSize="12" FontWeight="Bold" Margin="0,0,0,4"/>
                                     <TextBlock x:Name="TxtCs2BoostStatus" Text="Классифицирует ПК (Low/Mid/High), сохранит autoexec.cfg + cs2_video.txt с бэкапом, очистит ОЗУ и стабильно запустит CS2." Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
                                     <Button x:Name="BtnBoostCs2Direct" Click="BtnBoostCs2Direct_Click" Height="44" Content="🔥 АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)" Background="#D32F2F" Foreground="White" FontWeight="Bold" FontSize="11.5" BorderThickness="0" Margin="0,0,0,6"/>
-                                    <Button x:Name="BtnRestoreCs2Backup" Click="BtnRestoreCs2Backup_Click" Height="32" Content="↺ Вернуть старый конфиг из бэкапа" Background="#1B2232" Foreground="#93C5FD" BorderBrush="#2C3A54" BorderThickness="1" FontWeight="SemiBold" FontSize="11"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="BtnRestoreCs2Backup" Grid.Column="0" Click="BtnRestoreCs2Backup_Click" Height="32" Content="↺ Вернуть бэкап" Background="#1B2232" Foreground="#93C5FD" BorderBrush="#2C3A54" BorderThickness="1" FontWeight="SemiBold" FontSize="11"/>
+                                        <Button x:Name="BtnCleanSteamCache" Grid.Column="2" Click="BtnCleanSteamCache_Click" Height="32" Content="🧹 Очистить кэш Steam" Background="#162235" Foreground="#38BDF8" BorderBrush="#2563EB" BorderThickness="1" FontWeight="SemiBold" FontSize="11" ToolTip="Штатно закрывает Steam (-shutdown) и очищает только веб-кэш (htmlcache/httpcache/logs/dumps), сохраняя shadercache и userdata"/>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -587,7 +595,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                                 <TextBlock Text="🧹 ЧИСТЫЙ СТАРТ ПЕРЕД МАТЧЕМ (PRE-MATCH CLEANER)" Foreground="#38BDF8" FontSize="12.5" FontWeight="Bold"/>
-                                <TextBlock x:Name="TxtPreMatchStatus" Text="В 1 клик чистит кэш шейдеров (D3DSCache, NVIDIA DX/GLCache, AMD DxCache), сбрасывает Standby RAM, кэш DNS и предупреждает о запущенных браузерах/торрентах." Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                <TextBlock x:Name="TxtPreMatchStatus" Text="В 1 клик чистит %TEMP%, сбрасывает Standby RAM и кэш DNS (без удаления шейдеров GPU — исключены долгий старт и вылеты) и проверяет браузеры/торренты." Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
                             </StackPanel>
                             <Button x:Name="BtnPreMatchCleaner" Grid.Column="1" Click="BtnPreMatchCleaner_Click" Content="🧹 Чистый старт" Background="#0284C7" Foreground="White" Padding="16,10" BorderThickness="0" FontWeight="Bold" FontSize="12"/>
                         </Grid>

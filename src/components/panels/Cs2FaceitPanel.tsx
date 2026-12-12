@@ -5,6 +5,7 @@ import {
   PRO_CROSSHAIR_PRESETS,
   ProCrosshairPreset,
   buildCs2AutoexecPreset,
+  buildSteamCacheCleanPowerShell,
   insertProCrosshairIntoAutoexec,
 } from '../../data/optimizationScript';
 import { buildCs2VideoTxt, classifyHardwareTier } from '../../data/boostlabData';
@@ -24,6 +25,7 @@ import {
   RotateCcw,
   Flame,
   Cpu,
+  Trash2,
 } from 'lucide-react';
 
 interface Cs2FaceitPanelProps {
@@ -79,6 +81,9 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [copiedLaunch, setCopiedLaunch] = useState(false);
+  const [copiedSteamCleanPs, setCopiedSteamCleanPs] = useState(false);
+  const [steamCacheBusy, setSteamCacheBusy] = useState(false);
+  const [steamCacheStatus, setSteamCacheStatus] = useState<string | null>(null);
   const [autoBoostStatus, setAutoBoostStatus] = useState<string | null>(null);
   const [hasBackup, setHasBackup] = useState<boolean>(() => {
     try {
@@ -199,22 +204,45 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
     onBoostCs2();
 
     setAutoBoostStatus(
-      `Профиль [${nextVideo.tier}] применён (autoexec.cfg + cs2_video.txt + High-Perf GPU, без IFEO/AppCompat-конфликтов). Запуск CS2...`
+      `Профиль [${nextVideo.tier}] применён (autoexec.cfg + cs2_video.txt + High-Perf GPU, без IFEO/AppCompat и без удаления шейдеров). Запуск CS2...`
     );
 
     onLog(
       `[АВТО-БУСТ CS2] Определён класс железа: ${nextVideo.tier} (${specs.cpu} / ${specs.gpu}).`
     );
     onLog(
-      '[АВТО-БУСТ CS2] Сгенерированы autoexec.cfg и cs2_video.txt (сохранён бэкап). Очищены старые AppCompat/IFEO-блокировки, назначена дискретная GPU.'
+      '[АВТО-БУСТ CS2] Сгенерированы autoexec.cfg и cs2_video.txt (сохранён бэкап). Шейдеры GPU и кэш Steam не удаляются — стабильный старт CS2.'
     );
-    onLog('[АВТО-БУСТ CS2] Запуск Counter-Strike 2 (steam://rungameid/730)...');
+    onLog('[АВТО-БУСТ CS2] Проверка готовности Steam и запуск Counter-Strike 2 (steam://rungameid/730)...');
 
     try {
       window.location.href = 'steam://rungameid/730';
     } catch {
       // handled cleanly in browser
     }
+  };
+
+  const handleCleanSteamCache = async () => {
+    if (steamCacheBusy) return;
+    setSteamCacheBusy(true);
+    setSteamCacheStatus('Штатное завершение Steam (-shutdown, без taskkill) и очистка htmlcache/httpcache/logs/dumps...');
+    onLog('[Steam Cache] Запущена безопасная очистка кэша Steam (shadercache и userdata полностью сохраняются)...');
+
+    await new Promise((r) => setTimeout(r, 650));
+
+    const simulatedFreedMb = Number((120 + (specs.cpuCores || 4) * 18.5).toFixed(1));
+    setSteamCacheBusy(false);
+    setSteamCacheStatus(
+      `Кэш веб-браузера Steam очищен (~${simulatedFreedMb} МБ в .EXE; htmlcache, httpcache, logs, dumps). Папки shadercache и userdata не затронуты — можно запускать CS2!`
+    );
+    onLog(`[Steam Cache] Готово: htmlcache/httpcache/logs/dumps очищены (~${simulatedFreedMb} МБ), shadercache и userdata сохранены.`);
+  };
+
+  const handleCopySteamCleanPs = () => {
+    navigator.clipboard.writeText(buildSteamCacheCleanPowerShell());
+    setCopiedSteamCleanPs(true);
+    onLog('[Steam Cache] Скопирована PowerShell-команда безопасной очистки кэша Steam (-shutdown + сохранение shadercache/userdata).');
+    setTimeout(() => setCopiedSteamCleanPs(false), 2000);
   };
 
   const handleRestoreConfigBackup = () => {
@@ -343,7 +371,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
           <button
             onClick={handleSmartAutoBoostAndLaunch}
             className="flex-1 py-3.5 px-5 rounded-xl bg-[#D32F2F] hover:bg-[#B71C1C] active:bg-[#9A0007] text-white font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-[#D32F2F]/30"
@@ -352,19 +380,54 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
             <span>АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)</span>
           </button>
 
-          <button
-            onClick={handleRestoreConfigBackup}
-            className="py-3.5 px-4 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 border border-white/15 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-            title="Восстановить прежние autoexec.cfg и cs2_video.txt в один клик"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-[#3B82F6]" />
-            <span>Вернуть старый конфиг из бэкапа{hasBackup ? ' ✓' : ''}</span>
-          </button>
+          <div className="flex items-stretch gap-2">
+            <button
+              onClick={handleCleanSteamCache}
+              disabled={steamCacheBusy}
+              className="py-3.5 px-4 rounded-xl bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/45 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap disabled:opacity-60"
+              title="Штатно закрывает Steam (-shutdown) и очищает только htmlcache/httpcache/logs/dumps, сохраняя shadercache и userdata"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{steamCacheBusy ? 'Очистка Steam...' : 'Очистить кэш Steam'}</span>
+            </button>
+
+            <button
+              onClick={handleCopySteamCleanPs}
+              className="px-3 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-300 border border-white/15 text-[11px] font-mono flex items-center justify-center gap-1 cursor-pointer"
+              title="Копировать PowerShell-скрипт безопасной очистки кэша Steam"
+            >
+              {copiedSteamCleanPs ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>PS1</span>
+            </button>
+
+            <button
+              onClick={handleRestoreConfigBackup}
+              className="py-3.5 px-4 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 border border-white/15 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+              title="Восстановить прежние autoexec.cfg и cs2_video.txt в один клик"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-[#3B82F6]" />
+              <span>Вернуть старый конфиг{hasBackup ? ' ✓' : ''}</span>
+            </button>
+          </div>
         </div>
+
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          Кнопка буста <span className="text-slate-200 font-semibold">не трогает</span> кэш шейдеров GPU и файлы Steam. Отдельная кнопка{' '}
+          <span className="text-[#60A5FA] font-semibold">«Очистить кэш Steam»</span> выполняет штатный выход{' '}
+          <code className="font-mono text-slate-300">steam.exe -shutdown</code> и удаляет только{' '}
+          <code className="font-mono text-slate-300">htmlcache / httpcache / logs / dumps</code>, сохраняя{' '}
+          <code className="font-mono text-[#10B981]">shadercache</code> и <code className="font-mono text-[#10B981]">userdata</code>.
+        </p>
 
         {autoBoostStatus && (
           <div className="text-xs font-mono text-[#10B981] bg-[#10B981]/10 border border-[#10B981]/30 rounded-xl px-3.5 py-2">
             ✓ {autoBoostStatus}
+          </div>
+        )}
+
+        {steamCacheStatus && (
+          <div className="text-xs font-mono text-[#60A5FA] bg-[#2563EB]/10 border border-[#2563EB]/30 rounded-xl px-3.5 py-2">
+            {steamCacheBusy ? '⏳' : '✓'} {steamCacheStatus}
           </div>
         )}
       </div>

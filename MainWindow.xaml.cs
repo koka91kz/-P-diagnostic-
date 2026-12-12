@@ -584,9 +584,12 @@ namespace CS2CompReady
                 ApplySpecsToUi(_lastSpecs);
                 LoadCs2EditorDefaults();
 
+                BtnBoostCs2Direct.Content = "⏳ Проверка готовности Steam...";
+                await _optService.EnsureSteamReadyForLaunchAsync(msg => Dispatcher.Invoke(() => AppendLog(msg)));
+
                 BtnBoostCs2Direct.Content = "✓ Готово! Запуск Counter-Strike 2...";
                 AppendLog("[Smart Auto-Boost] Запуск CS2 через Steam (steam://rungameid/730)...");
-                await Task.Delay(1200);
+                await Task.Delay(800);
                 try { Process.Start(new ProcessStartInfo { FileName = "steam://rungameid/730", UseShellExecute = true }); } catch { }
             }
             catch (Exception ex)
@@ -598,6 +601,40 @@ namespace CS2CompReady
             {
                 BtnBoostCs2Direct.IsEnabled = true;
                 BtnBoostCs2Direct.Content = "🔥 АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)";
+            }
+        }
+
+        private async void BtnCleanSteamCache_Click(object sender, RoutedEventArgs e)
+        {
+            BtnCleanSteamCache.IsEnabled = false;
+            BtnBoostCs2Direct.IsEnabled = false;
+            BtnCleanSteamCache.Content = "⏳ Очистка Steam...";
+            TxtCs2BoostStatus.Text = "Выполняется штатное закрытие Steam (-shutdown) и очистка веб-кэша (шейдеры и userdata сохраняются)...";
+            AppendLog("[Steam Cache] Запуск безопасной очистки кэша Steam (без удаления shadercache и userdata)...");
+
+            try
+            {
+                var (success, message) = await _optService.CleanSteamWebCacheSafelyAsync(msg => Dispatcher.Invoke(() => AppendLog(msg)));
+                TxtCs2BoostStatus.Text = success
+                    ? "✓ Кэш браузера Steam очищен (шейдеры и userdata сохранены). Можно запускать CS2!"
+                    : "⚠ Очистка кэша Steam прервана — закройте Steam вручную и повторите.";
+
+                MessageBox.Show(
+                    message,
+                    "Очистка кэша Steam",
+                    MessageBoxButton.OK,
+                    success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[Steam Cache] Ошибка: {ex.Message}");
+                MessageBox.Show($"Ошибка очистки кэша Steam: {ex.Message}", "Очистка кэша Steam", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                BtnCleanSteamCache.IsEnabled = true;
+                BtnBoostCs2Direct.IsEnabled = true;
+                BtnCleanSteamCache.Content = "🧹 Очистить кэш Steam";
             }
         }
 
@@ -770,7 +807,7 @@ namespace CS2CompReady
         {
             BtnPreMatchCleaner.IsEnabled = false;
             BtnPreMatchCleaner.Content = "⏳ Очистка...";
-            AppendLog("[Чистый старт] Очистка шейдерного кэша (D3DSCache, NVIDIA, AMD), Standby RAM и DNS...");
+            AppendLog("[Чистый старт] Очистка %TEMP%, Standby RAM и DNS (кэш шейдеров GPU и Steam сохранены)...");
 
             double freeBefore = _lastSpecs?.RamFreeGb ?? 0;
             var res = await Task.Run(() => _optService.RunPreMatchCleaner());
@@ -784,8 +821,8 @@ namespace CS2CompReady
                 ? $"⚠ Фоновые программы (могут давать просадки/пинг): {string.Join(", ", res.RunningHeavyApps)}"
                 : "✓ Тяжёлые браузеры и торренты не обнаружены.";
 
-            TxtPreMatchStatus.Text = $"✓ Удалено файлов кэша: {res.DeletedShaderFiles} (~{res.FreedDiskMb:F1} МБ) • ОЗУ: {freeBefore:F1} → {freeAfter:F1} GB • DNS сброшен • {heavyWarn}";
-            AppendLog($"[Чистый старт] Шейдеры: {res.DeletedShaderFiles} (~{res.FreedDiskMb:F1} МБ), ОЗУ свободно: {freeBefore:F1} → {freeAfter:F1} GB. {heavyWarn}");
+            TxtPreMatchStatus.Text = $"✓ %TEMP%: удалено {res.DeletedShaderFiles} (~{res.FreedDiskMb:F1} МБ) • ОЗУ: {freeBefore:F1} → {freeAfter:F1} GB • Шейдеры сохранены • {heavyWarn}";
+            AppendLog($"[Чистый старт] %TEMP%: {res.DeletedShaderFiles} (~{res.FreedDiskMb:F1} МБ), ОЗУ свободно: {freeBefore:F1} → {freeAfter:F1} GB. {heavyWarn}");
 
             BtnPreMatchCleaner.Content = "🧹 Чистый старт";
             BtnPreMatchCleaner.IsEnabled = true;
@@ -794,8 +831,9 @@ namespace CS2CompReady
             {
                 MessageBox.Show(
                     $"Чистый старт перед матчем выполнен!\n\n" +
-                    $"• Кэш шейдеров (DirectX / NVIDIA / AMD): удалено {res.DeletedShaderFiles} файлов (~{res.FreedDiskMb:F1} МБ)\n" +
-                    $"• Кэш ОЗУ (Standby List): {(res.StandbyRamPurged ? "очищен" : "обработан")} ({freeBefore:F1} → {freeAfter:F1} GB свободно)\n" +
+                    $"• Временные файлы (%TEMP%): удалено {res.DeletedShaderFiles} файлов (~{res.FreedDiskMb:F1} МБ)\n" +
+                    $"• Кэш шейдеров GPU (DirectX / NVIDIA / AMD) и Steam: СОХРАНЕНЫ (быстрый старт CS2 без вылетов)\n" +
+                    $"• Кэш ОЗУ (Standby List): {(res.StandbyRamPurged ? "очищен" : "пропущен (игра уже запущена)")} ({freeBefore:F1} → {freeAfter:F1} GB свободно)\n" +
                     $"• Кэш DNS: сброшен (ipconfig /flushdns)\n\n" +
                     $"{heavyWarn}",
                     "Чистый старт перед матчем",
@@ -1383,8 +1421,9 @@ namespace CS2CompReady
             ConsoleDrawerBorder.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        private void BtnLaunchCS2AndExit_Click(object sender, RoutedEventArgs e)
+        private async void BtnLaunchCS2AndExit_Click(object sender, RoutedEventArgs e)
         {
+            await _optService.EnsureSteamReadyForLaunchAsync(msg => Dispatcher.Invoke(() => AppendLog(msg)));
             try { Process.Start(new ProcessStartInfo { FileName = "steam://rungameid/730", UseShellExecute = true }); } catch { }
             Hide();
             _trayService?.ShowHiddenToTrayNotice();

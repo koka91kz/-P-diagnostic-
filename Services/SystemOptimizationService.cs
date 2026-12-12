@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Microsoft.Win32;
 
 namespace CS2CompReady.Services
@@ -150,6 +151,9 @@ namespace CS2CompReady.Services
         [DllImport("advapi32.dll", ExactSpelling = true, SetLastError = true)]
         private static extern bool AdjustTokenPrivileges(IntPtr TokenHandle, bool DisableAllPrivileges, ref TOKEN_PRIVILEGES NewState, int BufferLength, IntPtr PreviousState, IntPtr ReturnLength);
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
         [StructLayout(LayoutKind.Sequential, Pack = 1)]
         private struct TOKEN_PRIVILEGES
         {
@@ -295,15 +299,20 @@ namespace CS2CompReady.Services
             var (_, _, ulpsLogs) = DisableAmdUlpsIfPresent();
             res.AppliedTweaks.AddRange(ulpsLogs);
 
-            CleanMemoryStandbyList(Array.Empty<string>());
-            res.AppliedTweaks.Add("Очищен Standby List ОЗУ (без принудительного закрытия ваших программ)");
+            // Standby RAM очищаем только если CS2 сейчас НЕ запущена, чтобы не вызвать фризы при подгрузке карты
+            if (!IsProcessRunning("cs2"))
+            {
+                CleanMemoryStandbyList(Array.Empty<string>());
+                res.AppliedTweaks.Add("Очищен Standby List ОЗУ (без закрытия программ и без влияния на запущенную игру)");
+            }
 
-            var (deleted, freedMb) = CleanCs2AndSystemCaches();
+            // Очищаем ТОЛЬКО %TEMP% / Windows\Temp — кэш шейдеров GPU и кэш Steam НЕ трогаем (иначе CS2 будет долго стартовать и вылетать)!
+            var (deleted, freedMb) = QuickCleanTempFolder();
             res.DeletedCacheFiles = deleted;
             res.FreedDiskMb = freedMb;
             if (deleted > 0)
             {
-                res.AppliedTweaks.Add($"Очищен временный кэш DirectX/Temp/Steam: удалено {deleted} файлов (~{freedMb:F1} МБ)");
+                res.AppliedTweaks.Add($"Очищен %TEMP%: удалено {deleted} файлов (~{freedMb:F1} МБ), кэш шейдеров GPU и Steam сохранены");
             }
 
             int pausedCount = PauseHeavyBackgroundServices();
@@ -631,98 +640,232 @@ namespace CS2CompReady.Services
 
         public int CleanGpuShaderCachesSafe()
         {
-            int deleted = 0;
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string[] safeDirs =
-            {
-                Path.Combine(localAppData, "D3DSCache"),
-                Path.Combine(localAppData, @"NVIDIA\DXCache"),
-                Path.Combine(localAppData, @"NVIDIA\GLCache"),
-                Path.Combine(localAppData, @"AMD\DxCache")
-            };
-
-            foreach (var dir in safeDirs)
-            {
-                if (!Directory.Exists(dir)) continue;
-                try
-                {
-                    foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
-                    {
-                        try
-                        {
-                            File.Delete(file);
-                            deleted++;
-                        }
-                        catch { }
-                    }
-                }
-                catch { }
-            }
-            return deleted;
+            // Кэш шейдеров GPU (D3DSCache, NVIDIA DXCache/GLCache, AMD DxCache) намеренно НЕ удаляется:
+            // его удаление заставляет Source 2 перекомпилировать все шейдеры с нуля, вызывая чёрный экран и вылеты на старте.
+            return 0;
         }
 
-        public (int DeletedFiles, double FreedMb) CleanCs2AndSystemCaches(bool cleanSteamCache = true)
+        public (int DeletedFiles, double FreedMb) CleanCs2AndSystemCaches(bool cleanSteamCache = false)
         {
-            long freedBytes = 0;
-            int deleted = 0;
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string[] safeDirs =
+            // Очищаем только безопасные временные файлы Windows (%TEMP% и C:\Windows\Temp).
+            // Кэш шейдеров GPU и папки Steam полностью исключены из буста; очистка Steam вынесена в отдельную кнопку.
+            return QuickCleanTempFolder();
+        }
+
+        private static bool IsProcessRunning(string processName)
+        {
+            var procs = Process.GetProcessesByName(processName);
+            try
             {
-                Path.GetTempPath(),
-                @"C:\Windows\Temp",
-                Path.Combine(localAppData, "D3DSCache"),
-                Path.Combine(localAppData, @"NVIDIA\DXCache"),
-                Path.Combine(localAppData, @"NVIDIA\GLCache"),
-                Path.Combine(localAppData, @"AMD\DxCache")
+                return procs.Length > 0;
+            }
+            finally
+            {
+                foreach (var p in procs) p.Dispose();
+            }
+        }
+
+        public static string? ResolveSteamExePath()
+        {
+            try
+            {
+                string? exe = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamExe", null) as string;
+                if (!string.IsNullOrWhiteSpace(exe))
+                {
+                    exe = exe.Replace('/', '\\');
+                    if (File.Exists(exe)) return exe;
+                }
+
+                string? steamPath = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
+                if (!string.IsNullOrWhiteSpace(steamPath))
+                {
+                    string candidate = Path.Combine(steamPath.Replace('/', '\\'), "steam.exe");
+                    if (File.Exists(candidate)) return candidate;
+                }
+            }
+            catch { }
+
+            string[] fallbacks =
+            {
+                @"C:\Program Files (x86)\Steam\steam.exe",
+                @"C:\Program Files\Steam\steam.exe",
+                @"D:\Steam\steam.exe"
+            };
+            return fallbacks.FirstOrDefault(File.Exists);
+        }
+
+        public async Task<(bool Ready, string StatusMessage)> EnsureSteamReadyForLaunchAsync(Action<string>? log = null)
+        {
+            if (IsProcessRunning("steam"))
+            {
+                log?.Invoke("✓ Steam уже запущен — запускаем CS2 напрямую без перезапуска клиента (VAC/steamservice сохранены).");
+                return (true, "Steam уже активен");
+            }
+
+            string? steamExe = ResolveSteamExePath();
+            if (string.IsNullOrWhiteSpace(steamExe) || !File.Exists(steamExe))
+            {
+                log?.Invoke("⚠ steam.exe не найден — пробуем запустить через протокол steam://rungameid/730.");
+                return (false, "steam.exe не найден, используем системный протокол steam://");
+            }
+
+            try
+            {
+                log?.Invoke($"⏳ Steam не запущен — запускаем {steamExe} -silent и ждём инициализации служб Steam/VAC...");
+                using var p = Process.Start(new ProcessStartInfo
+                {
+                    FileName = steamExe,
+                    Arguments = "-silent",
+                    UseShellExecute = true
+                });
+
+                bool steamAlive = false;
+                for (int i = 0; i < 24; i++) // до 12 секунд асинхронно
+                {
+                    await Task.Delay(500);
+                    if (IsProcessRunning("steam"))
+                    {
+                        steamAlive = true;
+                        break;
+                    }
+                }
+
+                if (steamAlive)
+                {
+                    // Даём IPC/VAC и steamwebhelper 2 секунды на инициализацию перед передачей steam://rungameid/730
+                    for (int i = 0; i < 6; i++)
+                    {
+                        if (IsProcessRunning("steamwebhelper")) break;
+                        await Task.Delay(500);
+                    }
+                    await Task.Delay(1200);
+                    log?.Invoke("✓ Клиент Steam инициализирован и готов к запуску CS2 с 1-го раза.");
+                    return (true, "Steam запущен и готов");
+                }
+            }
+            catch (Exception ex)
+            {
+                log?.Invoke($"⚠ Ошибка предварительного запуска Steam: {ex.Message}");
+            }
+
+            return (false, "Передаём запуск через steam://rungameid/730");
+        }
+
+        public async Task<(bool Success, string Message)> CleanSteamWebCacheSafelyAsync(Action<string>? log = null)
+        {
+            string? steamDir = null;
+            try
+            {
+                string? rawPath = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
+                if (!string.IsNullOrWhiteSpace(rawPath))
+                    steamDir = rawPath.Replace('/', '\\');
+            }
+            catch { }
+
+            string? steamExe = ResolveSteamExePath();
+            if (string.IsNullOrWhiteSpace(steamDir) && !string.IsNullOrWhiteSpace(steamExe))
+            {
+                steamDir = Path.GetDirectoryName(steamExe);
+            }
+
+            if (IsProcessRunning("steam") || IsProcessRunning("steamwebhelper"))
+            {
+                if (string.IsNullOrWhiteSpace(steamExe) || !File.Exists(steamExe))
+                {
+                    return (false, "Steam сейчас запущен, а путь к steam.exe не найден. Закройте Steam вручную через значок в трее («Выход») и повторите очистку.");
+                }
+
+                log?.Invoke("[Steam Cache] Выполняется штатное завершение Steam (steam.exe -shutdown, без taskkill)...");
+                try
+                {
+                    using var shutProc = Process.Start(new ProcessStartInfo
+                    {
+                        FileName = steamExe,
+                        Arguments = "-shutdown",
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    });
+                }
+                catch (Exception ex)
+                {
+                    return (false, $"Не удалось отправить команду завершения Steam: {ex.Message}");
+                }
+
+                bool exitedCleanly = false;
+                for (int i = 0; i < 40; i++) // до 20 секунд корректного ожидания
+                {
+                    await Task.Delay(500);
+                    if (!IsProcessRunning("steam") && !IsProcessRunning("steamwebhelper"))
+                    {
+                        exitedCleanly = true;
+                        break;
+                    }
+                }
+
+                if (!exitedCleanly)
+                {
+                    log?.Invoke("⚠ Steam не закрылся за 20 секунд (идёт загрузка или синхронизация Cloud). Очистка отменена ради сохранности файлов.");
+                    return (false, "Steam не завершился за 20 секунд (возможно, идёт загрузка или синхронизация Cloud). Закройте Steam вручную через «Выход» и повторите.");
+                }
+
+                await Task.Delay(600);
+            }
+
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var safeTargets = new List<string>
+            {
+                Path.Combine(localAppData, "Steam", "htmlcache")
             };
 
-            foreach (var dir in safeDirs)
+            if (!string.IsNullOrWhiteSpace(steamDir) && Directory.Exists(steamDir))
             {
-                if (!Directory.Exists(dir)) continue;
-                foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
+                safeTargets.Add(Path.Combine(steamDir, "config", "htmlcache"));
+                safeTargets.Add(Path.Combine(steamDir, "appcache", "httpcache"));
+                safeTargets.Add(Path.Combine(steamDir, "logs"));
+                safeTargets.Add(Path.Combine(steamDir, "dumps"));
+            }
+
+            long freedBytes = 0;
+            int deletedFiles = 0;
+
+            await Task.Run(() =>
+            {
+                foreach (var target in safeTargets.Distinct(StringComparer.OrdinalIgnoreCase))
                 {
+                    if (!Directory.Exists(target)) continue;
                     try
                     {
-                        var fi = new FileInfo(file);
-                        long sz = fi.Length;
-                        fi.Delete();
-                        freedBytes += sz;
-                        deleted++;
+                        foreach (var file in Directory.EnumerateFiles(target, "*", SearchOption.AllDirectories))
+                        {
+                            try
+                            {
+                                var fi = new FileInfo(file);
+                                long sz = fi.Length;
+                                fi.Delete();
+                                freedBytes += sz;
+                                deletedFiles++;
+                            }
+                            catch { }
+                        }
+                        foreach (var sub in Directory.EnumerateDirectories(target))
+                        {
+                            try
+                            {
+                                Directory.Delete(sub, true);
+                            }
+                            catch { }
+                        }
                     }
                     catch { }
                 }
-            }
+            });
 
-            if (cleanSteamCache)
-            {
-                // Очистка старых дампов падений Steam (.mdmp) и кэша
-                try
-                {
-                    string? steamPath = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
-                    if (!string.IsNullOrWhiteSpace(steamPath))
-                    {
-                        string dumpsDir = Path.Combine(steamPath.Replace('/', '\\'), "dumps");
-                        if (Directory.Exists(dumpsDir))
-                        {
-                            foreach (var dump in Directory.EnumerateFiles(dumpsDir, "*.mdmp", SearchOption.TopDirectoryOnly))
-                            {
-                                try
-                                {
-                                    var fi = new FileInfo(dump);
-                                    long sz = fi.Length;
-                                    fi.Delete();
-                                    freedBytes += sz;
-                                    deleted++;
-                                }
-                                catch { }
-                            }
-                        }
-                    }
-                }
-                catch { }
-            }
-
-            return (deleted, freedBytes / (1024.0 * 1024.0));
+            double freedMb = freedBytes / (1024.0 * 1024.0);
+            string doneMsg =
+                $"✓ Кэш веб-браузера и логов Steam очищен: удалено {deletedFiles} файлов (~{freedMb:F1} МБ).\n" +
+                "Папки shadercache (шейдеры игр) и userdata (настройки и бинды) полностью сохранены — можно запускать Steam и CS2!";
+            log?.Invoke($"[Steam Cache] Готово: удалено {deletedFiles} файлов (~{freedMb:F1} МБ). Шейдеры и userdata не затронуты.");
+            return (true, doneMsg);
         }
 
         public void DisableGameDvr()
@@ -1008,38 +1151,13 @@ namespace CS2CompReady.Services
         public PreMatchCleanResult RunPreMatchCleaner()
         {
             var res = new PreMatchCleanResult();
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string[] shaderDirs =
-            {
-                Path.Combine(localAppData, "D3DSCache"),
-                Path.Combine(localAppData, @"NVIDIA\DXCache"),
-                Path.Combine(localAppData, @"NVIDIA\GLCache"),
-                Path.Combine(localAppData, @"AMD\DxCache")
-            };
-
-            long freed = 0;
-            int files = 0;
-            foreach (var dir in shaderDirs)
-            {
-                if (!Directory.Exists(dir)) continue;
-                foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-                {
-                    try
-                    {
-                        var fi = new FileInfo(f);
-                        long sz = fi.Length;
-                        fi.Delete();
-                        freed += sz;
-                        files++;
-                    }
-                    catch { }
-                }
-            }
-
+            // ВАЖНО: намеренно НЕ удаляем D3DSCache, NVIDIA DXCache/GLCache, AMD DxCache и Steam shadercache,
+            // чтобы CS2 не перекомпилировала шейдеры с нуля и не вылетала с чёрным экраном на старте.
+            var (files, freedMb) = QuickCleanTempFolder();
             res.DeletedShaderFiles = files;
-            res.FreedDiskMb = freed / (1024.0 * 1024.0);
+            res.FreedDiskMb = freedMb;
 
-            if (EnablePrivilege("SeProfileSingleProcessPrivilege"))
+            if (!IsProcessRunning("cs2") && EnablePrivilege("SeProfileSingleProcessPrivilege"))
             {
                 int purgeCmd = MemoryPurgeStandbyList;
                 uint status = NtSetSystemInformation(SystemMemoryListInformation, ref purgeCmd, sizeof(int));
@@ -1233,9 +1351,16 @@ namespace CS2CompReady.Services
         private static bool EnablePrivilege(string privilegeName)
         {
             if (!OpenProcessToken(Process.GetCurrentProcess().Handle, 0x0028, out IntPtr token)) return false;
-            if (!LookupPrivilegeValue(null, privilegeName, out long luid)) return false;
-            var tp = new TOKEN_PRIVILEGES { PrivilegeCount = 1, Luid = luid, Attributes = 0x00000002 };
-            return AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+            try
+            {
+                if (!LookupPrivilegeValue(null, privilegeName, out long luid)) return false;
+                var tp = new TOKEN_PRIVILEGES { PrivilegeCount = 1, Luid = luid, Attributes = 0x00000002 };
+                return AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+            }
+            finally
+            {
+                CloseHandle(token);
+            }
         }
 
         private static void RunProcess(string filename, string args)

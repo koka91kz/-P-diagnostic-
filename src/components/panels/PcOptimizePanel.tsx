@@ -415,12 +415,12 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             <span>🧹 Чистый старт перед матчем (Pre-Match Cleaner)</span>
           </h3>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Очищает <code className="text-[#60A5FA] font-mono">D3DSCache</code>,{' '}
-            <code className="text-[#60A5FA] font-mono">%TEMP%</code>, Standby List ОЗУ и сбрасывает DNS-кэш без удаления свежих шейдеров перед игрой.
+            Очищает <code className="text-[#60A5FA] font-mono">%TEMP%</code>, Standby List ОЗУ и сбрасывает DNS-кэш{' '}
+            <span className="text-[#10B981] font-semibold">без удаления кэша шейдеров GPU</span> (исключены долгий старт и вылеты CS2).
           </p>
           {preMatchResult && (
             <p className="text-[11px] font-mono text-[#10B981]">
-              ✓ Очищено ~{preMatchResult.freedMb.toFixed(1)} МБ кэша/TEMP и Standby RAM · {preMatchResult.heavyAppsNote}
+              ✓ Очищено ~{preMatchResult.freedMb.toFixed(1)} МБ %TEMP%, Standby RAM и DNS · {preMatchResult.heavyAppsNote}
             </p>
           )}
         </div>

@@ -104,14 +104,22 @@ namespace CS2CompReady.Services
                 if (discordProcs.Length > 0 && lowerDiscordCpuPriority)
                 {
                     int adjusted = 0;
-                    foreach (var proc in discordProcs)
+                    var procs = Process.GetProcessesByName("Discord");
+                    try
                     {
-                        try
+                        foreach (var proc in procs)
                         {
-                            proc.PriorityClass = ProcessPriorityClass.BelowNormal;
-                            adjusted++;
+                            try
+                            {
+                                proc.PriorityClass = ProcessPriorityClass.BelowNormal;
+                                adjusted++;
+                            }
+                            catch { }
                         }
-                        catch { }
+                    }
+                    finally
+                    {
+                        foreach (var p in procs) p.Dispose();
                     }
                     logs.Add($"[Discord] Приоритет CPU для Discord ({adjusted} процессов) снижен до «Below Normal» — CS2 получает 100% ресурсов ядер.");
                 }
@@ -119,6 +127,7 @@ namespace CS2CompReady.Services
                 {
                     logs.Add("[Discord] Discord не запущен в данный момент (настройка сохранена для автоприменения).");
                 }
+                foreach (var dp in discordProcs) dp.Dispose();
 
                 string discordAppData = Path.Combine(AppData, "discord");
                 if (Directory.Exists(discordAppData))
@@ -151,15 +160,20 @@ namespace CS2CompReady.Services
                     // Снижение приоритета процесса-оверлея Discord, если он запущен (BelowNormal — безопасно для хуков)
                     if (disableDiscordOverlayForCs2)
                     {
+                        var hooks = Process.GetProcessesByName("DiscordHookHelper64");
                         try
                         {
-                            foreach (var hook in Process.GetProcessesByName("DiscordHookHelper64"))
+                            foreach (var hook in hooks)
                             {
                                 try { hook.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
                             }
                             logs.Add("[Discord] Приоритет модуля оверлея Discord снижен до BelowNormal (без зависаний при старте игр).");
                         }
                         catch { }
+                        finally
+                        {
+                            foreach (var h in hooks) h.Dispose();
+                        }
                     }
 
                     // Очистка кэша Discord
@@ -184,48 +198,42 @@ namespace CS2CompReady.Services
                 string? sPath = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
                 if (!string.IsNullOrWhiteSpace(sPath))
                 {
-                    string steamDir = sPath.Replace('/', '\\');
-
                     // 1. Запрет фоновых скачиваний обновлений во время игры
                     if (pauseSteamDownloadsWhilePlaying)
                     {
                         try
                         {
-                            // Ключ Steam в реестре
                             Registry.SetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "DownloadWhilePlaying", 0, RegistryValueKind.DWord);
                             logs.Add("[Steam] Загрузка обновлений Steam во время матча отключена (пинг и сеть стабильны).");
                         }
                         catch { }
                     }
 
-                    // 2. Снижение приоритета браузера Steam (steamwebhelper.exe) до BelowNormal (не Idle, чтобы Steam не тормозил запуск CS2!)
+                    // 2. Снижение приоритета фонового браузера Steam (steamwebhelper.exe) до BelowNormal (безопасно, без закрытия Steam)
                     if (throttleSteamWebHelper)
                     {
                         var helperProcs = Process.GetProcessesByName("steamwebhelper");
                         int count = 0;
-                        foreach (var hp in helperProcs)
+                        try
                         {
-                            try
+                            foreach (var hp in helperProcs)
                             {
-                                hp.PriorityClass = ProcessPriorityClass.BelowNormal;
-                                count++;
+                                try
+                                {
+                                    hp.PriorityClass = ProcessPriorityClass.BelowNormal;
+                                    count++;
+                                }
+                                catch { }
                             }
-                            catch { }
+                        }
+                        finally
+                        {
+                            foreach (var hp in helperProcs) hp.Dispose();
                         }
                         if (count > 0)
                         {
-                            logs.Add($"[Steam] Приоритет фонового браузера Steam ({count} процессов steamwebhelper) снижен до «BelowNormal» (безопасно для запуска CS2).");
+                            logs.Add($"[Steam] Приоритет фонового браузера Steam ({count} процессов steamwebhelper) снижен до «BelowNormal» (без влияния на запуск CS2).");
                         }
-                    }
-
-                    // 3. Очистка кэша Steam и дампов (.mdmp)
-                    if (cleanDiscordAndSteamCaches)
-                    {
-                        string dumpsDir = Path.Combine(steamDir, "dumps");
-                        string htmlCache = Path.Combine(steamDir, "appcache", "httpcache");
-                        int steamCleaned = CleanFolderContents(dumpsDir) + CleanFolderContents(htmlCache);
-                        if (steamCleaned > 0)
-                            logs.Add($"[Steam] Очищены дампы сбоев и кэш магазина Steam ({steamCleaned} файлов).");
                     }
                 }
             }
@@ -241,13 +249,17 @@ namespace CS2CompReady.Services
         {
             try
             {
-                foreach (var p in Process.GetProcessesByName("Discord"))
+                var dProcs = Process.GetProcessesByName("Discord");
+                foreach (var p in dProcs)
                 {
                     try { p.PriorityClass = ProcessPriorityClass.Normal; } catch { }
+                    p.Dispose();
                 }
-                foreach (var hp in Process.GetProcessesByName("steamwebhelper"))
+                var hProcs = Process.GetProcessesByName("steamwebhelper");
+                foreach (var hp in hProcs)
                 {
                     try { hp.PriorityClass = ProcessPriorityClass.Normal; } catch { }
+                    hp.Dispose();
                 }
                 Registry.SetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "DownloadWhilePlaying", 1, RegistryValueKind.DWord);
             }
