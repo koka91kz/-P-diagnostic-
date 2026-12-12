@@ -1,0 +1,239 @@
+import React, { useState } from 'react';
+import { BoostLabProfile, BoundPcDevice } from '../types/boostlab';
+import {
+  Thermometer,
+  Zap,
+  Cpu,
+  MemoryStick,
+  Plus,
+  Check,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+
+interface ProfileTelemetryBarProps {
+  profiles: BoostLabProfile[];
+  activeProfileId: string;
+  onSelectProfile: (id: string) => void;
+  onSaveCustomProfile: (name: string) => void;
+  onDeleteCustomProfile: (id: string) => void;
+  selectedPc: BoundPcDevice;
+  tempCleanedMb: number | null;
+  onQuickCleanTemp: () => void;
+  liveCoreClockMhz: number;
+  liveGpuTemp: number;
+  liveCpuTemp: number;
+  liveWatts: number;
+}
+
+export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
+  profiles,
+  activeProfileId,
+  onSelectProfile,
+  onSaveCustomProfile,
+  onDeleteCustomProfile,
+  selectedPc,
+  tempCleanedMb,
+  onQuickCleanTemp,
+  liveCoreClockMhz,
+  liveGpuTemp,
+  liveCpuTemp,
+  liveWatts,
+}) => {
+  const [creatingProfile, setCreatingProfile] = useState(false);
+  const [newProfileName, setNewProfileName] = useState('');
+
+  const handleSaveSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newProfileName.trim();
+    if (!trimmed) return;
+    onSaveCustomProfile(trimmed);
+    setNewProfileName('');
+    setCreatingProfile(false);
+  };
+
+  const freeRamDisplay = (
+    selectedPc.baseFreeRamGb + (tempCleanedMb ? Math.min(2.4, tempCleanedMb / 250) : 0)
+  ).toFixed(1);
+
+  return (
+    <div className="space-y-3">
+      {/* Profile Switcher Strip */}
+      <div className="glass-panel rounded-2xl p-3 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400 mr-1.5 px-1">
+            Профиль:
+          </span>
+          {profiles.map((profile) => {
+            const isActive = profile.id === activeProfileId;
+            return (
+              <div key={profile.id} className="inline-flex items-center">
+                <button
+                  onClick={() => onSelectProfile(profile.id)}
+                  title={profile.subtitle}
+                  className={`px-3 py-1.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 border ${
+                    profile.isCustom ? 'rounded-l-xl' : 'rounded-xl'
+                  } ${
+                    isActive
+                      ? 'bg-[#2563EB] text-white border-blue-400/50 shadow-md shadow-[#2563EB]/25'
+                      : 'bg-[#0B0F19]/65 text-slate-300 border-white/10 hover:border-white/25 hover:text-white'
+                  }`}
+                >
+                  {isActive && <Check className="w-3.5 h-3.5 text-[#10B981]" />}
+                  <span>{profile.name}</span>
+                </button>
+                {profile.isCustom && (
+                  <button
+                    onClick={() => onDeleteCustomProfile(profile.id)}
+                    title="Удалить профиль"
+                    className={`px-2 py-1.5 rounded-r-xl border border-l-0 text-xs transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[#1D4ED8] text-blue-100 border-blue-400/50 hover:text-rose-200'
+                        : 'bg-[#0B0F19]/65 text-slate-400 border-white/10 hover:text-rose-300'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Save Custom Profile Inline Control */}
+        <div className="flex items-center gap-2 shrink-0">
+          {!creatingProfile ? (
+            <button
+              onClick={() => setCreatingProfile(true)}
+              className="px-3 py-1.5 rounded-xl bg-[#0B0F19]/75 hover:bg-[#2563EB]/20 text-slate-200 border border-white/10 hover:border-[#2563EB]/60 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#10B981]" />
+              <span>Сохранить профиль</span>
+            </button>
+          ) : (
+            <form onSubmit={handleSaveSubmit} className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={newProfileName}
+                onChange={(e) => setNewProfileName(e.target.value)}
+                placeholder="Название профиля..."
+                autoFocus
+                maxLength={24}
+                className="w-40 px-2.5 py-1.5 rounded-lg bg-[#0B0F19]/90 border border-[#2563EB]/60 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded-lg bg-[#10B981] hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                Создать
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatingProfile(false);
+                  setNewProfileName('');
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs cursor-pointer"
+              >
+                Отмена
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+
+      {/* 4 Compact Live Telemetry Cards */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+        {/* 1. GPU / CPU Temp */}
+        <div className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span>GPU / CPU Темп.</span>
+            <Thermometer className="w-4 h-4 text-[#10B981]" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span
+              className={`text-2xl font-extrabold tracking-tight tabular-nums ${
+                liveGpuTemp >= 85 || liveCpuTemp >= 88
+                  ? 'text-rose-400'
+                  : 'text-[#10B981]'
+              }`}
+            >
+              {liveGpuTemp}°C
+            </span>
+            <span className="text-xs font-mono text-slate-300 tabular-nums">
+              CPU {liveCpuTemp}°C
+            </span>
+          </div>
+          <div className="text-[11px] text-slate-400 truncate">
+            {liveCpuTemp < 80 ? 'Статус: Оптимально · Безопасно' : 'Повышенная нагрузка'}
+          </div>
+        </div>
+
+        {/* 2. Power TDP */}
+        <div className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span>Потребление</span>
+            <Zap className="w-4 h-4 text-[#2563EB]" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-extrabold tracking-tight text-white tabular-nums">
+              {liveWatts} <span className="text-sm font-bold text-slate-400">Вт</span>
+            </span>
+            <span className="text-[11px] font-mono text-[#3B82F6] tabular-nums">
+              {selectedPc.isLaptop ? 'AC Питание' : 'TDP Норма'}
+            </span>
+          </div>
+          <div className="text-[11px] text-slate-400 truncate">
+            {selectedPc.label}
+          </div>
+        </div>
+
+        {/* 3. Core Clock */}
+        <div className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span>Частота ядра</span>
+            <Cpu className="w-4 h-4 text-[#2563EB]" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-extrabold tracking-tight text-white tabular-nums">
+              {liveCoreClockMhz}{' '}
+              <span className="text-sm font-bold text-slate-400">МГц</span>
+            </span>
+            <span className="text-[11px] font-mono text-[#10B981] flex items-center gap-0.5 tabular-nums">
+              <Sparkles className="w-3 h-3" />
+              <span>Boost</span>
+            </span>
+          </div>
+          <div className="text-[11px] text-slate-400 truncate">
+            V/F Lock · Стабильный буст
+          </div>
+        </div>
+
+        {/* 4. Free RAM + Quick Clean */}
+        <div className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span>Свободная ОЗУ</span>
+            <MemoryStick className="w-4 h-4 text-[#10B981]" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-extrabold tracking-tight text-[#10B981] tabular-nums">
+              {freeRamDisplay}{' '}
+              <span className="text-sm font-bold text-slate-400">ГБ</span>
+            </span>
+            <button
+              onClick={onQuickCleanTemp}
+              className="px-2 py-1 rounded-lg bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/40 text-[10.5px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Очистить ОЗУ
+            </button>
+          </div>
+          <div className="text-[11px] text-slate-400 truncate tabular-nums">
+            {tempCleanedMb
+              ? `Очищено ${tempCleanedMb.toFixed(1)} МБ кэша`
+              : `Память: ${selectedPc.ram}`}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

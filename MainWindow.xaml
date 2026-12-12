@@ -429,11 +429,12 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Background="{StaticResource SurfaceDark}" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="10" Padding="16">
+                            <Border Background="{StaticResource SurfaceDark}" BorderBrush="#D32F2F" BorderThickness="1" CornerRadius="10" Padding="16">
                                 <StackPanel>
-                                    <TextBlock Text="ПРИОРИТЕТ ГРАФИКИ И ЭКРАНА CS2 (NVIDIA / AMD)" Foreground="#FBBF24" FontSize="12.5" FontWeight="Bold" Margin="0,0,0,4"/>
-                                    <TextBlock x:Name="TxtCs2BoostStatus" Text="Привяжет cs2.exe к дискретной GPU (GpuPreference=2), отключит полноэкранную оптимизацию Windows (FSO Off) и отключит AMD ULPS (EnableUlps=0)." Foreground="#94A3B8" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10"/>
-                                    <Button x:Name="BtnBoostCs2Direct" Click="BtnBoostCs2Direct_Click" Height="42" Content="🚀 Забустить CS2" Background="#F59E0B" Foreground="#0B0D12" FontWeight="Bold" FontSize="13" BorderThickness="0"/>
+                                    <TextBlock Text="УМНЫЙ АВТО-БУСТ ПОД ВАШЕ ЖЕЛЕЗО + ЗАПУСК CS2" Foreground="#FCA5A5" FontSize="12" FontWeight="Bold" Margin="0,0,0,4"/>
+                                    <TextBlock x:Name="TxtCs2BoostStatus" Text="Классифицирует ПК (Low/Mid/High), сохранит autoexec.cfg + cs2_video.txt с бэкапом, очистит ОЗУ и стабильно запустит CS2." Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                    <Button x:Name="BtnBoostCs2Direct" Click="BtnBoostCs2Direct_Click" Height="44" Content="🔥 АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)" Background="#D32F2F" Foreground="White" FontWeight="Bold" FontSize="11.5" BorderThickness="0" Margin="0,0,0,6"/>
+                                    <Button x:Name="BtnRestoreCs2Backup" Click="BtnRestoreCs2Backup_Click" Height="32" Content="↺ Вернуть старый конфиг из бэкапа" Background="#1B2232" Foreground="#93C5FD" BorderBrush="#2C3A54" BorderThickness="1" FontWeight="SemiBold" FontSize="11"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

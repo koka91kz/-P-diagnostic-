@@ -48,7 +48,6 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
   const [confirmWinsockOpen, setConfirmWinsockOpen] = useState(false);
   const [winsockDone, setWinsockDone] = useState(false);
 
-  // Capture initial completed probe result as "ДО" baseline automatically
   useEffect(() => {
     if (!beforeBaseline && network.statusRating !== 'untested' && network.avgPing > 0) {
       setBeforeBaseline({
@@ -104,11 +103,11 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
   return (
     <div className="space-y-4">
       {/* Ping & Jitter Before / After Comparison */}
-      <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-5 space-y-4">
+      <div className="glass-panel rounded-2xl p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-              <Globe className="w-4.5 h-4.5 text-sky-400" />
+              <Globe className="w-4.5 h-4.5 text-[#2563EB]" />
               <span>Замер пинга и джиттера до игровых серверов (До / После)</span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
@@ -120,14 +119,14 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
             <button
               onClick={handleSetBeforeNow}
               disabled={network.isTesting}
-              className="px-3 py-1.5 rounded-lg bg-[#1a202d] hover:bg-[#232b3d] text-slate-200 border border-[#2c3549] text-xs font-semibold cursor-pointer disabled:opacity-50"
+              className="px-3 py-1.5 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               Замер ДО
             </button>
             <button
               onClick={onRetestNetwork}
               disabled={network.isTesting}
-              className="px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-sm"
             >
               <RotateCw className={`w-3.5 h-3.5 ${network.isTesting ? 'animate-spin' : ''}`} />
               <span>{network.isTesting ? 'Замер 15 зондов...' : 'Замер ПОСЛЕ'}</span>
@@ -137,7 +136,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
 
         {/* Before vs After Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="p-4 rounded-xl bg-[#0d1017] border border-[#22293a] space-y-2.5">
+          <div className="p-4 rounded-xl glass-subpanel space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-400 uppercase font-mono">
                 До оптимизации (База)
@@ -166,13 +165,13 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#0d1017] border border-emerald-500/40 space-y-2.5">
+          <div className="p-4 rounded-xl bg-[#0B0F19]/75 border border-[#10B981]/35 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-emerald-400 uppercase font-mono">
+              <span className="text-xs font-bold text-[#10B981] uppercase font-mono">
                 Текущий замер / После
               </span>
               {pingDelta !== null && (
-                <span className="text-[11px] font-mono text-emerald-300 tabular-nums">
+                <span className="text-[11px] font-mono text-[#10B981] tabular-nums">
                   {pingDelta >= 0 ? `-${pingDelta} ms` : `+${Math.abs(pingDelta)} ms`} · Jitter{' '}
                   {jitterDelta !== null && jitterDelta >= 0 ? `-${jitterDelta} ms` : ''}
                 </span>
@@ -181,7 +180,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
             <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
               <div>
                 <span className="text-[10px] text-slate-500 block">ПИНГ</span>
-                <span className="text-lg font-bold text-slate-100">
+                <span className="text-lg font-bold text-white">
                   {network.statusRating === 'untested' ? '--' : `${network.avgPing} ms`}
                 </span>
               </div>
@@ -189,7 +188,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                 <span className="text-[10px] text-slate-500 block">JITTER</span>
                 <span
                   className={`text-lg font-bold ${
-                    network.jitter <= 3.5 ? 'text-emerald-400' : 'text-amber-400'
+                    network.jitter <= 3.5 ? 'text-[#10B981]' : 'text-amber-400'
                   }`}
                 >
                   {network.statusRating === 'untested' ? '--' : `±${network.jitter} ms`}
@@ -199,7 +198,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                 <span className="text-[10px] text-slate-500 block">ПОТЕРИ</span>
                 <span
                   className={`text-lg font-bold ${
-                    network.packetLossPercent === 0 ? 'text-emerald-400' : 'text-rose-400'
+                    network.packetLossPercent === 0 ? 'text-[#10B981]' : 'text-rose-400'
                   }`}
                 >
                   {network.statusRating === 'untested' ? '--' : `${network.packetLossPercent.toFixed(1)}%`}
@@ -210,7 +209,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
         </div>
 
         {/* 15-Probe Sparkline */}
-        <div className="bg-[#0a0c11] p-2.5 rounded-lg border border-[#1b212e]">
+        <div className="glass-subpanel p-2.5 rounded-xl">
           <div className="flex items-end justify-between h-9 gap-1">
             {network.probes.length === 0 ? (
               <div className="w-full text-center text-[11px] text-slate-500 font-mono self-center">
@@ -232,7 +231,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                           ? 'bg-rose-500'
                           : probe.latencyMs > network.avgPing + 5
                             ? 'bg-amber-400'
-                            : 'bg-emerald-400'
+                            : 'bg-[#10B981]'
                       }`}
                     />
                   </div>
@@ -243,13 +242,13 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
         </div>
       </div>
 
-      {/* DNS Switcher & Safe Network Tweaks (Without Winsock Reset) */}
+      {/* DNS Switcher & Safe Network Tweaks */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Fast DNS Switcher (5 cols) */}
-        <div className="lg:col-span-5 bg-[#12151d] border border-[#1f2533] rounded-xl p-5 space-y-3">
+        {/* Fast DNS Switcher */}
+        <div className="lg:col-span-5 glass-panel rounded-2xl p-5 space-y-3">
           <div>
             <h3 className="text-sm font-bold text-slate-100">Быстрый переключатель DNS</h3>
-            <p className="text-xs text-sky-400 font-mono mt-0.5">
+            <p className="text-xs text-[#3B82F6] font-mono mt-0.5">
               Активен:{' '}
               {activeDnsPreset === 'cloudflare'
                 ? 'Cloudflare 1.1.1.1 / 1.0.0.1'
@@ -264,53 +263,53 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
               onClick={() => onSwitchDns('cloudflare')}
               className={`w-full p-3 rounded-xl text-left text-xs font-bold transition-all cursor-pointer border flex items-center justify-between ${
                 activeDnsPreset === 'cloudflare'
-                  ? 'bg-sky-500/15 text-slate-100 border-sky-400'
-                  : 'bg-[#0d1017] text-slate-300 border-[#22293a] hover:bg-[#151a26]'
+                  ? 'bg-[#2563EB]/20 text-white border-[#2563EB]'
+                  : 'bg-[#0B0F19]/70 text-slate-300 border-white/10 hover:bg-white/5'
               }`}
             >
               <span>⚡ Cloudflare DNS (1.1.1.1 / 1.0.0.1)</span>
-              {activeDnsPreset === 'cloudflare' && <Check className="w-4 h-4 text-sky-400" />}
+              {activeDnsPreset === 'cloudflare' && <Check className="w-4 h-4 text-[#10B981]" />}
             </button>
 
             <button
               onClick={() => onSwitchDns('google')}
               className={`w-full p-3 rounded-xl text-left text-xs font-bold transition-all cursor-pointer border flex items-center justify-between ${
                 activeDnsPreset === 'google'
-                  ? 'bg-sky-500/15 text-slate-100 border-sky-400'
-                  : 'bg-[#0d1017] text-slate-300 border-[#22293a] hover:bg-[#151a26]'
+                  ? 'bg-[#2563EB]/20 text-white border-[#2563EB]'
+                  : 'bg-[#0B0F19]/70 text-slate-300 border-white/10 hover:bg-white/5'
               }`}
             >
               <span>🌐 Google Public DNS (8.8.8.8 / 8.8.4.4)</span>
-              {activeDnsPreset === 'google' && <Check className="w-4 h-4 text-sky-400" />}
+              {activeDnsPreset === 'google' && <Check className="w-4 h-4 text-[#10B981]" />}
             </button>
 
             <button
               onClick={() => onSwitchDns('auto')}
               className={`w-full p-3 rounded-xl text-left text-xs font-bold transition-all cursor-pointer border flex items-center justify-between ${
                 activeDnsPreset === 'auto'
-                  ? 'bg-sky-500/15 text-slate-100 border-sky-400'
-                  : 'bg-[#0d1017] text-slate-300 border-[#22293a] hover:bg-[#151a26]'
+                  ? 'bg-[#2563EB]/20 text-white border-[#2563EB]'
+                  : 'bg-[#0B0F19]/70 text-slate-300 border-white/10 hover:bg-white/5'
               }`}
             >
               <span>🔄 Автоматически (DHCP провайдера)</span>
-              {activeDnsPreset === 'auto' && <Check className="w-4 h-4 text-sky-400" />}
+              {activeDnsPreset === 'auto' && <Check className="w-4 h-4 text-[#10B981]" />}
             </button>
           </div>
         </div>
 
-        {/* TCPNoDelay, NIC Power, QoS DSCP 46, FlushDNS + Separate Emergency Winsock Reset */}
-        <div className="lg:col-span-7 bg-[#12151d] border border-[#1f2533] rounded-xl p-5 flex flex-col justify-between space-y-4">
+        {/* Network Tweaks + Winsock Reset */}
+        <div className="lg:col-span-7 glass-panel rounded-2xl p-5 flex flex-col justify-between space-y-4">
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <ShieldCheck className="w-4 h-4 text-[#10B981]" />
                 <span>Безопасные сетевые твики (без перезагрузки ПК)</span>
               </h3>
               <button
                 onClick={handleCopyFullNetScript}
-                className="px-2.5 py-1 rounded-lg bg-[#161c28] hover:bg-[#1f283a] text-slate-300 border border-[#273147] text-[11px] font-mono flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-[#0B0F19]/80 hover:bg-white/10 text-slate-300 border border-white/10 text-[11px] font-mono flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
-                {copiedCmd ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                {copiedCmd ? <Check className="w-3 h-3 text-[#10B981]" /> : <Copy className="w-3 h-3" />}
                 <span>{copiedCmd ? 'Скопировано' : 'Копировать PS1'}</span>
               </button>
             </div>
@@ -321,11 +320,11 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                   type="checkbox"
                   checked={chkNagle}
                   onChange={(e) => setChkNagle(e.target.checked)}
-                  className="rounded accent-emerald-500"
+                  className="rounded accent-[#2563EB]"
                 />
                 <span>
-                  Отключить алгоритм Нейгла (<code className="text-emerald-300 font-mono">TCPNoDelay=1</code>,{' '}
-                  <code className="text-emerald-300 font-mono">TcpAckFrequency=1</code>)
+                  Отключить алгоритм Нейгла (<code className="text-[#10B981] font-mono">TCPNoDelay=1</code>,{' '}
+                  <code className="text-[#10B981] font-mono">TcpAckFrequency=1</code>)
                 </span>
               </label>
 
@@ -334,7 +333,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                   type="checkbox"
                   checked={chkNicPower}
                   onChange={(e) => setChkNicPower(e.target.checked)}
-                  className="rounded accent-emerald-500"
+                  className="rounded accent-[#2563EB]"
                 />
                 <span>Запретить энергосбережение сетевой карты (убирает скачки пинга и отвалы)</span>
               </label>
@@ -344,7 +343,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                   type="checkbox"
                   checked={chkQos46}
                   onChange={(e) => setChkQos46(e.target.checked)}
-                  className="rounded accent-emerald-500"
+                  className="rounded accent-[#2563EB]"
                 />
                 <span>Включить игровой приоритет QoS DSCP 46 для cs2.exe и убрать NetworkThrottlingIndex</span>
               </label>
@@ -354,14 +353,14 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                   type="checkbox"
                   checked={chkFlushDns}
                   onChange={(e) => setChkFlushDns(e.target.checked)}
-                  className="rounded accent-emerald-500"
+                  className="rounded accent-[#2563EB]"
                 />
-                <span>Очистить кэш DNS (<code className="text-sky-300 font-mono">ipconfig /flushdns</code>)</span>
+                <span>Очистить кэш DNS (<code className="text-[#3B82F6] font-mono">ipconfig /flushdns</code>)</span>
               </label>
             </div>
           </div>
 
-          <div className="space-y-2.5 pt-2 border-t border-[#1e2330]">
+          <div className="space-y-2.5 pt-2 border-t border-white/10">
             <button
               onClick={() =>
                 onApplyNetworkTweaks({
@@ -371,7 +370,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                   flushDns: chkFlushDns,
                 })
               }
-              className="w-full py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+              className="w-full py-3 px-4 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-[#10B981]/20"
             >
               <Zap className="w-4 h-4" />
               <span>
@@ -381,17 +380,16 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
               </span>
             </button>
 
-            {/* Separate Red Emergency Winsock Reset */}
             {!confirmWinsockOpen ? (
               <button
                 onClick={() => setConfirmWinsockOpen(true)}
-                className="w-full py-2 px-3 rounded-xl bg-[#251317] hover:bg-[#331920] text-rose-300 border border-rose-500/40 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                className="w-full py-2 px-3 rounded-xl bg-rose-950/35 hover:bg-rose-950/55 text-rose-300 border border-rose-500/35 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
                 <span>⚠ Аварийный сброс сети (netsh winsock reset — требует перезагрузки)</span>
               </button>
             ) : (
-              <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-500/50 space-y-2 text-xs">
+              <div className="p-3 rounded-xl bg-rose-950/35 border border-rose-500/45 space-y-2 text-xs">
                 <p className="text-rose-200 font-semibold">
                   Сброс Winsock требует перезагрузки Windows и временно разрывает VPN. Выполнить только при поломке сети?
                 </p>
@@ -409,7 +407,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                   </button>
                   <button
                     onClick={() => setConfirmWinsockOpen(false)}
-                    className="px-3 py-1.5 rounded-lg bg-[#1a202c] hover:bg-[#232b3b] text-slate-300 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer"
                   >
                     Отмена
                   </button>

@@ -148,16 +148,16 @@ namespace CS2CompReady.Services
                     }
                     catch { }
 
-                    // Снижение приоритета процесса-оверлея Discord, если он запущен
+                    // Снижение приоритета процесса-оверлея Discord, если он запущен (BelowNormal — безопасно для хуков)
                     if (disableDiscordOverlayForCs2)
                     {
                         try
                         {
                             foreach (var hook in Process.GetProcessesByName("DiscordHookHelper64"))
                             {
-                                try { hook.PriorityClass = ProcessPriorityClass.Idle; } catch { }
+                                try { hook.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
                             }
-                            logs.Add("[Discord] Приоритет модуля оверлея Discord переведён в режим минимального вмешательства (Idle) для защиты кадров игры.");
+                            logs.Add("[Discord] Приоритет модуля оверлея Discord снижен до BelowNormal (без зависаний при старте игр).");
                         }
                         catch { }
                     }
@@ -198,7 +198,7 @@ namespace CS2CompReady.Services
                         catch { }
                     }
 
-                    // 2. Снижение приоритета браузера Steam (steamwebhelper.exe)
+                    // 2. Снижение приоритета браузера Steam (steamwebhelper.exe) до BelowNormal (не Idle, чтобы Steam не тормозил запуск CS2!)
                     if (throttleSteamWebHelper)
                     {
                         var helperProcs = Process.GetProcessesByName("steamwebhelper");
@@ -207,14 +207,14 @@ namespace CS2CompReady.Services
                         {
                             try
                             {
-                                hp.PriorityClass = ProcessPriorityClass.Idle;
+                                hp.PriorityClass = ProcessPriorityClass.BelowNormal;
                                 count++;
                             }
                             catch { }
                         }
                         if (count > 0)
                         {
-                            logs.Add($"[Steam] Приоритет фонового браузера Steam ({count} процессов steamwebhelper) снижен до «Idle».");
+                            logs.Add($"[Steam] Приоритет фонового браузера Steam ({count} процессов steamwebhelper) снижен до «BelowNormal» (безопасно для запуска CS2).");
                         }
                     }
 

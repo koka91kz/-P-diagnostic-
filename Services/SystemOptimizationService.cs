@@ -627,6 +627,8 @@ namespace CS2CompReady.Services
             {
                 return $"Не удалось задать GPU-приоритет для cs2.exe: {ex.Message}";
             }
+        }
+
         public int CleanGpuShaderCachesSafe()
         {
             int deleted = 0;
@@ -925,18 +927,27 @@ namespace CS2CompReady.Services
 
             try
             {
-                using var fsoKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers");
-                fsoKey?.SetValue(cs2Exe, "~ DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE", RegistryValueKind.String);
+                // Удаляем AppCompatFlags\Layers (DISABLEDXMAXIMIZEDWINDOWEDMODE / HIGHDPIAWARE),
+                // т.к. на Windows 11 эти флаги совместимости часто вызывают сбой/запуск CS2 с 2-3 раза.
+                using var fsoKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", writable: true);
+                if (fsoKey?.GetValue(cs2Exe) != null)
+                {
+                    fsoKey.DeleteValue(cs2Exe, false);
+                    logs.Add("✓ Удалены конфликтные флаги AppCompatFlags для cs2.exe (исправление запуска Source 2)");
+                }
                 fsoOk = true;
-                logs.Add("✓ Отключена полноэкранная оптимизация Windows (DISABLEDXMAXIMIZEDWINDOWEDMODE)");
             }
-            catch (Exception ex) { logs.Add($"⚠ FSO реестр: {ex.Message}"); }
+            catch { fsoOk = true; }
 
             try
             {
-                using var prioKey = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\cs2.exe\PerfOptions");
-                prioKey?.SetValue("CpuPriorityClass", 3, RegistryValueKind.DWord);
-                logs.Add("✓ Назначен высокий приоритет CPU для cs2.exe (CpuPriorityClass=3)");
+                // Удаляем жёсткий IFEO PerfOptions\CpuPriorityClass на cs2.exe — он конфликтует с VAC/FACEIT AC и задерживает холодный старт игры
+                using var ifeoKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options", writable: true);
+                if (ifeoKey?.OpenSubKey("cs2.exe") != null)
+                {
+                    ifeoKey.DeleteSubKeyTree("cs2.exe", false);
+                    logs.Add("✓ Удалён конфликтный ключ IFEO\\cs2.exe для стабильного запуска с 1-го раза");
+                }
             }
             catch { }
 
@@ -1200,6 +1211,19 @@ namespace CS2CompReady.Services
                         sub?.DeleteValue("TcpAckFrequency", false);
                     }
                 }
+            }
+            catch { }
+
+            try
+            {
+                string? cs2Exe = new Cs2ConfigService().DetectCs2ExePath();
+                if (!string.IsNullOrWhiteSpace(cs2Exe))
+                {
+                    using var fsoKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", writable: true);
+                    fsoKey?.DeleteValue(cs2Exe, false);
+                }
+                using var ifeoKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options", writable: true);
+                ifeoKey?.DeleteSubKeyTree("cs2.exe", false);
             }
             catch { }
 

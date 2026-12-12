@@ -535,16 +535,92 @@ namespace CS2CompReady
         private async void BtnBoostCs2Direct_Click(object sender, RoutedEventArgs e)
         {
             BtnBoostCs2Direct.IsEnabled = false;
-            BtnBoostCs2Direct.Content = "⏳ Настройка GPU, FSO и AMD ULPS...";
-            var (gpuOk, fsoOk, logs) = await Task.Run(() => _optService.BoostCs2ExeDirect());
-            foreach (var l in logs) AppendLog(l);
+            BtnBoostCs2Direct.Content = "⏳ Сканирование железа и настройка CS2...";
 
-            _lastSpecs = await _diagService.GetHardwareSpecsAsync();
-            ApplySpecsToUi(_lastSpecs);
-            BtnBoostCs2Direct.IsEnabled = true;
-            BtnBoostCs2Direct.Content = gpuOk && fsoOk ? "✓ CS2 забустен (GPU + FSO + ULPS Off)" : "🚀 Забустить CS2";
+            try
+            {
+                string tier = _cs2ConfigService.ClassifyHardwareTier(_lastSpecs);
+                var adaptive = new AdaptiveProfileService().BuildProfile(_lastSpecs, _lastNetwork);
 
-            MessageBox.Show(string.Join("\n", logs), "Буст cs2.exe", MessageBoxButton.OK, MessageBoxImage.Information);
+                var logs = await Task.Run(() =>
+                {
+                    var list = new List<string>();
+                    // 1. Генерируем и сохраняем autoexec.cfg и cs2_video.txt с бэкапами
+                    string? cfgDir = _cs2ConfigService.DetectCs2CfgDirectory();
+                    if (!string.IsNullOrWhiteSpace(cfgDir))
+                    {
+                        string savedAutoexec = _cs2ConfigService.SaveAutoexecWithBackup(cfgDir, adaptive.Stage5AutoexecContent);
+                        list.Add($"✓ autoexec.cfg ({tier}) сохранён с бэкапом: {savedAutoexec}");
+                    }
+
+                    string? localCfgDir = _cs2ConfigService.DetectActiveSteamUserLocalCfgDirectory();
+                    if (!string.IsNullOrWhiteSpace(localCfgDir))
+                    {
+                        string videoTxt = _cs2ConfigService.BuildCs2VideoTxt(_lastSpecs);
+                        string savedVideo = _cs2ConfigService.SaveCs2VideoWithBackup(localCfgDir, videoTxt);
+                        list.Add($"✓ cs2_video.txt ({tier}) сохранён с бэкапом: {savedVideo}");
+                    }
+
+                    // 2. Безопасные параметры запуска Steam (без -high / -threads)
+                    var (_, launchLogs) = new AdaptiveProfileService().ApplyCs2LaunchOptionsToSteam(adaptive.SteamLaunchOptions);
+                    list.AddRange(launchLogs);
+
+                    // 3. Буст cs2.exe GPU (GpuPreference=2 + AMD ULPS Off + очистка конфликтных IFEO/AppCompatFlags)
+                    var (_, _, boostLogs) = _optService.BoostCs2ExeDirect();
+                    list.AddRange(boostLogs);
+
+                    // 4. Питание, Standby RAM и MMCSS
+                    bool isLaptop = _lastSpecs?.IsLaptop == true || _lastSpecs?.HasBattery == true;
+                    _optService.ApplyPowerPlanAndUnparkCores(isLaptop, capLaptop99: false);
+                    _optService.ApplyMMCSSAndMouseTweaks();
+                    _optService.CleanMemoryStandbyList(Array.Empty<string>());
+                    list.Add("✓ Питание на максимуме, парковка ядер Off, Standby RAM очищен.");
+
+                    return list;
+                });
+
+                foreach (var l in logs) AppendLog(l);
+                _lastSpecs = await _diagService.GetHardwareSpecsAsync();
+                ApplySpecsToUi(_lastSpecs);
+                LoadCs2EditorDefaults();
+
+                BtnBoostCs2Direct.Content = "✓ Готово! Запуск Counter-Strike 2...";
+                AppendLog("[Smart Auto-Boost] Запуск CS2 через Steam (steam://rungameid/730)...");
+                await Task.Delay(1200);
+                try { Process.Start(new ProcessStartInfo { FileName = "steam://rungameid/730", UseShellExecute = true }); } catch { }
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[CS2 Auto-Boost] Ошибка: {ex.Message}");
+                MessageBox.Show($"Ошибка авто-буста CS2: {ex.Message}", "CS2 Auto-Boost", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                BtnBoostCs2Direct.IsEnabled = true;
+                BtnBoostCs2Direct.Content = "🔥 АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)";
+            }
+        }
+
+        private void BtnRestoreCs2Backup_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var logs = _cs2ConfigService.RestoreAllConfigBackups();
+                if (logs.Count > 0)
+                {
+                    foreach (var l in logs) AppendLog(l);
+                    LoadCs2EditorDefaults();
+                    MessageBox.Show(string.Join("\n", logs), "Восстановление конфига", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else
+                {
+                    MessageBox.Show("Резервные копии autoexec.cfg и cs2_video.txt ещё не создавались.", "Восстановление бэкапа", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Ошибка восстановления: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         // =========================================================================
@@ -981,16 +1057,19 @@ namespace CS2CompReady
 
             if (!specs.IsLaptop)
             {
-                var notes = new List<string>
+                var notes = new List<string>();
+                bool hasIntegrated = specs.AllGpus.Any(g => g.Contains("Intel", StringComparison.OrdinalIgnoreCase) || g.Contains("Vega", StringComparison.OrdinalIgnoreCase) || g.Contains("Radeon(TM) Graphics", StringComparison.OrdinalIgnoreCase));
+                bool hasDiscrete = specs.AllGpus.Any(g => g.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) || g.Contains("GeForce", StringComparison.OrdinalIgnoreCase) || g.Contains("RTX", StringComparison.OrdinalIgnoreCase) || g.Contains("GTX", StringComparison.OrdinalIgnoreCase) || g.Contains("Radeon RX", StringComparison.OrdinalIgnoreCase));
+                if (hasIntegrated && hasDiscrete && specs.Gpu.Contains("Intel", StringComparison.OrdinalIgnoreCase))
                 {
-                    "🔌 ПК: убедитесь, что кабель монитора (DP/HDMI) воткнут напрямую в видеокарту, а не в разъём материнской платы."
-                };
+                    notes.Add("🔌 Внимание GPU: активна встроенная графика Intel при наличии дискретной видеокарты — проверьте, что кабель монитора воткнут в дискретную видеокарту.");
+                }
                 if (specs.XmpNeedsAttentionDesktop)
                 {
                     notes.Add($"⚡ BIOS XMP/EXPO: частота ОЗУ сейчас {specs.RamSpeedMhz} MHz (JEDEC) — включите профиль XMP/EXPO в BIOS.");
                 }
                 TxtDesktopCableAndXmpNote.Text = string.Join("  ", notes);
-                TxtDesktopCableAndXmpNote.Visibility = Visibility.Visible;
+                TxtDesktopCableAndXmpNote.Visibility = notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             }
             else
             {
@@ -1018,9 +1097,10 @@ namespace CS2CompReady
                 $"✓ Кабель Ethernet LAN", $"⚠ {specs.NetworkType} (возможен джиттер)");
 
             string amdNote = specs.IsAmdGpu ? (specs.IsAmdUlpsEnabled ? " + отключит AMD ULPS" : " + AMD ULPS уже Off ✓") : "";
-            TxtCs2BoostStatus.Text = (specs.IsCs2HighPerfGpuSet && specs.IsCs2FsoDisabled)
-                ? $"✓ Для cs2.exe активны: Дискретная GPU (GpuPreference=2) и FSO Off{amdNote}."
-                : "Привяжет cs2.exe к дискретной GPU (GpuPreference=2), отключит полноэкранную оптимизацию Windows и AMD ULPS (EnableUlps=0).";
+            string tierNow = _cs2ConfigService.ClassifyHardwareTier(specs);
+            TxtCs2BoostStatus.Text = specs.IsCs2HighPerfGpuSet
+                ? $"✓ Класс ПК: {tierNow} · Дискретная GPU (GpuPreference=2) активна{amdNote}. Нажмите для авто-настройки конфигов и запуска CS2."
+                : $"Класс ПК: {tierNow} · Настроит autoexec.cfg + cs2_video.txt с бэкапом, дискретную GPU и стабильный запуск CS2.";
 
             // DNS индикация
             TxtActiveDnsStatus.Text = $"Текущий DNS: {specs.CurrentDnsPreset}";

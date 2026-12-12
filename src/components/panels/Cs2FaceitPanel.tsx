@@ -7,6 +7,7 @@ import {
   buildCs2AutoexecPreset,
   insertProCrosshairIntoAutoexec,
 } from '../../data/optimizationScript';
+import { buildCs2VideoTxt, classifyHardwareTier } from '../../data/boostlabData';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -15,12 +16,14 @@ import {
   Check,
   Copy,
   Download,
-  Rocket,
   Sliders,
   Upload,
   FolderOpen,
   Crosshair,
   FileJson,
+  RotateCcw,
+  Flame,
+  Cpu,
 } from 'lucide-react';
 
 interface Cs2FaceitPanelProps {
@@ -33,6 +36,9 @@ interface Cs2FaceitPanelProps {
   onBoostCs2: () => void;
   onLog: (msg: string) => void;
 }
+
+const BACKUP_AUTOEXEC_KEY = 'cs2_compready_autoexec_backup_v1';
+const BACKUP_VIDEO_KEY = 'cs2_compready_video_backup_v1';
 
 export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
   specs,
@@ -47,8 +53,12 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
   const defaultPreset: AutoexecPresetId =
     specs.networkType === 'Wi-Fi' ? 'wifi_buffer' : 'faceit_lan';
 
+  const hardwareTier = useMemo(() => classifyHardwareTier(specs), [specs]);
+  const generatedVideo = useMemo(() => buildCs2VideoTxt(specs), [specs]);
+
   const [selectedPreset, setSelectedPreset] = useState<AutoexecPresetId>(defaultPreset);
   const [selectedProCrosshair, setSelectedProCrosshair] = useState<string>('');
+  const [editorTab, setEditorTab] = useState<'autoexec' | 'video'>('autoexec');
   const [cfgPath, setCfgPath] = useState<string>(
     'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\cfg\\autoexec.cfg'
   );
@@ -59,6 +69,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
       measuredHz: specs.refreshRateHz,
     }).cfgContent;
   });
+  const [videoText, setVideoText] = useState<string>(() => generatedVideo.content);
 
   // Safe Steam Launch Options (STRICTLY NO -high and NO -threads)
   const [optConsole, setOptConsole] = useState(true);
@@ -68,6 +79,14 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [copiedLaunch, setCopiedLaunch] = useState(false);
+  const [autoBoostStatus, setAutoBoostStatus] = useState<string | null>(null);
+  const [hasBackup, setHasBackup] = useState<boolean>(() => {
+    try {
+      return Boolean(localStorage.getItem(BACKUP_AUTOEXEC_KEY));
+    } catch {
+      return false;
+    }
+  });
   const importFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -121,19 +140,103 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
   const handleSaveToFolder = () => {
     onSaveAutoexecText(editorText);
-    const blob = new Blob([editorText], { type: 'text/plain;charset=utf-8' });
+    const activeFile = editorTab === 'autoexec' ? 'autoexec.cfg' : 'cs2_video.txt';
+    const content = editorTab === 'autoexec' ? editorText : videoText;
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'autoexec.cfg';
+    a.download = activeFile;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
     setSavedSuccess(true);
-    onLog(`[autoexec.cfg] Конфиг сохранён (для папки ${cfgPath}) и добавлен в установщик .cmd.`);
+    onLog(`[CS2 Config] Файл ${activeFile} сохранён и добавлен в профиль установщика.`);
     setTimeout(() => setSavedSuccess(false), 2500);
+  };
+
+  const handleSmartAutoBoostAndLaunch = () => {
+    // 1. Save backup of previous config before overwriting
+    try {
+      if (!localStorage.getItem(BACKUP_AUTOEXEC_KEY)) {
+        localStorage.setItem(BACKUP_AUTOEXEC_KEY, editorText);
+      }
+      if (!localStorage.getItem(BACKUP_VIDEO_KEY)) {
+        localStorage.setItem(BACKUP_VIDEO_KEY, videoText);
+      }
+      setHasBackup(true);
+    } catch {
+      // ignore storage quota errors
+    }
+
+    // 2. Auto-detect tier & build tailored autoexec.cfg + cs2_video.txt
+    const targetPreset: AutoexecPresetId =
+      specs.networkType === 'Wi-Fi'
+        ? 'wifi_buffer'
+        : hardwareTier === 'Low-End'
+          ? 'max_fps'
+          : 'faceit_lan';
+
+    let nextAutoexec = buildCs2AutoexecPreset(targetPreset, {
+      cpuCores: specs.cpuCores,
+      measuredHz: specs.refreshRateHz,
+    }).cfgContent;
+
+    if (selectedProCrosshair) {
+      nextAutoexec = insertProCrosshairIntoAutoexec(
+        nextAutoexec,
+        selectedProCrosshair as ProCrosshairPreset['key']
+      );
+    }
+
+    const nextVideo = buildCs2VideoTxt(specs);
+    setSelectedPreset(targetPreset);
+    setEditorText(nextAutoexec);
+    setVideoText(nextVideo.content);
+    onSaveAutoexecText(nextAutoexec);
+    onBoostCs2();
+
+    setAutoBoostStatus(
+      `Профиль [${nextVideo.tier}] применён (autoexec.cfg + cs2_video.txt + High-Perf GPU, без IFEO/AppCompat-конфликтов). Запуск CS2...`
+    );
+
+    onLog(
+      `[АВТО-БУСТ CS2] Определён класс железа: ${nextVideo.tier} (${specs.cpu} / ${specs.gpu}).`
+    );
+    onLog(
+      '[АВТО-БУСТ CS2] Сгенерированы autoexec.cfg и cs2_video.txt (сохранён бэкап). Очищены старые AppCompat/IFEO-блокировки, назначена дискретная GPU.'
+    );
+    onLog('[АВТО-БУСТ CS2] Запуск Counter-Strike 2 (steam://rungameid/730)...');
+
+    try {
+      window.location.href = 'steam://rungameid/730';
+    } catch {
+      // handled cleanly in browser
+    }
+  };
+
+  const handleRestoreConfigBackup = () => {
+    try {
+      const prevAutoexec = localStorage.getItem(BACKUP_AUTOEXEC_KEY);
+      const prevVideo = localStorage.getItem(BACKUP_VIDEO_KEY);
+      if (prevAutoexec) {
+        setEditorText(prevAutoexec);
+        onSaveAutoexecText(prevAutoexec);
+      }
+      if (prevVideo) {
+        setVideoText(prevVideo);
+      }
+      setAutoBoostStatus(
+        prevAutoexec || prevVideo
+          ? 'Прежний конфиг (autoexec.cfg и cs2_video.txt) восстановлен из резервной копии.'
+          : 'Резервная копия ещё не создавалась — показаны текущие параметры.'
+      );
+      onLog('[Бэкап CS2] Конфигурация autoexec.cfg и cs2_video.txt восстановлена из резервной копии.');
+    } catch {
+      onLog('[Бэкап CS2] Не удалось прочитать локальный бэкап.');
+    }
   };
 
   const handleCopyLaunch = () => {
@@ -147,11 +250,13 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
     const payload = {
       engineVersion: '1.5.0',
       exportedAt: new Date().toLocaleString('ru-RU'),
+      hardwareTier,
       autoexecPreset: selectedPreset,
       proCrosshairKey: selectedProCrosshair,
       steamLaunchOptions: launchString,
       cfgPath,
       autoexecContent: editorText,
+      cs2VideoContent: videoText,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -175,6 +280,9 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
         if (typeof parsed.autoexecContent === 'string' && parsed.autoexecContent.trim()) {
           setEditorText(parsed.autoexecContent);
           onSaveAutoexecText(parsed.autoexecContent);
+        }
+        if (typeof parsed.cs2VideoContent === 'string' && parsed.cs2VideoContent.trim()) {
+          setVideoText(parsed.cs2VideoContent);
         }
         if (typeof parsed.cfgPath === 'string' && parsed.cfgPath.trim()) {
           setCfgPath(parsed.cfgPath);
@@ -212,12 +320,61 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* PRIMARY RED CTA: SMART AUTO-BOOST CS2 + RESTORE BACKUP */}
+      <div className="glass-panel rounded-2xl p-4 sm:p-5 border border-[#D32F2F]/40 space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-extrabold text-white flex items-center gap-2">
+                <Flame className="w-4.5 h-4.5 text-[#EF4444]" />
+                <span>Умный Авто-Буст CS2 под ваше железо + Запуск</span>
+              </span>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-[#2563EB]/20 border border-[#2563EB]/40 text-[#60A5FA] font-bold">
+                Класс ПК: {hardwareTier}
+              </span>
+            </div>
+            <p className="text-xs text-slate-300 mt-1">
+              Автоматически сканирует CPU/GPU/RAM/Hz, сохраняет бэкап, настраивает <code className="text-[#10B981] font-mono">autoexec.cfg</code> и <code className="text-[#10B981] font-mono">cs2_video.txt</code>, назначает дискретную GPU и запускает CS2 без конфликтов с FACEIT.
+            </p>
+          </div>
+          <div className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5 shrink-0">
+            <Cpu className="w-3.5 h-3.5 text-[#2563EB]" />
+            <span className="truncate max-w-[230px]">{specs.gpu}</span>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <button
+            onClick={handleSmartAutoBoostAndLaunch}
+            className="flex-1 py-3.5 px-5 rounded-xl bg-[#D32F2F] hover:bg-[#B71C1C] active:bg-[#9A0007] text-white font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-[#D32F2F]/30"
+          >
+            <Flame className="w-4.5 h-4.5" />
+            <span>АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)</span>
+          </button>
+
+          <button
+            onClick={handleRestoreConfigBackup}
+            className="py-3.5 px-4 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 border border-white/15 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+            title="Восстановить прежние autoexec.cfg и cs2_video.txt в один клик"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-[#3B82F6]" />
+            <span>Вернуть старый конфиг из бэкапа{hasBackup ? ' ✓' : ''}</span>
+          </button>
+        </div>
+
+        {autoBoostStatus && (
+          <div className="text-xs font-mono text-[#10B981] bg-[#10B981]/10 border border-[#10B981]/30 rounded-xl px-3.5 py-2">
+            ✓ {autoBoostStatus}
+          </div>
+        )}
+      </div>
+
       {/* Widget 1: FACEIT Readiness (3 Green / Red Indicators) */}
-      <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-5 space-y-3">
+      <div className="glass-panel rounded-2xl p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-              <ShieldCheck className="w-4.5 h-4.5 text-emerald-400" />
+              <ShieldCheck className="w-4.5 h-4.5 text-[#10B981]" />
               <span>Готовность к FACEIT Anti-Cheat</span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
@@ -227,9 +384,9 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
           {specs.source !== 'windows_report' && (
             <button
               onClick={onOpenImportModal}
-              className="px-3 py-1.5 rounded-lg bg-[#1a202d] hover:bg-[#232b3d] text-amber-400 border border-amber-500/30 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="px-3 py-1.5 rounded-xl bg-[#0B0F19]/75 hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
             >
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-3.5 h-3.5 text-[#2563EB]" />
               <span>Считать Secure Boot &amp; TPM из Windows</span>
             </button>
           )}
@@ -240,19 +397,19 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
           <div
             className={`p-3.5 rounded-xl border ${
               sbOk
-                ? 'bg-emerald-950/20 border-emerald-500/40'
-                : 'bg-rose-950/20 border-rose-500/40'
+                ? 'bg-[#10B981]/10 border-[#10B981]/35'
+                : 'bg-rose-950/25 border-rose-500/35'
             }`}
           >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-mono text-slate-400">1. Secure Boot</span>
               {sbOk ? (
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <ShieldCheck className="w-4 h-4 text-[#10B981]" />
               ) : (
                 <ShieldAlert className="w-4 h-4 text-rose-400" />
               )}
             </div>
-            <div className={`text-sm font-bold mt-1 ${sbOk ? 'text-emerald-400' : 'text-rose-400'}`}>
+            <div className={`text-sm font-bold mt-1 ${sbOk ? 'text-[#10B981]' : 'text-rose-400'}`}>
               {sbOk ? 'ВКЛЮЧЁН (Готов)' : sbUnknown ? 'НЕ ПОДТВЕРЖДЁН (нужен WMI)' : 'ВЫКЛЮЧЕН (Нужен для FACEIT)'}
             </div>
             <div className="text-[10.5px] font-mono text-slate-400 mt-1">
@@ -264,19 +421,19 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
           <div
             className={`p-3.5 rounded-xl border ${
               tpmOk
-                ? 'bg-emerald-950/20 border-emerald-500/40'
-                : 'bg-rose-950/20 border-rose-500/40'
+                ? 'bg-[#10B981]/10 border-[#10B981]/35'
+                : 'bg-rose-950/25 border-rose-500/35'
             }`}
           >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-mono text-slate-400">2. TPM 2.0 (fTPM / PTT)</span>
               {tpmOk ? (
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <ShieldCheck className="w-4 h-4 text-[#10B981]" />
               ) : (
                 <ShieldAlert className="w-4 h-4 text-rose-400" />
               )}
             </div>
-            <div className={`text-sm font-bold mt-1 ${tpmOk ? 'text-emerald-400' : 'text-rose-400'}`}>
+            <div className={`text-sm font-bold mt-1 ${tpmOk ? 'text-[#10B981]' : 'text-rose-400'}`}>
               {tpmOk ? 'TPM 2.0 АКТИВЕН' : tpmUnknown ? 'НЕ ПОДТВЕРЖДЁН (нужен WMI)' : 'ОТКЛЮЧЁН В BIOS'}
             </div>
             <div className="text-[10.5px] font-mono text-slate-400 mt-1">
@@ -288,19 +445,19 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
           <div
             className={`p-3.5 rounded-xl border ${
               netCableOk
-                ? 'bg-emerald-950/20 border-emerald-500/40'
-                : 'bg-rose-950/20 border-rose-500/40'
+                ? 'bg-[#10B981]/10 border-[#10B981]/35'
+                : 'bg-rose-950/25 border-rose-500/35'
             }`}
           >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-mono text-slate-400">3. Тип сети</span>
               {netCableOk ? (
-                <Network className="w-4 h-4 text-emerald-400" />
+                <Network className="w-4 h-4 text-[#10B981]" />
               ) : (
                 <Wifi className="w-4 h-4 text-rose-400" />
               )}
             </div>
-            <div className={`text-sm font-bold mt-1 ${netCableOk ? 'text-emerald-400' : 'text-rose-400'}`}>
+            <div className={`text-sm font-bold mt-1 ${netCableOk ? 'text-[#10B981]' : 'text-rose-400'}`}>
               {netCableOk ? 'Кабель Ethernet LAN' : specs.networkType === 'Wi-Fi' ? 'Wi-Fi (возможен джиттер)' : specs.networkType}
             </div>
             <div className="text-[10.5px] font-mono text-slate-400 mt-1 truncate" title={specs.networkAdapterName}>
@@ -312,24 +469,43 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
         </div>
       </div>
 
-      {/* Main Split: Autoexec.cfg Editor + Steam Launch & Boost CS2 */}
+      {/* Main Split: Autoexec.cfg / cs2_video.txt Editor + Steam Launch */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Autoexec.cfg Editor with Presets & Pro Crosshairs (7 cols) */}
-        <div className="lg:col-span-7 bg-[#12151d] border border-[#1f2533] rounded-xl p-5 flex flex-col justify-between space-y-3">
+        {/* Config Editor (7 cols) */}
+        <div className="lg:col-span-7 glass-panel rounded-2xl p-5 flex flex-col justify-between space-y-3">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-cyan-400" />
-                <span>Редактор autoexec.cfg с пресетами</span>
-              </h3>
+              <div className="flex items-center gap-1.5 bg-[#0B0F19]/80 p-1 rounded-xl border border-white/10">
+                <button
+                  onClick={() => setEditorTab('autoexec')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    editorTab === 'autoexec'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Sliders className="w-3.5 h-3.5" />
+                  <span>autoexec.cfg</span>
+                </button>
+                <button
+                  onClick={() => setEditorTab('video')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    editorTab === 'video'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <span>cs2_video.txt ({hardwareTier})</span>
+                </button>
+              </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   onClick={() => handleSelectPreset('max_fps')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
                     selectedPreset === 'max_fps'
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-                      : 'bg-[#161a24] text-slate-300 border-[#262e42] hover:bg-[#1e2433]'
+                      ? 'bg-[#2563EB] text-white border-blue-400/50'
+                      : 'bg-[#0B0F19]/70 text-slate-300 border-white/10 hover:bg-white/5'
                   }`}
                 >
                   Макс. FPS
@@ -338,8 +514,8 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                   onClick={() => handleSelectPreset('faceit_lan')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
                     selectedPreset === 'faceit_lan'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
-                      : 'bg-[#161a24] text-slate-300 border-[#262e42] hover:bg-[#1e2433]'
+                      ? 'bg-[#2563EB] text-white border-blue-400/50'
+                      : 'bg-[#0B0F19]/70 text-slate-300 border-white/10 hover:bg-white/5'
                   }`}
                 >
                   FACEIT / LAN
@@ -348,19 +524,19 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                   onClick={() => handleSelectPreset('wifi_buffer')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
                     selectedPreset === 'wifi_buffer'
-                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/50'
-                      : 'bg-[#161a24] text-slate-300 border-[#262e42] hover:bg-[#1e2433]'
+                      ? 'bg-[#2563EB] text-white border-blue-400/50'
+                      : 'bg-[#0B0F19]/70 text-slate-300 border-white/10 hover:bg-white/5'
                   }`}
                 >
-                  Wi-Fi с буфером тиков
+                  Wi-Fi с буфером
                 </button>
               </div>
             </div>
 
             {/* Pro Crosshairs + viewmodel_fov 68 */}
-            <div className="p-2.5 rounded-xl bg-[#0d1017] border border-[#22293a] space-y-2">
+            <div className="p-2.5 rounded-xl glass-subpanel space-y-2">
               <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
-                <span className="flex items-center gap-1.5 font-bold text-amber-300">
+                <span className="flex items-center gap-1.5 font-bold text-[#60A5FA]">
                   <Crosshair className="w-3.5 h-3.5" />
                   <span>Прицелы Pro-игроков + viewmodel_fov 68 (вставка в autoexec.cfg):</span>
                 </span>
@@ -375,8 +551,8 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                       title={pro.role}
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
                         active
-                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-                          : 'bg-[#151a26] hover:bg-[#1d2536] text-slate-200 border-[#283146]'
+                          ? 'bg-[#2563EB] text-white border-blue-400/50'
+                          : 'bg-[#131B2E]/70 hover:bg-white/10 text-slate-200 border-white/10'
                       }`}
                     >
                       {pro.playerName}
@@ -389,42 +565,50 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
             <div>
               <label className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5 mb-1">
                 <FolderOpen className="w-3.5 h-3.5 text-slate-400" />
-                <span>Целевой путь сохранения в папке CS2 (game\csgo\cfg\):</span>
+                <span>
+                  {editorTab === 'autoexec'
+                    ? 'Целевой путь сохранения (game\\csgo\\cfg\\autoexec.cfg):'
+                    : 'Целевой путь графики Steam (userdata\\<ID>\\730\\local\\cfg\\cs2_video.txt):'}
+                </span>
               </label>
               <input
                 type="text"
                 value={cfgPath}
                 onChange={(e) => setCfgPath(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-lg bg-[#090b10] border border-[#232b3d] text-slate-300 font-mono text-[11px] focus:outline-none focus:border-cyan-500/50"
+                className="w-full px-3 py-1.5 rounded-lg bg-[#0B0F19]/85 border border-white/10 text-slate-300 font-mono text-[11px] focus:outline-none focus:border-[#2563EB]"
               />
             </div>
 
             <textarea
-              value={editorText}
-              onChange={(e) => setEditorText(e.target.value)}
+              value={editorTab === 'autoexec' ? editorText : videoText}
+              onChange={(e) =>
+                editorTab === 'autoexec'
+                  ? setEditorText(e.target.value)
+                  : setVideoText(e.target.value)
+              }
               rows={10}
               spellCheck={false}
-              className="w-full p-3 rounded-xl bg-[#090b10] border border-[#232b3d] text-cyan-200 font-mono text-xs leading-relaxed focus:outline-none focus:border-cyan-500/50 resize-y"
+              className="w-full p-3 rounded-xl bg-[#0B0F19]/90 border border-white/10 text-[#60A5FA] font-mono text-xs leading-relaxed focus:outline-none focus:border-[#2563EB] resize-y"
             />
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2">
             <button
               onClick={handleSaveToFolder}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-[#10B981]/20"
             >
               {savedSuccess ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4" />}
               <span>
                 {savedSuccess
-                  ? 'Сохранено! autoexec.cfg скачан'
-                  : 'Сохранить autoexec.cfg (game\\csgo\\cfg\\)'}
+                  ? `Сохранено! ${editorTab === 'autoexec' ? 'autoexec.cfg' : 'cs2_video.txt'} скачан`
+                  : `Сохранить ${editorTab === 'autoexec' ? 'autoexec.cfg' : 'cs2_video.txt'}`}
               </span>
             </button>
 
             <button
               onClick={handleExportProfileJson}
-              className="px-3 py-2.5 rounded-xl bg-[#162032] hover:bg-[#1f2c44] text-sky-300 border border-sky-500/30 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-              title="Экспорт профиля (autoexec.cfg + параметры запуска) в .json"
+              className="px-3 py-2.5 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-[#60A5FA] border border-white/10 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+              title="Экспорт профиля (autoexec.cfg + cs2_video.txt + параметры запуска) в .json"
             >
               <FileJson className="w-3.5 h-3.5" />
               <span>Экспорт .json</span>
@@ -432,7 +616,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
             <button
               onClick={() => importFileRef.current?.click()}
-              className="px-3 py-2.5 rounded-xl bg-[#191d2b] hover:bg-[#232a3d] text-slate-200 border border-[#2e3850] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-3 py-2.5 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
               title="Импорт профиля (.json)"
             >
               <Upload className="w-3.5 h-3.5" />
@@ -448,15 +632,15 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
           </div>
         </div>
 
-        {/* Safe Steam Launch Constructor & Direct Boost CS2 (5 cols) */}
+        {/* Safe Steam Launch Constructor & GPU Safe Tuning (5 cols) */}
         <div className="lg:col-span-5 flex flex-col justify-between gap-4">
-          <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-5 space-y-3">
+          <div className="glass-panel rounded-2xl p-5 space-y-3">
             <div>
               <h3 className="text-sm font-bold text-slate-100">
                 Безопасные параметры запуска Steam (Source 2)
               </h3>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Только проверенные флаги CS2 — без устаревших <code className="text-rose-300 font-mono">-high</code> и <code className="text-rose-300 font-mono">-threads</code>, вызывающих статтеры.
+                Только проверенные флаги CS2 — без <code className="text-rose-300 font-mono">-high</code>, <code className="text-rose-300 font-mono">-threads</code> и IFEO-конфликтов, вызывающих сбой запуска.
               </p>
             </div>
 
@@ -466,9 +650,9 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                   type="checkbox"
                   checked={optConsole}
                   onChange={(e) => setOptConsole(e.target.checked)}
-                  className="rounded accent-emerald-500"
+                  className="rounded accent-[#2563EB]"
                 />
-                <span><code className="text-emerald-300 font-mono">-console</code> — консоль разработчика CS2</span>
+                <span><code className="text-[#10B981] font-mono">-console</code> — консоль разработчика CS2</span>
               </label>
 
               <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
@@ -476,9 +660,9 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                   type="checkbox"
                   checked={optNojoy}
                   onChange={(e) => setOptNojoy(e.target.checked)}
-                  className="rounded accent-emerald-500"
+                  className="rounded accent-[#2563EB]"
                 />
-                <span><code className="text-emerald-300 font-mono">-nojoy</code> — отключить поддержку джойстиков</span>
+                <span><code className="text-[#10B981] font-mono">-nojoy</code> — отключить поддержку джойстиков</span>
               </label>
 
               <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
@@ -486,9 +670,9 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                   type="checkbox"
                   checked={optExecAutoexec}
                   onChange={(e) => setOptExecAutoexec(e.target.checked)}
-                  className="rounded accent-emerald-500"
+                  className="rounded accent-[#2563EB]"
                 />
-                <span><code className="text-emerald-300 font-mono">+exec autoexec.cfg</code> — автозагрузка конфига</span>
+                <span><code className="text-[#10B981] font-mono">+exec autoexec.cfg</code> — автозагрузка конфига</span>
               </label>
 
               <div className="pt-1">
@@ -498,7 +682,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                 <select
                   value={launchFpsMax}
                   onChange={(e) => setLaunchFpsMax(Number(e.target.value))}
-                  className="w-full bg-[#090b10] border border-[#232b3d] text-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-[#0B0F19]/85 border border-white/10 text-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:border-[#2563EB]"
                 >
                   <option value={0}>Не добавлять +fps_max (берётся из autoexec.cfg)</option>
                   <option value={144}>+fps_max 144</option>
@@ -510,40 +694,44 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
               </div>
             </div>
 
-            <div className="p-2.5 rounded-lg bg-[#090b10] border border-[#232b3d] font-mono text-xs text-emerald-300 break-all">
+            <div className="p-2.5 rounded-xl bg-[#0B0F19]/85 border border-white/10 font-mono text-xs text-[#10B981] break-all">
               {launchString || '(параметры не выбраны)'}
             </div>
 
             <button
               onClick={handleCopyLaunch}
-              className="w-full py-2 px-3 rounded-lg bg-[#162235] hover:bg-[#1d2d47] text-sky-300 border border-sky-500/30 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              className="w-full py-2 px-3 rounded-xl bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/40 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              {copiedLaunch ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedLaunch ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copiedLaunch ? 'Скопировано в буфер!' : 'Копировать параметры запуска Steam'}</span>
             </button>
           </div>
 
-          {/* Direct Boost CS2 Card */}
-          <div className="bg-[#12151d] border border-amber-500/40 rounded-xl p-5 space-y-3">
+          {/* Direct Safe GPU Preference Card */}
+          <div className="glass-panel rounded-2xl p-5 space-y-3">
             <div>
-              <h3 className="text-sm font-bold text-amber-400">
-                Видеокарта High Performance, FSO Off и AMD ULPS Off
+              <h3 className="text-sm font-bold text-slate-100">
+                Видеокарта High Performance &amp; AMD ULPS Off
               </h3>
               <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                Привязывает <code className="text-slate-200 font-mono">cs2.exe</code> к дискретной GPU (<code className="text-amber-300 font-mono">GpuPreference=2;</code>), отключает полноэкранную оптимизацию (FSO Off) и отключает AMD ULPS (<code className="text-amber-300 font-mono">EnableUlps=0</code>) для устранения просадок частоты GPU.
+                Привязывает <code className="text-slate-200 font-mono">cs2.exe</code> к дискретной GPU (<code className="text-[#60A5FA] font-mono">GpuPreference=2;</code>), очищает конфликтные IFEO/AppCompat-флаги и отключает AMD ULPS для стабильного старта с 1-го раза.
               </p>
             </div>
 
             <button
               onClick={onBoostCs2}
-              className={`w-full py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
+              className={`w-full py-3 px-4 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer ${
                 cs2Boosted
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm'
+                  ? 'bg-[#10B981] text-slate-950 shadow-lg shadow-[#10B981]/20'
+                  : 'bg-[#2563EB] hover:bg-blue-500 text-white'
               }`}
             >
-              {cs2Boosted ? <Check className="w-4 h-4" /> : <Rocket className="w-4 h-4" />}
-              <span>{cs2Boosted ? 'CS2 забустен (GPU High + FSO Off + ULPS Off)' : 'Забустить CS2'}</span>
+              <Check className="w-4 h-4" />
+              <span>
+                {cs2Boosted
+                  ? 'GPU High-Perf & Чистый запуск активны'
+                  : 'Применить только GPU High-Perf для cs2.exe'}
+              </span>
             </button>
           </div>
         </div>

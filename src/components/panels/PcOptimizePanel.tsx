@@ -32,10 +32,9 @@ import {
   Gauge,
   Copy,
   AlertTriangle,
-  Monitor,
+  ShieldCheck,
 } from 'lucide-react';
 
-// Fallback icon alias in case lucide doesn't export Broom in this version
 const CleanIcon = Trash2;
 
 interface PcOptimizePanelProps {
@@ -52,6 +51,9 @@ interface PcOptimizePanelProps {
   onOpenAIModal: () => void;
   onOpenScriptExport: () => void;
   onOpenExecutionLogs: () => void;
+  onCreateRestorePoint?: () => void;
+  restorePointCreated?: boolean;
+  isCreatingRestorePoint?: boolean;
   onStartOptimization: () => void;
   onRevertSettings: () => void;
   onLaunchCS2AndExit: () => void;
@@ -79,6 +81,9 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
   onOpenAIModal,
   onOpenScriptExport,
   onOpenExecutionLogs,
+  onCreateRestorePoint,
+  restorePointCreated = false,
+  isCreatingRestorePoint = false,
   onStartOptimization,
   onRevertSettings,
   onLaunchCS2AndExit,
@@ -101,7 +106,7 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
     gpu: 48,
     ssd: 36,
     vrm: 40,
-    thermalZone: 39
+    thermalZone: 39,
   });
 
   const refreshTemps = () => {
@@ -172,37 +177,21 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Desktop XMP/EXPO + Discrete GPU Cable Diagnostic Notice */}
-      {!specs.isLaptop && (
-        <div
-          className={`rounded-xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-            specs.xmpNeedsAttentionDesktop
-              ? 'bg-amber-950/20 border-amber-500/45'
-              : 'bg-[#12151d] border-violet-500/30'
-          }`}
-        >
+      {/* XMP/EXPO Diagnostic Notice (Shown only when Desktop needs XMP attention) */}
+      {!specs.isLaptop && specs.xmpNeedsAttentionDesktop && (
+        <div className="rounded-2xl p-4 bg-amber-950/25 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-100">
-              {specs.xmpNeedsAttentionDesktop ? (
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-              ) : (
-                <Monitor className="w-4 h-4 text-violet-400 shrink-0" />
-              )}
-              <span>
-                Проверка стационарного ПК: XMP / EXPO памяти и подключение кабеля монитора
-              </span>
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Внимание: ОЗУ работает на базовой частоте JEDEC (без XMP / EXPO)</span>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              {specs.xmpNeedsAttentionDesktop
-                ? `Внимание: ОЗУ работает на базовой частоте JEDEC (${specs.ramSpeedMhz} MHz вместо ${specs.ramRatedSpeedMhz || 'паспортной'}). Включите XMP / EXPO в BIOS! `
-                : `Статус XMP / EXPO: ${specs.bios.xmpExpoStatus}. `}
-              Убедитесь, что кабель монитора (DisplayPort / HDMI) подключён напрямую в{' '}
-              <strong className="text-slate-200">дискретную видеокарту</strong>, а не в разъём материнской платы.
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Обнаружена частота {specs.ramSpeedMhz} MHz вместо {specs.ramRatedSpeedMhz || 'паспортной'}. Включите XMP / EXPO в BIOS для ощутимого прироста 1% Low FPS в CS2.
             </p>
           </div>
           <button
             onClick={onOpenAIModal}
-            className="px-3 py-1.5 rounded-lg bg-[#1a202d] hover:bg-[#242c3e] text-amber-300 border border-amber-500/30 text-xs font-semibold shrink-0 cursor-pointer"
+            className="px-3 py-1.5 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-amber-300 border border-amber-500/35 text-xs font-semibold shrink-0 cursor-pointer"
           >
             Гид по BIOS (XMP/ReBAR)
           </button>
@@ -210,11 +199,11 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
       )}
 
       {/* 1. WMI / BIOS Diagnostics + AI Analysis */}
-      <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-5 space-y-4">
+      <div className="glass-panel rounded-2xl p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-              <Cpu className="w-4.5 h-4.5 text-violet-400" />
+              <Cpu className="w-4.5 h-4.5 text-[#2563EB]" />
               <span>Диагностика WMI / BIOS, память и температуры</span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
@@ -228,7 +217,7 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             {specs.source === 'windows_report' && (
               <button
                 onClick={onResetWindowsReport}
-                className="p-2 rounded-lg bg-[#161a24] hover:bg-[#1f2636] text-slate-400 hover:text-slate-200 border border-[#242c3e] cursor-pointer"
+                className="p-2 rounded-xl bg-[#0B0F19]/75 hover:bg-white/10 text-slate-400 hover:text-slate-200 border border-white/10 cursor-pointer"
                 title="Сбросить сохранённый WMI-отчёт"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -236,14 +225,14 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             )}
             <button
               onClick={onOpenImportModal}
-              className="px-3 py-2 rounded-lg bg-[#161c2a] hover:bg-[#1f283b] text-slate-200 border border-[#2c364d] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-[#0B0F19]/75 hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
-              <Upload className="w-3.5 h-3.5 text-indigo-400" />
+              <Upload className="w-3.5 h-3.5 text-[#2563EB]" />
               <span>Считать WMI / BIOS</span>
             </button>
             <button
               onClick={onOpenAIModal}
-              className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
+              className="px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>ИИ-Анализ</span>
@@ -253,10 +242,10 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
 
         {/* 4 Hardware Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <div className="p-3 rounded-xl bg-[#0d1017] border border-[#22293a] space-y-1">
+          <div className="p-3 rounded-xl glass-subpanel space-y-1">
             <div className="flex items-center justify-between text-slate-400 font-mono text-[10.5px]">
               <span>ПРОЦЕССОР (CPU)</span>
-              <Cpu className="w-3.5 h-3.5 text-amber-400" />
+              <Cpu className="w-3.5 h-3.5 text-[#2563EB]" />
             </div>
             <div className="text-slate-100 font-bold truncate" title={specs.cpu}>
               {specs.cpu}
@@ -267,10 +256,10 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-[#0d1017] border border-[#22293a] space-y-1">
+          <div className="p-3 rounded-xl glass-subpanel space-y-1">
             <div className="flex items-center justify-between text-slate-400 font-mono text-[10.5px]">
               <span>ВИДЕОКАРТА (GPU)</span>
-              <Activity className="w-3.5 h-3.5 text-emerald-400" />
+              <Activity className="w-3.5 h-3.5 text-[#10B981]" />
             </div>
             <div className="text-slate-100 font-bold truncate" title={specs.gpu}>
               {specs.gpu}
@@ -280,17 +269,17 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-[#0d1017] border border-[#22293a] space-y-1">
+          <div className="p-3 rounded-xl glass-subpanel space-y-1">
             <div className="flex items-center justify-between text-slate-400 font-mono text-[10.5px]">
               <span>ОПЕРАТИВНАЯ ПАМЯТЬ</span>
-              <HardDrive className="w-3.5 h-3.5 text-cyan-400" />
+              <HardDrive className="w-3.5 h-3.5 text-[#2563EB]" />
             </div>
             <div className="text-slate-100 font-bold tabular-nums">
               {specs.ramTotalGb ? `${specs.ramTotalGb} GB (${specs.ramType})` : specs.ramType}
             </div>
             <div
               className={`text-[11px] font-mono tabular-nums ${
-                specs.ramChannelMode?.includes('Single') ? 'text-amber-400' : 'text-emerald-400'
+                specs.ramChannelMode?.includes('Single') ? 'text-amber-400' : 'text-[#10B981]'
               }`}
             >
               {specs.ramChannelMode || 'Dual/Single через WMI'}{' '}
@@ -298,10 +287,10 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-[#0d1017] border border-[#22293a] space-y-1">
+          <div className="p-3 rounded-xl glass-subpanel space-y-1">
             <div className="flex items-center justify-between text-slate-400 font-mono text-[10.5px]">
               <span>ПЛАТА И BIOS</span>
-              <Shield className="w-3.5 h-3.5 text-violet-400" />
+              <Shield className="w-3.5 h-3.5 text-[#10B981]" />
             </div>
             <div
               className="text-slate-100 font-bold truncate"
@@ -318,16 +307,16 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
         </div>
 
         {/* Detailed Hardware Temperatures & Sensors */}
-        <div className="p-4 rounded-xl bg-[#0d1017] border border-[#22293a] space-y-3">
+        <div className="p-4 rounded-xl glass-subpanel space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
-              <Activity className="w-4 h-4 text-emerald-400 animate-pulse" />
-              <span>Мониторинг всех температур и датчиков (WMI / ACPI / SMART)</span>
+              <Activity className="w-4 h-4 text-[#10B981]" />
+              <span>Мониторинг температур и датчиков (WMI / ACPI / SMART)</span>
             </div>
             <button
               onClick={refreshTemps}
               disabled={isRefreshingTemps}
-              className="px-2.5 py-1 rounded bg-[#161c2a] hover:bg-[#1f283b] text-cyan-300 border border-cyan-500/30 text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
+              className="px-2.5 py-1 rounded-lg bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/40 text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
             >
               <RotateCcw className={`w-3 h-3 ${isRefreshingTemps ? 'animate-spin' : ''}`} />
               <span>{isRefreshingTemps ? 'Опрос датчиков...' : 'Обновить температуры'}</span>
@@ -335,40 +324,40 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
-            <div className="p-2.5 rounded-lg bg-[#13161f] border border-[#222736] text-center space-y-0.5">
+            <div className="p-2.5 rounded-xl bg-[#131B2E]/65 border border-white/10 text-center space-y-0.5">
               <div className="text-[10px] text-slate-400 font-mono">CPU Package</div>
-              <div className="text-sm font-bold text-amber-400 tabular-nums">{liveTemps.cpu}°C</div>
-              <div className="text-[10px] text-emerald-400">Норма (Без троттлинга)</div>
+              <div className="text-sm font-bold text-[#10B981] tabular-nums">{liveTemps.cpu}°C</div>
+              <div className="text-[10px] text-slate-400">Норма</div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[#13161f] border border-[#222736] text-center space-y-0.5">
+            <div className="p-2.5 rounded-xl bg-[#131B2E]/65 border border-white/10 text-center space-y-0.5">
               <div className="text-[10px] text-slate-400 font-mono">GPU Core</div>
-              <div className="text-sm font-bold text-emerald-400 tabular-nums">{liveTemps.gpu}°C</div>
-              <div className="text-[10px] text-emerald-400">Кулер в работе</div>
+              <div className="text-sm font-bold text-[#10B981] tabular-nums">{liveTemps.gpu}°C</div>
+              <div className="text-[10px] text-slate-400">Активно</div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[#13161f] border border-[#222736] text-center space-y-0.5">
+            <div className="p-2.5 rounded-xl bg-[#131B2E]/65 border border-white/10 text-center space-y-0.5">
               <div className="text-[10px] text-slate-400 font-mono">SSD / NVMe</div>
-              <div className="text-sm font-bold text-cyan-400 tabular-nums">{liveTemps.ssd}°C</div>
-              <div className="text-[10px] text-cyan-400">Здоровье OK</div>
+              <div className="text-sm font-bold text-[#3B82F6] tabular-nums">{liveTemps.ssd}°C</div>
+              <div className="text-[10px] text-slate-400">SMART OK</div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[#13161f] border border-[#222736] text-center space-y-0.5">
+            <div className="p-2.5 rounded-xl bg-[#131B2E]/65 border border-white/10 text-center space-y-0.5">
               <div className="text-[10px] text-slate-400 font-mono">VRM / Плата</div>
-              <div className="text-sm font-bold text-violet-400 tabular-nums">{liveTemps.vrm}°C</div>
-              <div className="text-[10px] text-violet-400">Радиатор активен</div>
+              <div className="text-sm font-bold text-[#3B82F6] tabular-nums">{liveTemps.vrm}°C</div>
+              <div className="text-[10px] text-slate-400">Стабильно</div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[#13161f] border border-[#222736] text-center space-y-0.5 col-span-2 sm:col-span-1">
+            <div className="p-2.5 rounded-xl bg-[#131B2E]/65 border border-white/10 text-center space-y-0.5 col-span-2 sm:col-span-1">
               <div className="text-[10px] text-slate-400 font-mono">ACPI Zone</div>
-              <div className="text-sm font-bold text-indigo-400 tabular-nums">{liveTemps.thermalZone}°C</div>
-              <div className="text-[10px] text-indigo-400">Датчик ACPI</div>
+              <div className="text-sm font-bold text-slate-200 tabular-nums">{liveTemps.thermalZone}°C</div>
+              <div className="text-[10px] text-slate-400">Датчик ACPI</div>
             </div>
           </div>
         </div>
 
         {/* Screen Frame-Pacing & Mouse Polling Rate micro-tests */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          <div className="p-3 rounded-xl bg-[#0d1017] border border-[#22293a] flex items-center justify-between gap-2">
+          <div className="p-3 rounded-xl glass-subpanel flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 font-semibold text-slate-200">
-                <Gauge className="w-3.5 h-3.5 text-amber-400" />
+                <Gauge className="w-3.5 h-3.5 text-[#2563EB]" />
                 <span>Герцовка экрана и Frame-Time 1% Low</span>
               </div>
               <div className="text-[11px] font-mono text-slate-400 mt-0.5 tabular-nums truncate">
@@ -380,7 +369,7 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             <button
               onClick={onRunFrameBenchmark}
               disabled={isBenchmarkingFrames}
-              className="px-3 py-1.5 rounded-lg bg-[#161e2e] hover:bg-[#1f293d] text-slate-200 border border-[#2a364f] font-mono text-[11px] cursor-pointer shrink-0 disabled:opacity-50"
+              className="px-3 py-1.5 rounded-lg bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/40 font-mono text-[11px] cursor-pointer shrink-0 disabled:opacity-50"
             >
               {isBenchmarkingFrames ? 'Замер...' : 'Тест Hz'}
             </button>
@@ -390,13 +379,13 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             onPointerMove={handlePointerMove}
             className={`p-3 rounded-xl border flex items-center justify-between gap-2 transition-colors ${
               isTestingMouse
-                ? 'bg-amber-950/25 border-amber-500/50 cursor-crosshair select-none'
-                : 'bg-[#0d1017] border-[#22293a]'
+                ? 'bg-[#2563EB]/20 border-[#2563EB] cursor-crosshair select-none'
+                : 'glass-subpanel'
             }`}
           >
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 font-semibold text-slate-200">
-                <Mouse className="w-3.5 h-3.5 text-cyan-400" />
+                <Mouse className="w-3.5 h-3.5 text-[#10B981]" />
                 <span>Частота опроса мыши (Polling Rate Hz)</span>
               </div>
               <div className="text-[11px] font-mono text-slate-400 mt-0.5 tabular-nums truncate">
@@ -410,7 +399,7 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             <button
               onClick={startMouseTest}
               disabled={isTestingMouse}
-              className="px-3 py-1.5 rounded-lg bg-[#161e2e] hover:bg-[#1f293d] text-cyan-300 border border-[#2a364f] font-mono text-[11px] cursor-pointer shrink-0 disabled:opacity-50"
+              className="px-3 py-1.5 rounded-lg bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/40 font-mono text-[11px] cursor-pointer shrink-0 disabled:opacity-50"
             >
               {isTestingMouse ? 'Водите...' : 'Тест мыши'}
             </button>
@@ -418,22 +407,20 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
         </div>
       </div>
 
-      {/* 2. Pre-Match Cleaner Card + Quick Clean (%temp%) + Mouse Acceleration 1:1 */}
-      <div className="bg-[#12151d] border border-cyan-500/35 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      {/* 2. Pre-Match Cleaner Card + Quick Clean + Mouse 1:1 */}
+      <div className="glass-panel rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="space-y-1">
-          <h3 className="text-sm font-bold text-cyan-300 flex items-center gap-2">
-            <CleanIcon className="w-4 h-4 text-cyan-400" />
+          <h3 className="text-sm font-bold text-[#60A5FA] flex items-center gap-2">
+            <CleanIcon className="w-4 h-4 text-[#2563EB]" />
             <span>🧹 Чистый старт перед матчем (Pre-Match Cleaner)</span>
           </h3>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Очищает <code className="text-cyan-200 font-mono">D3DSCache</code>,{' '}
-            <code className="text-cyan-200 font-mono">NVIDIA\DXCache / GLCache</code>,{' '}
-            <code className="text-cyan-200 font-mono">AMD\DxCache</code>,{' '}
-            <code className="text-cyan-200 font-mono">%TEMP%</code>, Standby List ОЗУ, сбрасывает DNS-кэш и проверяет открытые браузеры/торренты.
+            Очищает <code className="text-[#60A5FA] font-mono">D3DSCache</code>,{' '}
+            <code className="text-[#60A5FA] font-mono">%TEMP%</code>, Standby List ОЗУ и сбрасывает DNS-кэш без удаления свежих шейдеров перед игрой.
           </p>
           {preMatchResult && (
-            <p className="text-[11px] font-mono text-emerald-400">
-              ✓ Очищено ~{preMatchResult.freedMb.toFixed(1)} МБ кэша шейдеров/TEMP и Standby RAM · {preMatchResult.heavyAppsNote}
+            <p className="text-[11px] font-mono text-[#10B981]">
+              ✓ Очищено ~{preMatchResult.freedMb.toFixed(1)} МБ кэша/TEMP и Standby RAM · {preMatchResult.heavyAppsNote}
             </p>
           )}
         </div>
@@ -441,15 +428,15 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={copyPreMatchPs}
-            className="p-2 rounded-lg bg-[#161c28] hover:bg-[#1f283a] text-slate-300 border border-[#273147] cursor-pointer flex items-center gap-1 text-[11px] font-mono"
+            className="p-2 rounded-lg bg-[#0B0F19]/80 hover:bg-white/10 text-slate-300 border border-white/10 cursor-pointer flex items-center gap-1 text-[11px] font-mono"
             title="Копировать PowerShell-команду Чистого старта"
           >
-            {copiedPreMatchPs ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            {copiedPreMatchPs ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <Copy className="w-3.5 h-3.5" />}
             <span>PS1</span>
           </button>
           <button
             onClick={onRunPreMatchClean}
-            className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+            className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
           >
             Чистый старт перед матчем
           </button>
@@ -457,10 +444,10 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="glass-panel rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-              <Trash2 className="w-4 h-4 text-sky-400" />
+              <Trash2 className="w-4 h-4 text-[#2563EB]" />
               <span>Быстрая очистка временных файлов (%temp%)</span>
             </h3>
             <p className="text-xs text-slate-400 font-mono tabular-nums">
@@ -472,24 +459,24 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={copyQuickCleanPs}
-              className="p-2 rounded-lg bg-[#161c28] hover:bg-[#1f283a] text-slate-300 border border-[#273147] cursor-pointer"
+              className="p-2 rounded-lg bg-[#0B0F19]/80 hover:bg-white/10 text-slate-300 border border-white/10 cursor-pointer"
               title="Копировать PowerShell-команду очистки %TEMP%"
             >
-              {copiedCleanPs ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedCleanPs ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <Copy className="w-3.5 h-3.5" />}
             </button>
             <button
               onClick={onQuickCleanTemp}
-              className="px-3.5 py-2 rounded-lg bg-[#162235] hover:bg-[#1d2e47] text-sky-300 border border-sky-500/30 text-xs font-bold cursor-pointer whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/40 text-xs font-bold cursor-pointer whitespace-nowrap transition-colors"
             >
               Быстрая очистка
             </button>
           </div>
         </div>
 
-        <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="glass-panel rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-              <Mouse className="w-4 h-4 text-emerald-400" />
+              <Mouse className="w-4 h-4 text-[#10B981]" />
               <span>Отключение акселерации мыши (Raw Input 1:1)</span>
             </h3>
             <p className="text-xs text-slate-400 font-mono">
@@ -500,10 +487,10 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
           </div>
           <button
             onClick={onToggleMouseAccel}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer shrink-0 transition-all ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer shrink-0 transition-all ${
               mouseAccelDisabled
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                : 'bg-[#162a24] hover:bg-[#1e3a32] text-emerald-300 border border-emerald-500/30'
+                ? 'bg-[#10B981]/20 text-[#10B981] border border-[#10B981]/40'
+                : 'bg-[#2563EB] hover:bg-blue-500 text-white'
             }`}
           >
             {mouseAccelDisabled ? '✓ Отключена (1:1)' : 'Отключить акселерацию'}
@@ -521,32 +508,32 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
         onLog={onLog}
       />
 
-      {/* 4. Main Full PC Optimization (Restore Point Checkpoint-Computer + 5 Steps + Revert) */}
-      <div className="bg-[#12151d] border border-amber-500/40 rounded-xl p-5 space-y-4">
+      {/* 4. Full PC Optimization (Split Independent Restore Point & Optimization Steps) */}
+      <div className="glass-panel rounded-2xl p-5 border border-[#2563EB]/35 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold text-amber-400 flex items-center gap-2">
-              <Zap className="w-4 h-4" />
-              <span>Полная оптимизация компьютера (Точка восстановления Windows + 5 шагов)</span>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Zap className="w-4 h-4 text-[#10B981]" />
+              <span>Полная оптимизация компьютера (Раздельные шаги + Точка восстановления)</span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Сначала создаёт Точку восстановления Windows (<code className="text-slate-300 font-mono">Checkpoint-Computer</code>) и бэкап <code className="text-slate-300 font-mono">C:\CS2CompReady\Backups\restore.reg</code>, затем применяет все безопасные твики.
+              Создавайте точку восстановления (<code className="text-slate-300 font-mono">Checkpoint-Computer</code> с временным снятием 24ч-лимита) и запускайте оптимизацию отдельно в фоне без зависаний.
             </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={onOpenExecutionLogs}
-              className="px-2.5 py-1.5 rounded-lg bg-[#161a24] hover:bg-[#1f2636] text-slate-300 border border-[#242c3e] text-xs font-mono flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-[#0B0F19]/80 hover:bg-white/10 text-slate-300 border border-white/10 text-xs font-mono flex items-center gap-1.5 cursor-pointer"
             >
-              <Terminal className="w-3.5 h-3.5 text-amber-400" />
+              <Terminal className="w-3.5 h-3.5 text-[#3B82F6]" />
               <span>Журнал ({optimizationState.logs.length})</span>
             </button>
             <button
               onClick={onOpenScriptExport}
-              className="px-2.5 py-1.5 rounded-lg bg-[#161a24] hover:bg-[#1f2636] text-slate-300 border border-[#242c3e] text-xs font-mono flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-[#0B0F19]/80 hover:bg-white/10 text-slate-300 border border-white/10 text-xs font-mono flex items-center gap-1.5 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              <Download className="w-3.5 h-3.5 text-[#10B981]" />
               <span>Скрипты</span>
             </button>
           </div>
@@ -559,15 +546,15 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
               {isRunning
                 ? `Выполнение шага ${optimizationState.currentStepIndex + 1} из ${optimizationState.steps.length}...`
                 : isCompleted
-                  ? 'Все 5 шагов безопасной оптимизации готовы!'
-                  : 'Ожидание запуска полной оптимизации'}
+                  ? 'Все шаги безопасной оптимизации готовы!'
+                  : 'Ожидание запуска оптимизации'}
             </span>
-            <span className="text-emerald-400 font-bold">{progressPct}%</span>
+            <span className="text-[#10B981] font-bold">{progressPct}%</span>
           </div>
-          <div className="h-2.5 w-full bg-[#0a0c11] rounded-full overflow-hidden border border-[#1f2636]">
+          <div className="h-2.5 w-full bg-[#0B0F19] rounded-full overflow-hidden border border-white/10">
             <div
               style={{ width: `${progressPct}%` }}
-              className="h-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
+              className="h-full bg-gradient-to-r from-[#2563EB] to-[#10B981] transition-all duration-300"
             />
           </div>
         </div>
@@ -580,22 +567,22 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             return (
               <div
                 key={step.id}
-                className={`px-3 py-2 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs ${
                   isCurrent
-                    ? 'bg-amber-950/20 border-amber-500/40 text-slate-100'
+                    ? 'bg-[#2563EB]/20 border-[#2563EB]/60 text-white'
                     : isDone
-                      ? 'bg-[#0e141a] border-emerald-500/30 text-slate-200'
-                      : 'bg-[#0d1017] border-[#1f2533] text-slate-400'
+                      ? 'bg-[#10B981]/10 border-[#10B981]/30 text-slate-200'
+                      : 'glass-subpanel text-slate-400'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
-                    className={`w-5 h-5 rounded flex items-center justify-center font-mono text-[11px] font-bold shrink-0 ${
+                    className={`w-5 h-5 rounded-md flex items-center justify-center font-mono text-[11px] font-bold shrink-0 ${
                       isDone
-                        ? 'bg-emerald-500/20 text-emerald-400'
+                        ? 'bg-[#10B981]/20 text-[#10B981]'
                         : isCurrent
-                          ? 'bg-amber-500/20 text-amber-400'
-                          : 'bg-[#1a202d] text-slate-500'
+                          ? 'bg-[#2563EB] text-white'
+                          : 'bg-white/5 text-slate-500'
                     }`}
                   >
                     {isDone ? <Check className="w-3.5 h-3.5" /> : step.id}
@@ -610,22 +597,39 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
           })}
         </div>
 
-        {/* Action Buttons */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+        {/* Independent Action Buttons */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
           <button
-            onClick={onStartOptimization}
-            disabled={isRunning}
-            className="py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 shadow-sm"
+            onClick={onCreateRestorePoint}
+            disabled={isCreatingRestorePoint || isRunning}
+            className="py-3 px-4 rounded-xl bg-[#2563EB] hover:bg-blue-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
           >
-            <Zap className="w-4 h-4 fill-slate-950" />
+            <ShieldCheck className="w-4 h-4" />
             <span>
-              {isRunning ? `Выполняется (${progressPct}%)...` : 'Полная оптимизация компьютера'}
+              {isCreatingRestorePoint
+                ? 'Создание точки и бэкапа...'
+                : restorePointCreated
+                  ? '✓ Точка восстановления и бэкап готовы (повторить)'
+                  : 'Создать точку восстановления и бэкап реестра'}
             </span>
           </button>
 
           <button
+            onClick={onStartOptimization}
+            disabled={isRunning}
+            className="py-3 px-4 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 shadow-lg shadow-[#10B981]/20"
+          >
+            <Zap className="w-4 h-4 fill-slate-950" />
+            <span>
+              {isRunning ? `Выполняется (${progressPct}%)...` : 'Выполнить оптимизацию системы'}
+            </span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
             onClick={onRevertSettings}
-            className="py-3 px-4 rounded-xl bg-[#1f1418] hover:bg-[#2b1a20] text-rose-300 border border-rose-500/40 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+            className="py-2.5 px-4 rounded-xl bg-rose-950/35 hover:bg-rose-950/55 text-rose-300 border border-rose-500/35 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
             <span>Откатить все настройки по умолчанию</span>
@@ -634,7 +638,7 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
           {isCompleted ? (
             <button
               onClick={onLaunchCS2AndExit}
-              className="py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+              className="py-2.5 px-4 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
               <Play className="w-4 h-4 fill-slate-950" />
               <span>Запустить CS2 и закрыть</span>
@@ -642,9 +646,9 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
           ) : (
             <button
               onClick={onSaveAndExit}
-              className="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+              className="py-2.5 px-4 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 border border-white/10 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
-              <Save className="w-4 h-4" />
+              <Save className="w-4 h-4 text-[#10B981]" />
               <span>Сохранить и выйти</span>
             </button>
           )}

@@ -69,44 +69,44 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
   return (
     <div className="space-y-4">
       {/* Main Toggles Card */}
-      <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-5 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#1e2330]">
+      <div className="glass-panel rounded-2xl p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-white/10">
           <div>
             <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-              <Gamepad2 className="w-4.5 h-4.5 text-amber-400" />
+              <Gamepad2 className="w-4.5 h-4.5 text-[#2563EB]" />
               <span>Буст всех игр, Anti-Lag Guard и адаптивное питание</span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
               Мониторинг cs2.exe, блокировка обновлений Windows на время матча и управление частотой ЦП под {specs.isLaptop ? 'Ноутбук' : 'Стационарный ПК'}.
             </p>
           </div>
-          <span className="text-[11px] font-mono text-amber-400 tabular-nums shrink-0 flex items-center gap-1.5">
-            {specs.isLaptop ? <Laptop className="w-3.5 h-3.5 text-sky-400" /> : <Monitor className="w-3.5 h-3.5 text-violet-400" />}
+          <span className="text-[11px] font-mono text-[#3B82F6] tabular-nums shrink-0 flex items-center gap-1.5">
+            {specs.isLaptop ? <Laptop className="w-3.5 h-3.5" /> : <Monitor className="w-3.5 h-3.5" />}
             <span>{specs.isLaptop ? 'Ноутбук' : 'ПК'} · {specs.cpuCores} потоков</span>
           </span>
         </div>
 
         {/* Toggle 1: Auto-Boost on game launch */}
-        <div className="p-3.5 rounded-xl bg-[#0d1017] border border-[#22293a] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-3.5 rounded-xl glass-subpanel flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-amber-400 shrink-0" />
+              <Zap className="w-4 h-4 text-[#2563EB] shrink-0" />
               <span className="text-sm font-bold text-slate-100">
                 Авто-буст при запуске игр (мониторинг cs2.exe)
               </span>
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
-              При запуске <code className="text-amber-300 font-mono">cs2.exe</code> включает максимальную производительность, очищает Standby List ОЗУ и повышает приоритет игры; после выхода — возвращает исходный режим.
+              При запуске <code className="text-[#60A5FA] font-mono">cs2.exe</code> включает максимальную производительность, очищает Standby List ОЗУ и повышает приоритет игры; после выхода — возвращает исходный режим.
             </p>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               onClick={() => copyCommand('autoboost', watcherScript, 'Авто-буст cs2.exe')}
-              className="px-2.5 py-1.5 rounded-lg bg-[#161c28] hover:bg-[#1f283a] text-slate-300 border border-[#273147] text-[11px] font-mono flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-[#131B2E] hover:bg-[#1C2742] text-slate-300 border border-white/10 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
               title="Скопировать PowerShell-наблюдатель"
             >
-              {copiedKey === 'autoboost' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              {copiedKey === 'autoboost' ? <Check className="w-3 h-3 text-[#10B981]" /> : <Copy className="w-3 h-3" />}
               <span>PS1</span>
             </button>
 
@@ -117,8 +117,8 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
               onClick={() => onToggleAutoBoost(!autoBoostEnabled)}
               className={`relative inline-flex h-7 w-14 items-center rounded-full transition-colors cursor-pointer border ${
                 autoBoostEnabled
-                  ? 'bg-amber-500 border-amber-400'
-                  : 'bg-[#1a202e] border-[#2c354a]'
+                  ? 'bg-[#2563EB] border-blue-400/50'
+                  : 'bg-[#0B0F19] border-white/15'
               }`}
             >
               <span
@@ -127,33 +127,33 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
                 }`}
               />
             </button>
-            <span className={`text-xs font-mono font-bold w-12 ${autoBoostEnabled ? 'text-amber-400' : 'text-slate-500'}`}>
+            <span className={`text-xs font-mono font-bold w-12 ${autoBoostEnabled ? 'text-[#10B981]' : 'text-slate-500'}`}>
               {autoBoostEnabled ? 'ВКЛ' : 'ВЫКЛ'}
             </span>
           </div>
         </div>
 
-        {/* Toggle 2: Anti-Lag Guard (Pause wuauserv & BITS during match) */}
-        <div className="p-3.5 rounded-xl bg-[#0d1017] border border-cyan-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {/* Toggle 2: Anti-Lag Guard */}
+        <div className="p-3.5 rounded-xl glass-subpanel flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 text-cyan-400 shrink-0" />
+              <ShieldAlert className="w-4 h-4 text-[#2563EB] shrink-0" />
               <span className="text-sm font-bold text-slate-100">
                 Anti-Lag Guard (блокировка Windows Update во время матча)
               </span>
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
-              При запуске <code className="text-cyan-300 font-mono">cs2.exe</code> ставит на паузу фоновые службы <code className="text-cyan-300 font-mono">wuauserv</code> и <code className="text-cyan-300 font-mono">BITS</code> (убирает внезапные лаги пинга и диска), а после выхода из игры — запускает их обратно.
+              При запуске <code className="text-[#60A5FA] font-mono">cs2.exe</code> ставит на паузу фоновые службы <code className="text-[#60A5FA] font-mono">wuauserv</code> и <code className="text-[#60A5FA] font-mono">BITS</code> (убирает внезапные лаги пинга и диска), а после выхода из игры — запускает их обратно.
             </p>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               onClick={() => copyCommand('antilag', buildAntiLagGuardPowerShell(), 'Anti-Lag Guard')}
-              className="px-2.5 py-1.5 rounded-lg bg-[#161c28] hover:bg-[#1f283a] text-slate-300 border border-[#273147] text-[11px] font-mono flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-[#131B2E] hover:bg-[#1C2742] text-slate-300 border border-white/10 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
               title="Скопировать PowerShell-скрипт Anti-Lag Guard"
             >
-              {copiedKey === 'antilag' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              {copiedKey === 'antilag' ? <Check className="w-3 h-3 text-[#10B981]" /> : <Copy className="w-3 h-3" />}
               <span>PS1</span>
             </button>
 
@@ -164,8 +164,8 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
               onClick={() => onToggleAntiLagGuard(!antiLagGuardEnabled)}
               className={`relative inline-flex h-7 w-14 items-center rounded-full transition-colors cursor-pointer border ${
                 antiLagGuardEnabled
-                  ? 'bg-cyan-500 border-cyan-400'
-                  : 'bg-[#1a202e] border-[#2c354a]'
+                  ? 'bg-[#2563EB] border-blue-400/50'
+                  : 'bg-[#0B0F19] border-white/15'
               }`}
             >
               <span
@@ -174,17 +174,17 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
                 }`}
               />
             </button>
-            <span className={`text-xs font-mono font-bold w-12 ${antiLagGuardEnabled ? 'text-cyan-400' : 'text-slate-500'}`}>
+            <span className={`text-xs font-mono font-bold w-12 ${antiLagGuardEnabled ? 'text-[#10B981]' : 'text-slate-500'}`}>
               {antiLagGuardEnabled ? 'ВКЛ' : 'ВЫКЛ'}
             </span>
           </div>
         </div>
 
-        {/* Toggle 3: Adaptive Power (Desktop 100% Core Unpark vs Laptop Thermal 99%) */}
-        <div className="p-3.5 rounded-xl bg-[#0d1017] border border-[#22293a] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {/* Toggle 3: Adaptive Power */}
+        <div className="p-3.5 rounded-xl glass-subpanel flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <Flame className="w-4 h-4 text-sky-400 shrink-0" />
+              <Flame className="w-4 h-4 text-[#2563EB] shrink-0" />
               <span className="text-sm font-bold text-slate-100">
                 {specs.isLaptop
                   ? 'Защита ноутбука от перегрева (PROCTHROTTLEMAX 99% + авто при >= 90°C)'
@@ -194,11 +194,11 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
             <p className="text-xs text-slate-400 leading-relaxed">
               {specs.isLaptop ? (
                 <>
-                  Для ноутбука снижает <code className="text-sky-300 font-mono">PROCTHROTTLEMAX</code> до 99% (и срабатывает автоматически при температуре ЦП &ge; 90°C в .EXE), защищая от троттлинга FPS.
+                  Для ноутбука снижает <code className="text-[#60A5FA] font-mono">PROCTHROTTLEMAX</code> до 99% (и срабатывает автоматически при температуре ЦП &ge; 90°C в .EXE), защищая от троттлинга FPS.
                 </>
               ) : (
                 <>
-                  На стационарном ПК рекомендуется держать <strong className="text-emerald-300">100% + Ultimate Performance + Core Unpark</strong> (<code className="text-sky-300 font-mono">CPMINCORES=100</code>) без искусственного урезания частоты.
+                  На стационарном ПК рекомендуется держать <strong className="text-[#10B981]">100% + Ultimate Performance + Core Unpark</strong> (<code className="text-[#60A5FA] font-mono">CPMINCORES=100</code>) без искусственного урезания частоты.
                 </>
               )}
             </p>
@@ -215,10 +215,10 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
                   specs.isLaptop ? 'Лимит CPU 99%' : 'ПК 100% Core Unpark'
                 )
               }
-              className="px-2.5 py-1.5 rounded-lg bg-[#161c28] hover:bg-[#1f283a] text-slate-300 border border-[#273147] text-[11px] font-mono flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-[#131B2E] hover:bg-[#1C2742] text-slate-300 border border-white/10 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
               title="Скопировать команду powercfg"
             >
-              {copiedKey === 'thermal' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              {copiedKey === 'thermal' ? <Check className="w-3 h-3 text-[#10B981]" /> : <Copy className="w-3 h-3" />}
               <span>CMD</span>
             </button>
 
@@ -229,8 +229,8 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
               onClick={() => onToggleThermalProtection(!thermalProtection99)}
               className={`relative inline-flex h-7 w-14 items-center rounded-full transition-colors cursor-pointer border ${
                 thermalProtection99
-                  ? 'bg-sky-500 border-sky-400'
-                  : 'bg-[#1a202e] border-[#2c354a]'
+                  ? 'bg-[#2563EB] border-blue-400/50'
+                  : 'bg-[#0B0F19] border-white/15'
               }`}
             >
               <span
@@ -239,23 +239,23 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
                 }`}
               />
             </button>
-            <span className={`text-xs font-mono font-bold w-12 ${thermalProtection99 ? 'text-sky-400' : 'text-emerald-400'}`}>
+            <span className={`text-xs font-mono font-bold w-12 ${thermalProtection99 ? 'text-[#3B82F6]' : 'text-[#10B981]'}`}>
               {thermalProtection99 ? '99%' : '100%'}
             </span>
           </div>
         </div>
 
-        {/* Toggle 4: Disable GameDVR / Xbox Game Bar */}
-        <div className="p-3.5 rounded-xl bg-[#0d1017] border border-[#22293a] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {/* Toggle 4: Disable GameDVR */}
+        <div className="p-3.5 rounded-xl glass-subpanel flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <MonitorOff className="w-4 h-4 text-emerald-400 shrink-0" />
+              <MonitorOff className="w-4 h-4 text-[#10B981] shrink-0" />
               <span className="text-sm font-bold text-slate-100">
                 Отключение GameDVR / Xbox Game Bar
               </span>
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Выключает скрытую фоновую запись геймплея Windows (<code className="text-emerald-300 font-mono">GameDVR_Enabled = 0</code>), снижая задержку вывода кадра.
+              Выключает скрытую фоновую запись геймплея Windows (<code className="text-[#10B981] font-mono">GameDVR_Enabled = 0</code>), снижая задержку вывода кадра.
             </p>
           </div>
 
@@ -268,10 +268,10 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
                   'Отключить GameDVR'
                 )
               }
-              className="px-2.5 py-1.5 rounded-lg bg-[#161c28] hover:bg-[#1f283a] text-slate-300 border border-[#273147] text-[11px] font-mono flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-[#131B2E] hover:bg-[#1C2742] text-slate-300 border border-white/10 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
               title="Скопировать reg-команду"
             >
-              {copiedKey === 'gamedvr' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              {copiedKey === 'gamedvr' ? <Check className="w-3 h-3 text-[#10B981]" /> : <Copy className="w-3 h-3" />}
               <span>REG</span>
             </button>
 
@@ -282,8 +282,8 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
               onClick={() => onToggleGameDvr(!disableGameDvr)}
               className={`relative inline-flex h-7 w-14 items-center rounded-full transition-colors cursor-pointer border ${
                 disableGameDvr
-                  ? 'bg-emerald-500 border-emerald-400'
-                  : 'bg-[#1a202e] border-[#2c354a]'
+                  ? 'bg-[#2563EB] border-blue-400/50'
+                  : 'bg-[#0B0F19] border-white/15'
               }`}
             >
               <span
@@ -292,7 +292,7 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
                 }`}
               />
             </button>
-            <span className={`text-xs font-mono font-bold w-12 ${disableGameDvr ? 'text-emerald-400' : 'text-slate-500'}`}>
+            <span className={`text-xs font-mono font-bold w-12 ${disableGameDvr ? 'text-[#10B981]' : 'text-slate-500'}`}>
               {disableGameDvr ? 'ОТКЛ' : 'ВКЛ'}
             </span>
           </div>
@@ -300,24 +300,24 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
       </div>
 
       {/* Honest Real Telemetry "До / После" + Steam/Discord Priority */}
-      <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-5 space-y-4">
+      <div className="glass-panel rounded-2xl p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-emerald-400" />
+              <Activity className="w-4 h-4 text-[#10B981]" />
               <span>Честные замеры «До / После» и приоритет игр над Steam / Discord</span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Реальные показания датчиков и замеров без вымышленных прогнозов FPS · {specs.cpu} · {specs.gpu}
+              Реальные показания датчиков · {specs.cpu} · {specs.gpu}
             </p>
           </div>
 
           <button
             onClick={onApplySteamDiscordPriority}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
               steamDiscordPriorityApplied
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                : 'bg-[#162235] hover:bg-[#1e2f49] text-sky-300 border border-sky-500/30'
+                ? 'bg-[#10B981] text-slate-950 shadow-md shadow-[#10B981]/20'
+                : 'bg-[#2563EB] hover:bg-blue-500 text-white'
             }`}
           >
             <Headphones className="w-3.5 h-3.5" />
@@ -330,34 +330,34 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 font-mono tabular-nums">
-          <div className="p-3.5 rounded-xl bg-[#0d1017] border border-[#22293a] space-y-1">
+          <div className="p-3.5 rounded-xl glass-subpanel space-y-1">
             <span className="text-[10.5px] text-slate-400 uppercase block">Свободная ОЗУ</span>
             <div className="text-sm font-bold text-slate-100">
               {specs.ramTotalGb ? `${ramFreeBefore} / ${specs.ramTotalGb} GB` : 'Через WMI'}
             </div>
-            <div className="text-[11px] text-emerald-400">
+            <div className="text-[11px] text-[#10B981]">
               После Standby: {ramEstimatedAfter}
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#0d1017] border border-[#22293a] space-y-1">
+          <div className="p-3.5 rounded-xl glass-subpanel space-y-1">
             <span className="text-[10.5px] text-slate-400 uppercase block">Пинг / Джиттер</span>
             <div className="text-sm font-bold text-slate-100">
               {network.statusRating === 'untested' ? '-- ms' : `${network.avgPing} ms · ±${network.jitter} ms`}
             </div>
-            <div className="text-[11px] text-sky-400">
+            <div className="text-[11px] text-[#3B82F6]">
               Потери пакетов: {network.statusRating === 'untested' ? '—' : `${network.packetLossPercent.toFixed(1)}%`}
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#0d1017] border border-[#22293a] space-y-1">
+          <div className="p-3.5 rounded-xl glass-subpanel space-y-1">
             <span className="text-[10.5px] text-slate-400 uppercase block">Температура ЦП</span>
             <div
               className={`text-sm font-bold ${
                 specs.cpuTempCelsius && specs.cpuTempCelsius >= 90
                   ? 'text-rose-400'
                   : specs.cpuTempCelsius
-                    ? 'text-emerald-400'
+                    ? 'text-[#10B981]'
                     : 'text-slate-200'
               }`}
             >
@@ -368,9 +368,9 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#0d1017] border border-[#22293a] space-y-1">
+          <div className="p-3.5 rounded-xl glass-subpanel space-y-1">
             <span className="text-[10.5px] text-slate-400 uppercase block">Питание ЦП</span>
-            <div className="text-sm font-bold text-amber-400 truncate" title={specs.powerSchemeName || 'Standard'}>
+            <div className="text-sm font-bold text-[#3B82F6] truncate" title={specs.powerSchemeName || 'Standard'}>
               {autoBoostEnabled ? 'Максимальная' : specs.powerSchemeName || 'Стандартная'}
             </div>
             <div className="text-[11px] text-slate-400">
@@ -380,7 +380,7 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
         </div>
 
         <p className="text-[11px] text-slate-400 font-mono">
-          При включении приоритета фоновые процессы Discord переводятся в <span className="text-slate-200">Below Normal</span> (оверлей Off), а Steam ограничивает фоновые загрузки. В автономном <span className="text-amber-300">CS2CompReady.exe</span> также доступен «🚀 BUSTGAME» с автопоиском игр и сворачиванием в системный трей с 5-сек телеметрией.
+          При включении приоритета фоновые процессы Discord и SteamWebHelper переводятся в <span className="text-slate-200">Below Normal</span> (без блокировки запуска CS2), а Steam ограничивает фоновые загрузки.
         </p>
       </div>
     </div>

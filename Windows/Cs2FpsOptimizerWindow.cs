@@ -254,24 +254,15 @@ namespace CS2CompReady.Windows
         {
             try
             {
-                string? cfgDir = _configService.DetectCs2CfgDirectory();
-                if (string.IsNullOrWhiteSpace(cfgDir))
+                var logs = _configService.RestoreAllConfigBackups();
+                if (logs.Count > 0)
                 {
-                    MessageBox.Show("Папка конфига CS2 не найдена.", "Восстановление", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-
-                string autoexecBak = Path.Combine(cfgDir, "autoexec_prev.cfg");
-                string autoexecTarget = Path.Combine(cfgDir, "autoexec.cfg");
-                if (File.Exists(autoexecBak))
-                {
-                    File.Copy(autoexecBak, autoexecTarget, true);
-                    AppendLog("✓ Предыдущий autoexec.cfg успешно восстановлен из бэкапа!");
-                    MessageBox.Show("Старый конфиг autoexec.cfg успешно восстановлен!", "Восстановление бэкапа", MessageBoxButton.OK, MessageBoxImage.Information);
+                    foreach (var l in logs) AppendLog(l);
+                    MessageBox.Show(string.Join("\n", logs), "Восстановление бэкапа", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 else
                 {
-                    MessageBox.Show("Резервная копия autoexec_prev.cfg не найдена в папке конфигов CS2.", "Восстановление", MessageBoxButton.OK, MessageBoxImage.Information);
+                    MessageBox.Show("Резервные копии autoexec.cfg или cs2_video.txt не найдены.", "Восстановление", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
             }
             catch (Exception ex)
@@ -298,55 +289,75 @@ namespace CS2CompReady.Windows
                 string gpuName = _specs?.Gpu ?? "Dedicated GPU";
                 int ramGb = _specs?.RamTotalGb ?? 16;
                 int hz = _specs?.ScreenRefreshRateHz > 0 ? _specs.ScreenRefreshRateHz : 144;
+                string tier = _configService.ClassifyHardwareTier(_specs);
                 string profileClass = _adaptive.PcSummaryLine;
 
-                AppendLog($"[OK] Обнаружено: {cpuName} | {gpuName} | {ramGb} ГБ RAM | {hz} Гц -> Профиль: {profileClass}");
+                AppendLog($"[OK] Обнаружено: {cpuName} | {gpuName} | {ramGb} ГБ RAM | {hz} Гц -> Класс: {tier}");
 
                 await Task.Run(() =>
                 {
-                    // 1. Создание конфигов с бэкапом
-                    string? cfgDir = _configService.DetectCs2CfgDirectory();
-                    if (!string.IsNullOrWhiteSpace(cfgDir))
+                    // 1. Создание autoexec.cfg и cs2_video.txt с бэкапом
+                    if (_chkAutoexec.IsChecked == true)
                     {
-                        string savedPath = _configService.SaveAutoexecWithBackup(cfgDir, _adaptive.Stage5AutoexecContent);
-                        AppendLog($"✓ Адаптивный autoexec.cfg сгенерирован и сохранён: {savedPath}");
+                        string? cfgDir = _configService.DetectCs2CfgDirectory();
+                        if (!string.IsNullOrWhiteSpace(cfgDir))
+                        {
+                            string savedPath = _configService.SaveAutoexecWithBackup(cfgDir, _adaptive.Stage5AutoexecContent);
+                            AppendLog($"✓ Адаптивный autoexec.cfg сгенерирован и сохранён: {savedPath}");
+                        }
+
+                        string? localCfgDir = _configService.DetectActiveSteamUserLocalCfgDirectory();
+                        if (!string.IsNullOrWhiteSpace(localCfgDir))
+                        {
+                            string vidContent = _configService.BuildCs2VideoTxt(_specs);
+                            string vidPath = _configService.SaveCs2VideoWithBackup(localCfgDir, vidContent);
+                            AppendLog($"✓ Видео-конфиг cs2_video.txt ({tier}) сохранён с бэкапом: {vidPath}");
+                        }
                     }
 
                     // 2. Параметры запуска Steam
-                    var (_, launchLogs) = _adaptiveService.ApplyCs2LaunchOptionsToSteam(_adaptive.SteamLaunchOptions);
-                    foreach (var l in launchLogs) AppendLog($"  {l}");
+                    if (_chkLaunchOptions.IsChecked == true)
+                    {
+                        var (_, launchLogs) = _adaptiveService.ApplyCs2LaunchOptionsToSteam(_adaptive.SteamLaunchOptions);
+                        foreach (var l in launchLogs) AppendLog($"  {l}");
+                    }
 
                     // 3. Отключение парковки ядер (CPMINCORES = 100)
-                    bool isLaptop = _specs?.IsLaptop == true || _specs?.HasBattery == true;
-                    _optService.ApplyPowerPlanAndUnparkCores(isLaptop, capLaptop99: false);
-                    AppendLog("✓ Схема питания переведена на Максимальную производительность, парковка ядер отключена (100%).");
+                    if (_chkMaxPower.IsChecked == true)
+                    {
+                        bool isLaptop = _specs?.IsLaptop == true || _specs?.HasBattery == true;
+                        _optService.ApplyPowerPlanAndUnparkCores(isLaptop, capLaptop99: false);
+                        AppendLog("✓ Схема питания переведена на Максимальную производительность, парковка ядер отключена (100%).");
+                    }
 
-                    // 4. Очистка кэша шейдеров GPU (DXCache, GLCache, DxCache, D3DSCache)
-                    int cleanedShaders = _optService.CleanGpuShaderCachesSafe();
-                    AppendLog($"✓ Очищен кэш шейдеров GPU и DirectX: удалено файлов — {cleanedShaders}.");
-
-                    // 5. Очистка ОЗУ (Standby List) и фоновых процессов (с белым списком Steam/Discord/FACEIT)
+                    // 4. Временные файлы %TEMP% и Standby RAM (не трогаем кэш драйверов DXCache перед холодным стартом CS2, чтобы не задерживать запуск)
                     _optService.CleanMemoryStandbyList(new System.Collections.Generic.List<string>());
-                    AppendLog("✓ Кэш оперативной памяти Standby List очищен, фоновые ресурсоемкие процессы остановлены.");
+                    AppendLog("✓ Кэш ОЗУ Standby List очищен без конфликтов с DXCache при холодном старте игры.");
 
-                    // 6. MMCSS, мышь 1:1, GameDVR off, GPU High Performance
-                    _optService.ApplyMMCSSAndMouseTweaks();
-                    _optService.DisableGameDvr();
-                    _optService.SetCs2HighPerformanceGpuPreference();
-                    AppendLog("✓ Применены настройки MMCSS Games, отключен GameDVR и выставлена приоритетная дискретная GPU для cs2.exe.");
+                    // 5. MMCSS, мышь 1:1, GameDVR off, GPU High Performance + удаление сбойных IFEO/AppCompatFlags
+                    if (_chkRawInput.IsChecked == true)
+                    {
+                        _optService.ApplyMMCSSAndMouseTweaks();
+                    }
+                    if (_chkGameDvrOff.IsChecked == true)
+                    {
+                        _optService.DisableGameDvr();
+                    }
+                    var (_, _, boostLogs) = _optService.BoostCs2ExeDirect();
+                    foreach (var bl in boostLogs) AppendLog($"  {bl}");
                 });
 
-                AppendLog("\n[OK] Парковка ядер отключена, кэш шейдеров очищен, конфиги сгенерированы (бэкап сохранён).");
-                _onLog($"[Smart Auto-Boost] Успешно выполнено для профиля {profileClass}. Запуск CS2...");
+                AppendLog("\n[OK] Система готова (конфиги сгенерированы, бэкап сохранён, сбойные ключи запуска очищены).");
+                _onLog($"[Smart Auto-Boost] Успешно выполнено для класса {tier}. Запуск CS2...");
 
-                // Автоматический запуск CS2 через 2 секунды
-                AppendLog("\n⏳ Запуск Counter-Strike 2 через Steam через 2 секунды...");
-                await Task.Delay(2000);
+                // Автоматический запуск CS2 через 1.5 секунды
+                AppendLog("\n⏳ Запуск Counter-Strike 2 через Steam...");
+                await Task.Delay(1500);
 
                 try
                 {
                     Process.Start(new ProcessStartInfo { FileName = "steam://rungameid/730", UseShellExecute = true });
-                    AppendLog("✓ Counter-Strike 2 успешно запущен!");
+                    AppendLog("✓ Команда запуска Counter-Strike 2 передана в Steam!");
                 }
                 catch (Exception ex)
                 {

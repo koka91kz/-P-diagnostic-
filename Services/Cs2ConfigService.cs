@@ -734,5 +734,186 @@ namespace CS2CompReady.Services
             }
             return profile;
         }
+
+        public string ClassifyHardwareTier(HardwareSpecsResult? specs)
+        {
+            if (specs == null) return "Mid-Range";
+            string gpu = (specs.Gpu ?? "").ToUpperInvariant();
+            int vram = specs.VramGb;
+            int ram = specs.RamTotalGb;
+            int cores = specs.CpuCores > 0 ? specs.CpuCores : 4;
+
+            bool isHigh = gpu.Contains("4070") || gpu.Contains("4080") || gpu.Contains("4090")
+                       || gpu.Contains("5070") || gpu.Contains("5080") || gpu.Contains("5090")
+                       || gpu.Contains("7800") || gpu.Contains("7900") || gpu.Contains("8800") || gpu.Contains("8900")
+                       || (vram >= 12 && ram >= 24 && cores >= 8);
+
+            if (isHigh) return "High-End / Pro";
+
+            bool isLow = specs.HasBasicMicrosoftAdapter
+                      || gpu.Contains("UHD") || gpu.Contains("HD GRAPHICS") || gpu.Contains("IRIS")
+                      || gpu.Contains("VEGA") || gpu.Contains("GTX 7") || gpu.Contains("GTX 9")
+                      || gpu.Contains("GTX 1050") || gpu.Contains("GTX 1060") || gpu.Contains("GTX 1650")
+                      || ram < 16 || cores <= 4 || (vram > 0 && vram <= 4 && !gpu.Contains("RTX"));
+
+            if (isLow) return "Low-End";
+            return "Mid-Range";
+        }
+
+        public string? DetectActiveSteamUserLocalCfgDirectory()
+        {
+            try
+            {
+                int activeUserId = 0;
+                try
+                {
+                    var activeVal = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", 0);
+                    if (activeVal != null) activeUserId = Convert.ToInt32(activeVal);
+                }
+                catch { }
+
+                foreach (var lib in GetAllSteamLibraryPaths())
+                {
+                    string userdata = Path.Combine(lib, "userdata");
+                    if (!Directory.Exists(userdata)) continue;
+
+                    if (activeUserId > 0)
+                    {
+                        string directCfg = Path.Combine(userdata, activeUserId.ToString(), "730", "local", "cfg");
+                        if (Directory.Exists(directCfg)) return directCfg;
+                    }
+
+                    // Берём последний активный аккаунтuserdata\<ID>\730\local\cfg
+                    var candidate = Directory.EnumerateDirectories(userdata)
+                        .Select(u => Path.Combine(u, "730", "local", "cfg"))
+                        .Where(Directory.Exists)
+                        .OrderByDescending(d => Directory.GetLastWriteTimeUtc(d))
+                        .FirstOrDefault();
+
+                    if (!string.IsNullOrWhiteSpace(candidate))
+                        return candidate;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public string BuildCs2VideoTxt(HardwareSpecsResult? specs)
+        {
+            string tier = ClassifyHardwareTier(specs);
+            string gpu = (specs?.Gpu ?? "").ToUpperInvariant();
+            bool isNvidia = gpu.Contains("NVIDIA") || gpu.Contains("RTX") || gpu.Contains("GTX");
+
+            string csmQuality = tier == "Low-End" ? "0" : "2"; // 0=Low, 2=High (киберспорт. тени)
+            string msaa = tier == "Low-End" ? "0" : tier == "Mid-Range" ? "2" : "4";
+            string shaderQual = "0";
+            string particleQual = "0";
+            string textureDetail = tier == "Low-End" ? "0" : "1";
+            string aoQual = tier == "High-End / Pro" ? "2" : "0";
+            string lowLatency = isNvidia ? "2" : "1"; // 2 = Reflex On + Boost
+
+            int w = 1280;
+            int h = 960;
+            int hz = specs?.ScreenRefreshRateHz >= 60 ? specs.ScreenRefreshRateHz : 144;
+            if (!string.IsNullOrWhiteSpace(specs?.CurrentResolution))
+            {
+                var parts = specs.CurrentResolution.Split('x', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length == 2 && int.TryParse(parts[0], out int pw) && int.TryParse(parts[1], out int ph) && tier == "High-End / Pro")
+                {
+                    w = pw;
+                    h = ph;
+                }
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"// CS2 CompReady Auto-Video Config [{tier}]");
+            sb.AppendLine("\"video.cfg\"");
+            sb.AppendLine("{");
+            sb.AppendLine($"\t\"Version\"\t\t\"13\"");
+            sb.AppendLine($"\t\"VendorID\"\t\t\"4318\"");
+            sb.AppendLine($"\t\"setting.cpu_level\"\t\t\"{(tier == "Low-End" ? "0" : "1")}\"");
+            sb.AppendLine($"\t\"setting.gpu_level\"\t\t\"{(tier == "High-End / Pro" ? "2" : "0")}\"");
+            sb.AppendLine($"\t\"setting.mat_antialias\"\t\t\"0\"");
+            sb.AppendLine($"\t\"setting.msaa_samples\"\t\t\"{msaa}\"");
+            sb.AppendLine($"\t\"setting.r_csgo_cmaa_enable\"\t\t\"{(msaa == "0" ? "1" : "0")}\"");
+            sb.AppendLine($"\t\"setting.csm_quality_level\"\t\t\"{csmQuality}\"");
+            sb.AppendLine($"\t\"setting.shaderquality\"\t\t\"{shaderQual}\"");
+            sb.AppendLine($"\t\"setting.particle_fallback_multiplier\"\t\t\"{particleQual}\"");
+            sb.AppendLine($"\t\"setting.r_texturefilteringquality\"\t\t\"{(tier == "Low-End" ? "0" : "2")}\"");
+            sb.AppendLine($"\t\"setting.r_aoproxy_enable\"\t\t\"{aoQual}\"");
+            sb.AppendLine($"\t\"setting.r_low_latency\"\t\t\"{lowLatency}\"");
+            sb.AppendLine($"\t\"setting.mat_vsync\"\t\t\"0\"");
+            sb.AppendLine($"\t\"setting.fullscreen\"\t\t\"1\"");
+            sb.AppendLine($"\t\"setting.nowindowborder\"\t\t\"0\"");
+            sb.AppendLine($"\t\"setting.defaultres\"\t\t\"{w}\"");
+            sb.AppendLine($"\t\"setting.defaultresheight\"\t\t\"{h}\"");
+            sb.AppendLine($"\t\"setting.refreshrate_numerator\"\t\t\"{hz}\"");
+            sb.AppendLine($"\t\"setting.refreshrate_denominator\"\t\t\"1\"");
+            sb.AppendLine($"\t\"setting.r_texture_stream_max_resolution\"\t\t\"{(textureDetail == "0" ? "1024" : "2048")}\"");
+            sb.AppendLine("}");
+            return sb.ToString();
+        }
+
+        public string SaveCs2VideoWithBackup(string localCfgDir, string content)
+        {
+            if (!Directory.Exists(localCfgDir)) Directory.CreateDirectory(localCfgDir);
+            string target = Path.Combine(localCfgDir, "cs2_video.txt");
+            if (File.Exists(target))
+            {
+                string localBak = Path.Combine(localCfgDir, "cs2_video.txt.bak");
+                if (!File.Exists(localBak))
+                {
+                    File.Copy(target, localBak, true);
+                }
+                string backupDir = AppInstallService.BackupsDir;
+                if (!Directory.Exists(backupDir)) Directory.CreateDirectory(backupDir);
+                File.Copy(target, Path.Combine(backupDir, "cs2_video_prev.txt"), true);
+            }
+            File.WriteAllText(target, content, new UTF8Encoding(false));
+            return target;
+        }
+
+        public List<string> RestoreAllConfigBackups()
+        {
+            var logs = new List<string>();
+            string? cfgDir = DetectCs2CfgDirectory();
+            string backupDir = AppInstallService.BackupsDir;
+
+            if (!string.IsNullOrWhiteSpace(cfgDir))
+            {
+                string autoexecTarget = Path.Combine(cfgDir, "autoexec.cfg");
+                string[] bakCandidates =
+                {
+                    Path.Combine(backupDir, "autoexec_prev.cfg"),
+                    Path.Combine(cfgDir, "autoexec_prev.cfg"),
+                    Path.Combine(cfgDir, "autoexec.cfg.bak")
+                };
+                var foundAutoBak = bakCandidates.FirstOrDefault(File.Exists);
+                if (!string.IsNullOrWhiteSpace(foundAutoBak))
+                {
+                    File.Copy(foundAutoBak, autoexecTarget, true);
+                    logs.Add($"✓ Восстановлен прежний autoexec.cfg из бэкапа ({Path.GetFileName(foundAutoBak)}).");
+                }
+            }
+
+            string? localCfgDir = DetectActiveSteamUserLocalCfgDirectory();
+            if (!string.IsNullOrWhiteSpace(localCfgDir))
+            {
+                string videoTarget = Path.Combine(localCfgDir, "cs2_video.txt");
+                string[] videoBakCandidates =
+                {
+                    Path.Combine(localCfgDir, "cs2_video.txt.bak"),
+                    Path.Combine(backupDir, "cs2_video_prev.txt")
+                };
+                var foundVidBak = videoBakCandidates.FirstOrDefault(File.Exists);
+                if (!string.IsNullOrWhiteSpace(foundVidBak))
+                {
+                    File.Copy(foundVidBak, videoTarget, true);
+                    logs.Add($"✓ Восстановлен прежний cs2_video.txt из бэкапа ({videoTarget}).");
+                }
+            }
+
+            return logs;
+        }
     }
 }

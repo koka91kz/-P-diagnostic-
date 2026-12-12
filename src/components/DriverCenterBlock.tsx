@@ -24,12 +24,12 @@ import { buildWingetUpgradeCheckPowerShell } from '../data/optimizationScript';
 
 function getDeviceIcon(name: string) {
   const n = name.toLowerCase();
-  if (n.includes('keyboard') || n.includes('клав')) return <Keyboard className="w-3.5 h-3.5 text-sky-400 shrink-0" />;
-  if (n.includes('mouse') || n.includes('мыш')) return <Mouse className="w-3.5 h-3.5 text-emerald-400 shrink-0" />;
+  if (n.includes('keyboard') || n.includes('клав')) return <Keyboard className="w-3.5 h-3.5 text-[#3B82F6] shrink-0" />;
+  if (n.includes('mouse') || n.includes('мыш')) return <Mouse className="w-3.5 h-3.5 text-[#10B981] shrink-0" />;
   if (n.includes('monitor') || n.includes('монит') || (n.includes('display') && !n.includes('nvidia') && !n.includes('radeon') && !n.includes('intel')))
     return <Monitor className="w-3.5 h-3.5 text-violet-400 shrink-0" />;
   if (n.includes('nvidia') || n.includes('radeon') || n.includes('geforce') || n.includes('graphics') || n.includes('gpu'))
-    return <Gamepad2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />;
+    return <Gamepad2 className="w-3.5 h-3.5 text-[#3B82F6] shrink-0" />;
   if (n.includes('audio') || n.includes('sound') || n.includes('realtek') || n.includes('head'))
     return <Headphones className="w-3.5 h-3.5 text-pink-400 shrink-0" />;
   if (n.includes('wi-fi') || n.includes('wifi') || n.includes('wireless') || n.includes('ethernet') || n.includes('lan'))
@@ -95,21 +95,20 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
   };
 
   return (
-    <div className="bg-[#12151d] border border-[#1f2533] rounded-xl p-4 shadow-lg space-y-3">
+    <div className="glass-panel rounded-2xl p-4 space-y-3">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        {/* Left: Icon & Status */}
         <div className="flex items-center gap-3 shrink-0 min-w-0">
           {!hasWindowsReport ? (
-            <div className="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center shrink-0">
-              <AlertCircle className="w-4 h-4 text-amber-400" />
+            <div className="w-7 h-7 rounded-lg bg-[#0B0F19]/80 border border-white/10 flex items-center justify-center shrink-0">
+              <AlertCircle className="w-4 h-4 text-[#3B82F6]" />
             </div>
           ) : pendingUpdates.length > 0 ? (
-            <div className="w-7 h-7 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-amber-500/15 border border-amber-500/35 flex items-center justify-center shrink-0">
               <AlertCircle className="w-4 h-4 text-amber-400" />
             </div>
           ) : (
-            <div className="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center shrink-0">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <div className="w-7 h-7 rounded-lg bg-[#10B981]/15 border border-[#10B981]/35 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
             </div>
           )}
 
@@ -118,7 +117,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
               <span className="text-[11px] font-bold text-slate-200 uppercase tracking-wider font-mono">
                 Центр девайсов (USB VID), утилит и обновлений (winget)
               </span>
-              <span className="text-[10px] text-sky-400 font-mono">
+              <span className="text-[10px] text-[#3B82F6] font-mono">
                 WMI PnP VID &amp; Microsoft.Update.Session
               </span>
             </div>
@@ -136,7 +135,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                   </strong>
                 </span>
               ) : (
-                <span className="text-emerald-400/90 flex items-center gap-1">
+                <span className="text-[#10B981] flex items-center gap-1">
                   <span>Драйверы актуальны · Найдено USB-девайсов по VID: {usbPeripherals.length}</span>
                 </span>
               )}
@@ -144,29 +143,28 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
           </div>
         </div>
 
-        {/* Right Actions */}
         <div className="flex flex-wrap items-center gap-2 ml-auto shrink-0">
           <button
             onClick={handleCopyWinget}
-            className="px-2.5 py-1.5 rounded-lg bg-[#162235] hover:bg-[#1e2f49] text-sky-300 border border-sky-500/30 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
+            className="px-2.5 py-1.5 rounded-lg bg-[#0B0F19]/80 hover:bg-[#2563EB]/20 text-[#60A5FA] border border-white/10 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
             title="Копировать команду: winget upgrade --include-unknown"
           >
-            {copiedWinget ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Terminal className="w-3.5 h-3.5" />}
+            {copiedWinget ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <Terminal className="w-3.5 h-3.5" />}
             <span>{copiedWinget ? 'Скопировано' : 'winget upgrade'}</span>
           </button>
 
           {!hasWindowsReport ? (
             <button
               onClick={onOpenImportModal}
-              className="bg-[#1b2232] hover:bg-[#242e44] text-amber-300 text-xs font-semibold px-3 py-1.5 rounded-lg border border-amber-500/30 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-3.5 h-3.5 text-[#2563EB]" />
               <span>Скан VID и драйверов</span>
             </button>
           ) : pendingUpdates.length > 0 ? (
             <button
               onClick={onOpenScriptExport}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-sm transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="bg-[#10B981] hover:bg-emerald-400 text-slate-950 text-xs font-bold px-3 py-1.5 rounded-lg shadow-sm transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Обновить WHQL</span>
@@ -175,27 +173,26 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
 
           <button
             onClick={() => setShowDetails(!showDetails)}
-            className="text-[11px] text-sky-300 hover:text-white flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#162235] hover:bg-[#1e2d45] transition-colors cursor-pointer whitespace-nowrap"
+            className="text-[11px] text-white flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2563EB]/25 hover:bg-[#2563EB]/40 border border-[#2563EB]/40 transition-colors cursor-pointer whitespace-nowrap"
           >
             {showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            <span>{showDetails ? 'Свернуть центр' : `Девайсы и утилиты`}</span>
+            <span>{showDetails ? 'Свернуть центр' : 'Девайсы и утилиты'}</span>
           </button>
         </div>
       </div>
 
       {showDetails && (
-        <div className="pt-3 border-t border-[#1e2330] space-y-3 text-[11px]">
-          {/* Detected USB VID Peripherals */}
+        <div className="pt-3 border-t border-white/10 space-y-3 text-[11px]">
           {usbPeripherals.length > 0 && (
             <div className="space-y-1.5">
-              <span className="text-[10.5px] font-mono uppercase text-amber-400 font-bold block">
+              <span className="text-[10.5px] font-mono uppercase text-[#10B981] font-bold block">
                 Обнаруженные игровые девайсы по USB VID:
               </span>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                 {usbPeripherals.map((dev, idx) => (
                   <div
                     key={`${dev.vid}-${idx}`}
-                    className="bg-[#0d1017] p-2.5 rounded-lg border border-[#22293a] flex items-center justify-between gap-2"
+                    className="glass-subpanel p-2.5 rounded-lg flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-200 truncate" title={dev.deviceName}>
@@ -210,7 +207,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                         href={dev.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-sky-400 hover:text-sky-300 shrink-0"
+                        className="text-[#3B82F6] hover:text-blue-300 shrink-0"
                         title="Официальный сайт"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
@@ -222,13 +219,12 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
             </div>
           )}
 
-          {/* WMI Drivers */}
           {driverState.items.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
               {driverState.items.map((item) => (
                 <div
                   key={item.id}
-                  className="bg-[#161a24] p-2.5 rounded-lg border border-[#202737] flex flex-col justify-between"
+                  className="glass-subpanel p-2.5 rounded-lg flex flex-col justify-between"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
@@ -238,7 +234,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                       </span>
                     </div>
                     {item.isUpToDate ? (
-                      <span className="text-[10px] text-emerald-400 font-mono shrink-0">WHQL OK</span>
+                      <span className="text-[10px] text-[#10B981] font-mono shrink-0">WHQL OK</span>
                     ) : (
                       <span className="text-[10px] text-amber-400 font-mono shrink-0">Обновить</span>
                     )}
@@ -252,10 +248,9 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
             </div>
           )}
 
-          {/* Official Utilities + Confirmed Batch Install */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[10.5px] font-mono uppercase text-cyan-400 font-bold">
+              <span className="text-[10.5px] font-mono uppercase text-[#3B82F6] font-bold">
                 Официальные утилиты периферии и GPU (winget / официальные сайты):
               </span>
               <span className="text-[10px] text-slate-400 font-mono">
@@ -271,8 +266,8 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                     key={util.id}
                     className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       checked
-                        ? 'bg-sky-950/20 border-sky-500/40'
-                        : 'bg-[#0d1017] border-[#202737]'
+                        ? 'bg-[#2563EB]/15 border-[#2563EB]/50'
+                        : 'glass-subpanel'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -280,7 +275,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleUtility(util.id)}
-                        className="rounded accent-sky-500 shrink-0"
+                        className="rounded accent-[#2563EB] shrink-0"
                       />
                       <div className="min-w-0">
                         <div className="font-semibold text-slate-200 truncate">{util.name}</div>
@@ -294,7 +289,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className="text-sky-400 hover:text-sky-300 shrink-0"
+                      className="text-[#3B82F6] hover:text-blue-300 shrink-0"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
@@ -311,17 +306,17 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                 </span>
                 <button
                   onClick={() => setConfirmBatchOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer"
                 >
                   Подготовить пакетную установку (winget)
                 </button>
               </div>
             ) : (
-              <div className="p-3 rounded-lg bg-[#0d121c] border border-amber-500/40 space-y-2">
-                <div className="text-xs font-bold text-amber-300">
+              <div className="p-3 rounded-lg glass-subpanel border border-[#2563EB]/40 space-y-2">
+                <div className="text-xs font-bold text-[#60A5FA]">
                   Подтвердите команду пакетной установки (убедитесь, что cs2.exe закрыт):
                 </div>
-                <code className="block p-2 rounded bg-[#07090d] text-emerald-300 font-mono text-[10.5px] break-all">
+                <code className="block p-2 rounded bg-[#070A12] text-[#10B981] font-mono text-[10.5px] break-all">
                   {buildBatchCommand()}
                 </code>
                 <div className="flex items-center gap-2">
@@ -331,14 +326,14 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                       onLog?.('[Центр девайсов] Команда пакетной установки winget подтверждена и скопирована в буфер обмена.');
                       setConfirmBatchOpen(false);
                     }}
-                    className="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1 cursor-pointer"
+                    className="px-3 py-1.5 rounded bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1 cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     <span>Подтвердить и скопировать команду</span>
                   </button>
                   <button
                     onClick={() => setConfirmBatchOpen(false)}
-                    className="px-3 py-1.5 rounded bg-[#1a202d] text-slate-300 text-xs cursor-pointer"
+                    className="px-3 py-1.5 rounded bg-white/10 text-slate-300 text-xs cursor-pointer"
                   >
                     Отмена
                   </button>
