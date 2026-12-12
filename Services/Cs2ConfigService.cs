@@ -588,16 +588,33 @@ namespace CS2CompReady.Services
             return string.IsNullOrWhiteSpace(cleaned) ? "-console -nojoy +exec autoexec.cfg" : cleaned;
         }
 
-        public sealed record ProCrosshairPreset(string Key, string PlayerName, string Description, string[] Commands);
+        public sealed record ProCrosshairPreset(
+            string Key,
+            string PlayerName,
+            string Description,
+            string DpiSensNote,
+            string ResolutionNote,
+            int VideoWidth,
+            int VideoHeight,
+            string[] Commands);
 
         public static IReadOnlyList<ProCrosshairPreset> GetProCrosshairPresets() => new[]
         {
             new ProCrosshairPreset(
                 "monesy",
                 "m0NESY",
-                "AWP / Снайпер (маленький динамический/статичный зелёный, viewmodel_fov 68)",
+                "AWP / Снайпер · 400 DPI · Sens 2.0 (800 eDPI) · 1280×960 (4:3)",
+                "400 DPI | sensitivity 2.0 | zoom 1.0 | eDPI 800",
+                "1280×960 (4:3 Stretched)",
+                1280,
+                960,
                 new[]
                 {
+                    "// Профиль: m0NESY (400 DPI, sensitivity 2.0, 800 eDPI, 1280x960 4:3 Stretched)",
+                    "sensitivity \"2.0\"",
+                    "zoom_sensitivity_ratio \"1.0\"",
+                    "m_yaw \"0.022\"",
+                    "m_pitch \"0.022\"",
                     "cl_crosshairstyle 4",
                     "cl_crosshairsize 2",
                     "cl_crosshairthickness 0",
@@ -606,18 +623,38 @@ namespace CS2CompReady.Services
                     "cl_crosshairdot 0",
                     "cl_crosshaircolor 1",
                     "cl_crosshairalpha 255",
+                    "cl_crosshair_sniper_width 1",
+                    "cl_crosshair_recoil 0",
                     "viewmodel_fov 68",
                     "viewmodel_offset_x 2.5",
                     "viewmodel_offset_y 0",
                     "viewmodel_offset_z -1.5",
-                    "viewmodel_presetpos 2"
+                    "viewmodel_presetpos 2",
+                    "cl_radar_always_centered 0",
+                    "cl_radar_scale 0.35",
+                    "cl_radar_icon_scale_min 0.7",
+                    "cl_hud_radar_scale 1.15",
+                    "cl_hud_color 0",
+                    "snd_headphone_eq 0",
+                    "snd_spatialize_lerp 0.5",
+                    "snd_steamaudio_enable_perspective_correction 1",
+                    "snd_mute_losefocus 0"
                 }),
             new ProCrosshairPreset(
                 "donk",
                 "donk",
-                "Агрессивный рифлер (компактный голубой/белый без обводки, viewmodel_fov 68)",
+                "Агрессивный рифлер · 800 DPI · Sens 1.25 (1000 eDPI) · 1280×960 (4:3)",
+                "800 DPI | sensitivity 1.25 | zoom 1.0 | eDPI 1000",
+                "1280×960 (4:3 Stretched)",
+                1280,
+                960,
                 new[]
                 {
+                    "// Профиль: donk (800 DPI, sensitivity 1.25, 1000 eDPI, 1280x960 4:3 Stretched)",
+                    "sensitivity \"1.25\"",
+                    "zoom_sensitivity_ratio \"1.0\"",
+                    "m_yaw \"0.022\"",
+                    "m_pitch \"0.022\"",
                     "cl_crosshairstyle 4",
                     "cl_crosshairsize 1",
                     "cl_crosshairthickness 0",
@@ -626,18 +663,38 @@ namespace CS2CompReady.Services
                     "cl_crosshairdot 0",
                     "cl_crosshaircolor 4",
                     "cl_crosshairalpha 255",
+                    "cl_crosshair_sniper_width 1",
+                    "cl_crosshair_recoil 0",
                     "viewmodel_fov 68",
                     "viewmodel_offset_x 2.5",
                     "viewmodel_offset_y 0",
                     "viewmodel_offset_z -1.5",
-                    "viewmodel_presetpos 2"
+                    "viewmodel_presetpos 2",
+                    "cl_radar_always_centered 0",
+                    "cl_radar_scale 0.35",
+                    "cl_radar_icon_scale_min 0.65",
+                    "cl_hud_radar_scale 1.15",
+                    "cl_hud_color 1",
+                    "snd_headphone_eq 1",
+                    "snd_spatialize_lerp 0.5",
+                    "snd_steamaudio_enable_perspective_correction 1",
+                    "snd_mute_losefocus 0"
                 }),
             new ProCrosshairPreset(
                 "zywoo",
                 "ZywOo",
-                "Универсальный гибрид (чёткий зелёный + точка/баланс, viewmodel_fov 68)",
+                "Универсальный гибрид · 400 DPI · Sens 2.0 (800 eDPI) · 1280×960 (4:3)",
+                "400 DPI | sensitivity 2.0 | zoom 1.0 | eDPI 800",
+                "1280×960 (4:3 Stretched)",
+                1280,
+                960,
                 new[]
                 {
+                    "// Профиль: ZywOo (400 DPI, sensitivity 2.0, 800 eDPI, 1280x960 4:3 Stretched)",
+                    "sensitivity \"2.0\"",
+                    "zoom_sensitivity_ratio \"1.0\"",
+                    "m_yaw \"0.022\"",
+                    "m_pitch \"0.022\"",
                     "cl_crosshairstyle 4",
                     "cl_crosshairsize 2",
                     "cl_crosshairthickness 0.5",
@@ -646,18 +703,38 @@ namespace CS2CompReady.Services
                     "cl_crosshairdot 0",
                     "cl_crosshaircolor 1",
                     "cl_crosshairalpha 255",
+                    "cl_crosshair_sniper_width 1",
+                    "cl_crosshair_recoil 0",
                     "viewmodel_fov 68",
                     "viewmodel_offset_x 2.5",
                     "viewmodel_offset_y 0",
                     "viewmodel_offset_z -1.5",
-                    "viewmodel_presetpos 2"
+                    "viewmodel_presetpos 2",
+                    "cl_radar_always_centered 0",
+                    "cl_radar_scale 0.4",
+                    "cl_radar_icon_scale_min 0.6",
+                    "cl_hud_radar_scale 1.1",
+                    "cl_hud_color 0",
+                    "snd_headphone_eq 0",
+                    "snd_spatialize_lerp 0.4",
+                    "snd_steamaudio_enable_perspective_correction 1",
+                    "snd_mute_losefocus 0"
                 }),
             new ProCrosshairPreset(
                 "niko",
                 "NiKo",
-                "Хедшотер / One-Tap (тонкий бирюзовый крест, viewmodel_fov 68)",
+                "One-Tap рифлер · 800 DPI · Sens 0.755 (604 eDPI) · 1152×864 (4:3)",
+                "800 DPI | sensitivity 0.755 | zoom 1.0 | eDPI 604",
+                "1152×864 (4:3 Stretched)",
+                1152,
+                864,
                 new[]
                 {
+                    "// Профиль: NiKo (800 DPI, sensitivity 0.755, 604 eDPI, 1152x864 4:3 Stretched)",
+                    "sensitivity \"0.755\"",
+                    "zoom_sensitivity_ratio \"1.0\"",
+                    "m_yaw \"0.022\"",
+                    "m_pitch \"0.022\"",
                     "cl_crosshairstyle 4",
                     "cl_crosshairsize 1.5",
                     "cl_crosshairthickness 0.5",
@@ -666,33 +743,124 @@ namespace CS2CompReady.Services
                     "cl_crosshairdot 1",
                     "cl_crosshaircolor 4",
                     "cl_crosshairalpha 255",
+                    "cl_crosshair_sniper_width 1",
+                    "cl_crosshair_recoil 0",
                     "viewmodel_fov 68",
                     "viewmodel_offset_x 2.5",
                     "viewmodel_offset_y 0",
                     "viewmodel_offset_z -1.5",
-                    "viewmodel_presetpos 2"
+                    "viewmodel_presetpos 2",
+                    "cl_radar_always_centered 0",
+                    "cl_radar_scale 0.35",
+                    "cl_radar_icon_scale_min 0.6",
+                    "cl_hud_radar_scale 1.15",
+                    "cl_hud_color 2",
+                    "snd_headphone_eq 0",
+                    "snd_spatialize_lerp 0.5",
+                    "snd_steamaudio_enable_perspective_correction 1",
+                    "snd_mute_losefocus 0"
+                }),
+            new ProCrosshairPreset(
+                "s1mple",
+                "s1mple",
+                "Снайпер / GOAT · 400 DPI · Sens 3.09 (1236 eDPI) · 1280×960 (4:3)",
+                "400 DPI | sensitivity 3.09 | zoom 1.0 | eDPI 1236",
+                "1280×960 (4:3 Stretched)",
+                1280,
+                960,
+                new[]
+                {
+                    "// Профиль: s1mple (400 DPI, sensitivity 3.09, 1236 eDPI, 1280x960 4:3 Stretched)",
+                    "sensitivity \"3.09\"",
+                    "zoom_sensitivity_ratio \"1.0\"",
+                    "m_yaw \"0.022\"",
+                    "m_pitch \"0.022\"",
+                    "cl_crosshairstyle 4",
+                    "cl_crosshairsize 1",
+                    "cl_crosshairthickness 1",
+                    "cl_crosshairgap -2",
+                    "cl_crosshair_drawoutline 0",
+                    "cl_crosshairdot 0",
+                    "cl_crosshaircolor 4",
+                    "cl_crosshairalpha 255",
+                    "cl_crosshair_sniper_width 1",
+                    "cl_crosshair_recoil 0",
+                    "viewmodel_fov 68",
+                    "viewmodel_offset_x 2.5",
+                    "viewmodel_offset_y 0",
+                    "viewmodel_offset_z -1.5",
+                    "viewmodel_presetpos 2",
+                    "cl_radar_always_centered 0",
+                    "cl_radar_scale 0.45",
+                    "cl_radar_icon_scale_min 0.7",
+                    "cl_hud_radar_scale 1.1",
+                    "cl_hud_color 0",
+                    "snd_headphone_eq 0",
+                    "snd_spatialize_lerp 0.5",
+                    "snd_steamaudio_enable_perspective_correction 1",
+                    "snd_mute_losefocus 0"
+                }),
+            new ProCrosshairPreset(
+                "ropz",
+                "ropz",
+                "Люркер / Точный аим · 400 DPI · Sens 1.77 (708 eDPI) · 1920×1080 (16:9)",
+                "400 DPI | sensitivity 1.77 | zoom 1.0 | eDPI 708",
+                "1920×1080 (16:9 Native)",
+                1920,
+                1080,
+                new[]
+                {
+                    "// Профиль: ropz (400 DPI, sensitivity 1.77, 708 eDPI, 1920x1080 16:9 Native)",
+                    "sensitivity \"1.77\"",
+                    "zoom_sensitivity_ratio \"1.0\"",
+                    "m_yaw \"0.022\"",
+                    "m_pitch \"0.022\"",
+                    "cl_crosshairstyle 4",
+                    "cl_crosshairsize 2",
+                    "cl_crosshairthickness 0.5",
+                    "cl_crosshairgap -3",
+                    "cl_crosshair_drawoutline 0",
+                    "cl_crosshairdot 0",
+                    "cl_crosshaircolor 1",
+                    "cl_crosshairalpha 255",
+                    "cl_crosshair_sniper_width 1",
+                    "cl_crosshair_recoil 0",
+                    "viewmodel_fov 68",
+                    "viewmodel_offset_x 2",
+                    "viewmodel_offset_y 2",
+                    "viewmodel_offset_z -2",
+                    "viewmodel_presetpos 2",
+                    "cl_radar_always_centered 0",
+                    "cl_radar_scale 0.4",
+                    "cl_radar_icon_scale_min 0.6",
+                    "cl_hud_radar_scale 1.1",
+                    "cl_hud_color 1",
+                    "snd_headphone_eq 0",
+                    "snd_spatialize_lerp 0.5",
+                    "snd_steamaudio_enable_perspective_correction 1",
+                    "snd_mute_losefocus 0"
                 })
         };
 
         public string AppendProCrosshairToAutoexec(string existingCfg, string proKey)
         {
-            var preset = Array.Find(
-                GetProCrosshairPresets() as ProCrosshairPreset[] ?? System.Linq.Enumerable.ToArray(GetProCrosshairPresets()),
-                p => p.Key.Equals(proKey, StringComparison.OrdinalIgnoreCase)) ?? GetProCrosshairPresets()[0];
+            var presets = GetProCrosshairPresets();
+            var preset = presets.FirstOrDefault(p => p.Key.Equals(proKey, StringComparison.OrdinalIgnoreCase)) ?? presets[0];
 
+            // Удаляем как старый блок прицела, так и новый полный блок про-конфига + дублирующие команды
             string cleaned = Regex.Replace(
                 existingCfg ?? "",
-                @"(\r?\n)*// --- Прицел про-игрока и Viewmodel.*?// --- Конец блока прицела ---(\r?\n)*",
+                @"(\r?\n)*// --- (?:Прицел про-игрока и Viewmodel|Полный конфиг про-игрока).*?// --- Конец блока (?:прицела|про-конфига) ---(\r?\n)*",
                 Environment.NewLine,
                 RegexOptions.Singleline);
 
             var block = new StringBuilder();
-            block.AppendLine($"// --- Прицел про-игрока и Viewmodel [{preset.PlayerName}] ---");
+            block.AppendLine($"// --- Полный конфиг про-игрока [{preset.PlayerName}] ---");
             foreach (var cmd in preset.Commands)
             {
                 block.AppendLine(cmd);
             }
-            block.AppendLine("// --- Конец блока прицела ---");
+            block.AppendLine("// --- Конец блока про-конфига ---");
 
             int hwIdx = cleaned.LastIndexOf("host_writeconfig", StringComparison.OrdinalIgnoreCase);
             if (hwIdx >= 0)
@@ -705,6 +873,13 @@ namespace CS2CompReady.Services
             }
 
             return cleaned.TrimEnd() + Environment.NewLine + Environment.NewLine + block.ToString() + "host_writeconfig" + Environment.NewLine;
+        }
+
+        public string BuildProVideoTxt(string proKey, HardwareSpecsResult? specs)
+        {
+            var presets = GetProCrosshairPresets();
+            var preset = presets.FirstOrDefault(p => p.Key.Equals(proKey, StringComparison.OrdinalIgnoreCase)) ?? presets[0];
+            return BuildCs2VideoTxt(specs, preset.VideoWidth, preset.VideoHeight, $"{preset.PlayerName} {preset.ResolutionNote}");
         }
 
         public sealed class Cs2PortableProfile
@@ -799,7 +974,7 @@ namespace CS2CompReady.Services
             return null;
         }
 
-        public string BuildCs2VideoTxt(HardwareSpecsResult? specs)
+        public string BuildCs2VideoTxt(HardwareSpecsResult? specs, int? overrideWidth = null, int? overrideHeight = null, string? proLabel = null)
         {
             string tier = ClassifyHardwareTier(specs);
             string gpu = (specs?.Gpu ?? "").ToUpperInvariant();
@@ -816,7 +991,12 @@ namespace CS2CompReady.Services
             int w = 1280;
             int h = 960;
             int hz = specs?.ScreenRefreshRateHz >= 60 ? specs.ScreenRefreshRateHz : 144;
-            if (!string.IsNullOrWhiteSpace(specs?.CurrentResolution))
+            if (overrideWidth.HasValue && overrideHeight.HasValue && overrideWidth.Value > 0 && overrideHeight.Value > 0)
+            {
+                w = overrideWidth.Value;
+                h = overrideHeight.Value;
+            }
+            else if (!string.IsNullOrWhiteSpace(specs?.CurrentResolution))
             {
                 var parts = specs.CurrentResolution.Split('x', StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Length == 2 && int.TryParse(parts[0], out int pw) && int.TryParse(parts[1], out int ph) && tier == "High-End / Pro")
@@ -826,8 +1006,12 @@ namespace CS2CompReady.Services
                 }
             }
 
+            string commentHeader = string.IsNullOrWhiteSpace(proLabel)
+                ? $"// CS2 CompReady Auto-Video Config [{tier} Competitive]"
+                : $"// CS2 CompReady Pro-Video Config [{proLabel} | {tier}]";
+
             var sb = new StringBuilder();
-            sb.AppendLine($"// CS2 CompReady Auto-Video Config [{tier} Competitive]");
+            sb.AppendLine(commentHeader);
             sb.AppendLine("\"video.cfg\"");
             sb.AppendLine("{");
             sb.AppendLine($"\t\"Version\"\t\t\"13\"");

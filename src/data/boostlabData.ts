@@ -143,7 +143,12 @@ export function classifyHardwareTier(specs: HardwareSpecs): HardwareTier {
   return 'Mid-Range';
 }
 
-export function buildCs2VideoTxt(specs: HardwareSpecs): {
+export function buildCs2VideoTxt(
+  specs: HardwareSpecs,
+  overrideWidth?: number,
+  overrideHeight?: number,
+  proLabel?: string
+): {
   tier: HardwareTier;
   content: string;
 } {
@@ -156,11 +161,14 @@ export function buildCs2VideoTxt(specs: HardwareSpecs): {
   const textureStream = tier === 'Low-End' ? '1024' : '2048';
   const aoQual = '0';
   const lowLatency = '1';
-  const w = tier === 'High-End / Pro' ? 1920 : 1280;
-  const h = tier === 'High-End / Pro' ? 1080 : 960;
+  const w = overrideWidth && overrideWidth > 0 ? overrideWidth : tier === 'High-End / Pro' ? 1920 : 1280;
+  const h = overrideHeight && overrideHeight > 0 ? overrideHeight : tier === 'High-End / Pro' ? 1080 : 960;
   const hz = specs.refreshRateHz && specs.refreshRateHz >= 60 ? specs.refreshRateHz : 144;
+  const headerComment = proLabel
+    ? `// CS2 CompReady Pro-Video Config [${proLabel} | ${tier}]`
+    : `// CS2 CompReady Auto-Video Config [${tier} Competitive]`;
 
-  const content = `// CS2 CompReady Auto-Video Config [${tier} Competitive]
+  const content = `${headerComment}
 "video.cfg"
 {
 \t"Version"\t\t"13"

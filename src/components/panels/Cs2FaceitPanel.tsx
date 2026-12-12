@@ -131,7 +131,25 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
     setSelectedProCrosshair(key);
     setEditorText(updated);
     onSaveAutoexecText(updated);
-    onLog(`[Прицел Pro] В autoexec.cfg добавлен прицел ${preset?.playerName} + viewmodel_fov 68.`);
+    onLog(
+      `[Про-конфиг] В autoexec.cfg загружен полный конфиг ${preset?.playerName} (${preset?.dpiSensNote}; прицел, sens, viewmodel, радар, звук).`
+    );
+  };
+
+  const handleApplyProVideo = () => {
+    const preset =
+      PRO_CROSSHAIR_PRESETS.find((p) => p.key === selectedProCrosshair) || PRO_CROSSHAIR_PRESETS[0];
+    const generated = buildCs2VideoTxt(
+      specs,
+      preset.videoWidth,
+      preset.videoHeight,
+      `${preset.playerName} ${preset.resolutionNote}`
+    );
+    setVideoText(generated.content);
+    setEditorTab('video');
+    onLog(
+      `[cs2_video.txt] Сформированы видео-настройки ${preset.playerName}: ${preset.resolutionNote}, Reflex On, MSAA 2x, AO Off.`
+    );
   };
 
   const launchString = useMemo(() => {
@@ -596,15 +614,23 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
               </div>
             </div>
 
-            {/* Pro Crosshairs + viewmodel_fov 68 */}
-            <div className="p-2.5 rounded-xl glass-subpanel space-y-2">
-              <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
-                <span className="flex items-center gap-1.5 font-bold text-[#60A5FA]">
+            {/* Full Pro Player Configs */}
+            <div className="p-3 rounded-xl glass-subpanel space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
+                <span className="flex items-center gap-1.5 font-bold text-[#FCA5A5]">
                   <Crosshair className="w-3.5 h-3.5" />
-                  <span>Прицелы Pro-игроков + viewmodel_fov 68 (вставка в autoexec.cfg):</span>
+                  <span>Полные конфиги ПРО-игроков (прицел + sens/DPI + viewmodel + радар + звук):</span>
                 </span>
+                <button
+                  type="button"
+                  onClick={handleApplyProVideo}
+                  className="px-2.5 py-1 rounded-lg bg-[#2563EB]/25 hover:bg-[#2563EB] text-blue-200 hover:text-white border border-blue-400/40 text-[10.5px] font-bold cursor-pointer transition-colors"
+                  title="Применить разрешение (4:3 / 16:9) и настройки графики выбранного про-игрока во вкладку cs2_video.txt"
+                >
+                  🖥 Видео ПРО (cs2_video.txt)
+                </button>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
                 {PRO_CROSSHAIR_PRESETS.map((pro) => {
                   const active = selectedProCrosshair === pro.key;
                   return (
@@ -614,8 +640,8 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                       title={pro.role}
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
                         active
-                          ? 'bg-[#2563EB] text-white border-blue-400/50'
-                          : 'bg-[#131B2E]/70 hover:bg-white/10 text-slate-200 border-white/10'
+                          ? 'bg-[#DC2626] text-white border-rose-400 shadow-sm'
+                          : 'bg-[#131B2E]/85 hover:bg-white/10 text-slate-100 border-white/15'
                       }`}
                     >
                       {pro.playerName}
@@ -623,6 +649,15 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                   );
                 })}
               </div>
+              {selectedProCrosshair && (() => {
+                const activePro = PRO_CROSSHAIR_PRESETS.find((p) => p.key === selectedProCrosshair);
+                if (!activePro) return null;
+                return (
+                  <div className="text-[11px] font-mono text-emerald-300 bg-emerald-950/30 border border-emerald-500/30 rounded-lg px-2.5 py-1.5">
+                    ✓ {activePro.playerName}: {activePro.dpiSensNote} · Видео: {activePro.resolutionNote}
+                  </div>
+                );
+              })()}
             </div>
 
             <div>

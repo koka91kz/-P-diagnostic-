@@ -604,12 +604,12 @@ namespace CS2CompReady.Services
         public string LaunchGameWithBoost(BustGameProfile game)
         {
             var opt = new SystemOptimizationService();
-            opt.BoostPcForGaming(false);
+            opt.BoostPcForGaming(hasBasicGpuDriver: false, cleanStandbyRam: false);
 
             if (!string.IsNullOrWhiteSpace(game.SteamAppId))
             {
-                Process.Start(new ProcessStartInfo($"steam://rungameid/{game.SteamAppId}") { UseShellExecute = true });
-                return $"Системный буст выполнен → запуск Steam App {game.SteamAppId} ({game.Name})";
+                opt.LaunchSteamAppNonElevated(game.SteamAppId);
+                return $"Системный буст выполнен (без сброса кэша) → быстрый запуск Steam App {game.SteamAppId} ({game.Name})";
             }
 
             if (!string.IsNullOrWhiteSpace(game.ExePath) && File.Exists(game.ExePath))

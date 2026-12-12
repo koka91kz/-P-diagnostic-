@@ -128,11 +128,13 @@ export default function App() {
   const [activeNav, setActiveNav] = useState<SidebarNavKey>('overview');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
-  // Google Auth & Multi-PC State
+  // Google Auth & Multi-PC State (only auto-restores session if rememberMe !== false)
   const [googleUser, setGoogleUser] = useState<GoogleUserAccount | null>(() => {
     try {
       const saved = localStorage.getItem(GOOGLE_AUTH_CACHE_KEY);
-      return saved ? (JSON.parse(saved) as GoogleUserAccount) : null;
+      if (!saved) return null;
+      const parsed = JSON.parse(saved) as GoogleUserAccount;
+      return parsed.rememberMe === false ? null : parsed;
     } catch {
       return null;
     }
@@ -337,11 +339,15 @@ export default function App() {
   const handleSelectGoogleAccount = (acc: GoogleUserAccount) => {
     setGoogleUser(acc);
     try {
-      localStorage.setItem(GOOGLE_AUTH_CACHE_KEY, JSON.stringify(acc));
+      if (acc.rememberMe === false) {
+        localStorage.removeItem(GOOGLE_AUTH_CACHE_KEY);
+      } else {
+        localStorage.setItem(GOOGLE_AUTH_CACHE_KEY, JSON.stringify(acc));
+      }
     } catch {
       // ignore
     }
-    appendLog(`[Google Auth] Выполнен вход: ${acc.name} (${acc.email}). Профили ПК синхронизированы.`);
+    appendLog(`[Аккаунт] Выполнен вход: ${acc.name} (${acc.email}, ${acc.provider || 'Google'}).`);
   };
 
   const handleSignOutGoogle = () => {
@@ -1103,33 +1109,33 @@ jobs:
                 onToggleFpsBoostPreview={setFpsBoostPreview}
               />
 
-              {/* 4 Compact Glass Module Cards */}
+              {/* 4 Compact Glass Module Cards (Matching Sidebar Semantic Colors) */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <button
                   onClick={() => setActiveNav('cs2')}
-                  className="group text-left glass-panel hover:border-[#D32F2F]/60 rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
+                  className="group text-left bg-[#1F0E13]/85 border border-[#DC2626]/55 hover:border-[#F87171] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <span className="text-[11px] font-mono font-bold text-[#EF4444] uppercase tracking-wider">
-                        Раздел 02 · Быстрый старт
+                      <span className="text-[11px] font-mono font-bold text-[#FCA5A5] uppercase tracking-wider">
+                        Раздел 02 · Counter-Strike 2
                       </span>
                       <h2 className="text-lg font-bold text-white mt-1">
                         АВТО-БУСТ CS2 и FACEIT
                       </h2>
                     </div>
-                    <div className="w-10 h-10 rounded-xl bg-[#D32F2F]/15 border border-[#D32F2F]/40 flex items-center justify-center text-[#EF4444] shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#DC2626]/20 border border-[#DC2626]/50 flex items-center justify-center text-[#F87171] shrink-0">
                       <Target className="w-5 h-5" />
                     </div>
                   </div>
-                  <p className="text-xs text-slate-400 leading-relaxed my-2.5">
-                    Умный подбор autoexec.cfg и cs2_video.txt под ваше железо, бэкап и восстановление конфигов, Secure Boot / TPM 2.0 и прицелы Pro-игроков.
+                  <p className="text-xs text-slate-200 leading-relaxed my-2.5">
+                    Умный подбор autoexec.cfg и cs2_video.txt под ваше железо, бэкап конфигов, Secure Boot / TPM 2.0 и полные конфиги Pro-игроков (m0NESY, donk, ZywOo, NiKo, s1mple, ropz).
                   </p>
                   <div className="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs font-mono">
-                    <span className="text-slate-300 truncate">
+                    <span className="text-rose-200 truncate">
                       SecBoot: {specs.bios.secureBootEnabled ? 'OK' : 'Проверка'} · TPM: {specs.bios.tpmEnabled ? '2.0' : 'Проверка'}
                     </span>
-                    <span className="text-[#EF4444] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                    <span className="text-[#F87171] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
                       <span>Открыть</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </span>
@@ -1138,29 +1144,29 @@ jobs:
 
                 <button
                   onClick={() => setActiveNav('games')}
-                  className="group text-left glass-panel hover:border-[#2563EB]/60 rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
+                  className="group text-left bg-[#1C1509]/85 border border-[#D97706]/55 hover:border-[#FBBF24] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <span className="text-[11px] font-mono font-bold text-[#3B82F6] uppercase tracking-wider">
-                        Раздел 01
+                      <span className="text-[11px] font-mono font-bold text-[#FCD34D] uppercase tracking-wider">
+                        Раздел 01 · Игры
                       </span>
                       <h2 className="text-lg font-bold text-white mt-1">
                         Буст всех игр
                       </h2>
                     </div>
-                    <div className="w-10 h-10 rounded-xl bg-[#2563EB]/15 border border-[#2563EB]/40 flex items-center justify-center text-[#3B82F6] shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#D97706]/20 border border-[#D97706]/50 flex items-center justify-center text-[#FBBF24] shrink-0">
                       <Gamepad2 className="w-5 h-5" />
                     </div>
                   </div>
-                  <p className="text-xs text-slate-400 leading-relaxed my-2.5">
+                  <p className="text-xs text-slate-200 leading-relaxed my-2.5">
                     Авто-буст при запуске игр, Anti-Lag Guard (пауза Windows Update на время матча), питание ПК/Ноутбук, GameDVR Off и приоритет над Steam/Discord.
                   </p>
                   <div className="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs font-mono">
-                    <span className="text-slate-300 truncate">
+                    <span className="text-amber-200 truncate">
                       Авто-буст: {autoBoostEnabled ? 'Вкл' : 'Выкл'} · Anti-Lag: {antiLagGuardEnabled ? 'Вкл' : 'Выкл'}
                     </span>
-                    <span className="text-[#3B82F6] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                    <span className="text-[#FBBF24] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
                       <span>Открыть</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </span>
@@ -1169,31 +1175,31 @@ jobs:
 
                 <button
                   onClick={() => setActiveNav('network')}
-                  className="group text-left glass-panel hover:border-[#2563EB]/60 rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
+                  className="group text-left bg-[#0A1D24]/85 border border-[#0891B2]/55 hover:border-[#22D3EE] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <span className="text-[11px] font-mono font-bold text-[#10B981] uppercase tracking-wider">
-                        Раздел 03
+                      <span className="text-[11px] font-mono font-bold text-[#67E8F9] uppercase tracking-wider">
+                        Раздел 03 · Сеть и пинг
                       </span>
                       <h2 className="text-lg font-bold text-white mt-1">
                         Буст сети и пинга
                       </h2>
                     </div>
-                    <div className="w-10 h-10 rounded-xl bg-[#10B981]/15 border border-[#10B981]/40 flex items-center justify-center text-[#10B981] shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#0891B2]/20 border border-[#0891B2]/50 flex items-center justify-center text-[#22D3EE] shrink-0">
                       <Globe className="w-5 h-5" />
                     </div>
                   </div>
-                  <p className="text-xs text-slate-400 leading-relaxed my-2.5">
+                  <p className="text-xs text-slate-200 leading-relaxed my-2.5">
                     Замеры пинга и джиттера «До / После», DNS-переключатель (1.1.1.1 / 8.8.8.8), TCPNoDelay, QoS DSCP 46 и аварийный сброс Winsock.
                   </p>
                   <div className="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs font-mono tabular-nums">
-                    <span className="text-slate-300 truncate">
+                    <span className="text-cyan-200 truncate">
                       {network.statusRating === 'untested'
                         ? 'Ожидание замера'
                         : `${network.avgPing} ms · Jitter ±${network.jitter} ms · DNS: ${activeDnsPreset}`}
                     </span>
-                    <span className="text-[#10B981] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                    <span className="text-[#22D3EE] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
                       <span>Открыть</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </span>
@@ -1202,29 +1208,29 @@ jobs:
 
                 <button
                   onClick={() => setActiveNav('pc')}
-                  className="group text-left glass-panel hover:border-[#2563EB]/60 rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
+                  className="group text-left bg-[#17112B]/85 border border-[#7C3AED]/55 hover:border-[#A78BFA] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <span className="text-[11px] font-mono font-bold text-[#10B981] uppercase tracking-wider">
-                        Раздел 04
+                      <span className="text-[11px] font-mono font-bold text-[#C4B5FD] uppercase tracking-wider">
+                        Раздел 04 · Система и BIOS
                       </span>
                       <h2 className="text-lg font-bold text-white mt-1">
                         Полная оптимизация ПК
                       </h2>
                     </div>
-                    <div className="w-10 h-10 rounded-xl bg-[#10B981]/15 border border-[#10B981]/40 flex items-center justify-center text-[#10B981] shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#7C3AED]/20 border border-[#7C3AED]/50 flex items-center justify-center text-[#C4B5FD] shrink-0">
                       <Zap className="w-5 h-5" />
                     </div>
                   </div>
-                  <p className="text-xs text-slate-400 leading-relaxed my-2.5">
+                  <p className="text-xs text-slate-200 leading-relaxed my-2.5">
                     Раздельная точка восстановления Windows и шаги оптимизации, диагностика WMI/BIOS, датчики температур, Чистый старт и центр девайсов (VID/winget).
                   </p>
                   <div className="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs font-mono">
-                    <span className="text-slate-300 truncate">
+                    <span className="text-violet-200 truncate">
                       {specs.ramChannelMode || 'WMI/BIOS'} · Бэкап + Откат
                     </span>
-                    <span className="text-[#10B981] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                    <span className="text-[#C4B5FD] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
                       <span>Открыть</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </span>

@@ -55,19 +55,73 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const selectedPc = boundPcs.find((p) => p.id === selectedPcId) || boundPcs[0];
 
+  // Semantic colors strictly match the 4 workspace Hub cards & modules
   const navItems: {
     key: SidebarNavKey;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     badge?: string;
+    idleClass: string;
+    activeClass: string;
+    iconIdleClass: string;
   }[] = [
-    { key: 'overview', label: 'Обзор BoostLab', icon: LayoutDashboard },
-    { key: 'games', label: 'Буст всех игр', icon: Gamepad2 },
-    { key: 'cs2', label: 'Буст CS2 и FACEIT', icon: Target, badge: 'PRO' },
-    { key: 'network', label: 'Буст сети и пинга', icon: Globe },
-    { key: 'pc', label: 'Оптимизация ПК', icon: Zap },
-    { key: 'code', label: 'Сборка .EXE', icon: Code2 },
-    { key: 'scripts', label: 'Скачать для ПК', icon: Download },
+    {
+      key: 'overview',
+      label: 'Обзор BoostLab',
+      icon: LayoutDashboard,
+      idleClass: 'bg-[#0F1A30]/90 text-blue-200 border-[#1D4ED8]/50 hover:border-blue-400/70',
+      activeClass: 'bg-[#1E40AF] text-white border-[#60A5FA] shadow-md shadow-blue-950/60',
+      iconIdleClass: 'text-[#60A5FA]',
+    },
+    {
+      key: 'games',
+      label: '1. Буст всех игр',
+      icon: Gamepad2,
+      idleClass: 'bg-[#1E170A]/90 text-amber-200 border-[#B45309]/55 hover:border-amber-400/75',
+      activeClass: 'bg-[#78350F] text-white border-[#FBBF24] shadow-md shadow-amber-950/60',
+      iconIdleClass: 'text-[#FBBF24]',
+    },
+    {
+      key: 'cs2',
+      label: '2. Буст CS2 и FACEIT',
+      icon: Target,
+      badge: 'PRO',
+      idleClass: 'bg-[#220F14]/90 text-rose-200 border-[#B91C1C]/55 hover:border-rose-400/75',
+      activeClass: 'bg-[#7F1D1D] text-white border-[#F87171] shadow-md shadow-rose-950/60',
+      iconIdleClass: 'text-[#F87171]',
+    },
+    {
+      key: 'network',
+      label: '3. Буст сети и пинга',
+      icon: Globe,
+      idleClass: 'bg-[#0A1E26]/90 text-cyan-200 border-[#0E7490]/55 hover:border-cyan-400/75',
+      activeClass: 'bg-[#155E75] text-white border-[#22D3EE] shadow-md shadow-cyan-950/60',
+      iconIdleClass: 'text-[#22D3EE]',
+    },
+    {
+      key: 'pc',
+      label: '4. Оптимизация ПК',
+      icon: Zap,
+      idleClass: 'bg-[#19122D]/90 text-violet-200 border-[#6D28D9]/55 hover:border-violet-400/75',
+      activeClass: 'bg-[#5B21B6] text-white border-[#A78BFA] shadow-md shadow-violet-950/60',
+      iconIdleClass: 'text-[#C4B5FD]',
+    },
+    {
+      key: 'code',
+      label: 'Сборка .EXE (.NET 8)',
+      icon: Code2,
+      idleClass: 'bg-[#0B2422]/85 text-teal-200 border-[#0F766E]/55 hover:border-teal-400/75',
+      activeClass: 'bg-[#0F766E] text-white border-[#5EEAD4] shadow-md shadow-teal-950/60',
+      iconIdleClass: 'text-[#5EEAD4]',
+    },
+    {
+      key: 'scripts',
+      label: 'Скачать для ПК',
+      icon: Download,
+      idleClass: 'bg-[#0D241C]/85 text-emerald-200 border-[#059669]/55 hover:border-emerald-400/75',
+      activeClass: 'bg-[#047857] text-white border-[#34D399] shadow-md shadow-emerald-950/60',
+      iconIdleClass: 'text-[#34D399]',
+    },
   ];
 
   const handleNavClick = (key: SidebarNavKey) => {
@@ -76,8 +130,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const sidebarContent = (
-    <div className="h-full flex flex-col justify-between bg-[#131B2E]/85 backdrop-blur-xl border-r border-white/10 p-3.5 select-none">
-      <div className="space-y-4 overflow-y-auto pr-0.5">
+    <div className="h-full flex flex-col justify-between bg-[#111827]/95 backdrop-blur-xl border-r border-white/10 p-3.5 select-none">
+      <div className="space-y-3.5 overflow-y-auto pr-0.5">
         {/* Top Brand Logo */}
         <div className="flex items-center justify-between px-1 pt-0.5">
           <div className="flex items-center gap-2.5">
@@ -104,18 +158,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        {/* Account Block (Google OAuth + Bound PC Selector) */}
-        <div className="rounded-xl bg-[#0B0F19]/75 border border-white/10 p-3 space-y-2.5">
+        {/* Account Block (Google OAuth + Register + Remember Me/Password) */}
+        <div className="rounded-xl bg-[#0B0F19]/85 border border-[#2563EB]/45 p-3 space-y-2.5">
           {!googleUser ? (
             <button
               onClick={onOpenGoogleAuth}
-              className="w-full py-2.5 px-3 rounded-xl bg-white/95 hover:bg-white text-slate-900 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+              className="w-full py-2.5 px-3 rounded-xl bg-[#2563EB] hover:bg-blue-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm border border-blue-400/50"
             >
-              <GoogleLogoSvg className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap">Войти через Google</span>
+              <GoogleLogoSvg className="w-4 h-4 shrink-0 bg-white rounded-full p-0.5" />
+              <span className="whitespace-nowrap">Войти / Регистрация (Google)</span>
             </button>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
@@ -125,38 +179,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {googleUser.avatarInitials}
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-100 truncate">
-                      {googleUser.name}
+                    <div className="text-xs font-bold text-white break-words">
+                      {googleUser.name} · <span className="text-[#60A5FA]">{googleUser.provider || 'Google'}</span>
                     </div>
-                    <div className="text-[10px] text-[#10B981] font-mono truncate">
-                      Google Sync · Онлайн
+                    <div className="text-[10.5px] text-[#34D399] font-mono break-all">
+                      {googleUser.email}
                     </div>
                   </div>
                 </div>
                 <button
                   onClick={onSignOut}
                   title="Выйти из аккаунта"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                  className="p-1.5 rounded-lg text-rose-300 hover:text-rose-200 hover:bg-rose-950/40 transition-colors cursor-pointer shrink-0"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                 </button>
               </div>
+              <button
+                onClick={onOpenGoogleAuth}
+                className="w-full py-1.5 px-2.5 rounded-lg bg-[#172554]/80 hover:bg-[#1E3A8A] border border-blue-400/35 text-[11px] font-semibold text-blue-200 cursor-pointer transition-colors"
+              >
+                👤 Сменить аккаунт / Настройки входа
+              </button>
             </div>
           )}
 
-          {/* Bound PC Dropdown Selector (Available always so user can switch rigs or sync after login) */}
-          <div className="space-y-1.5 pt-1 border-t border-white/10">
+          {/* Bound PC Selector & Full Unclipped Hardware Specs */}
+          <div className="space-y-1.5 pt-2 border-t border-white/10">
             <label className="text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center justify-between">
-              <span>Привязанный ПК</span>
-              <span className={selectedPc?.online ? 'text-[#10B981]' : 'text-slate-500'}>
-                {selectedPc?.online ? 'Онлайн' : 'Офлайн'}
+              <span>Ваше устройство</span>
+              <span className={selectedPc?.online ? 'text-[#10B981] font-bold' : 'text-slate-500'}>
+                {selectedPc?.online ? '● Онлайн' : 'Офлайн'}
               </span>
             </label>
             <div className="relative">
               <select
                 value={selectedPcId}
                 onChange={(e) => onSelectPc(e.target.value)}
-                className="w-full appearance-none rounded-lg bg-[#131B2E] border border-white/10 hover:border-[#2563EB]/60 text-xs font-semibold text-slate-100 pl-2.5 pr-7 py-2 focus:outline-none focus:border-[#2563EB] cursor-pointer"
+                className="w-full appearance-none rounded-lg bg-[#131B2E] border border-white/15 hover:border-[#2563EB]/60 text-xs font-semibold text-white pl-2.5 pr-7 py-2 focus:outline-none focus:border-[#2563EB] cursor-pointer"
               >
                 {boundPcs.map((pc) => (
                   <option key={pc.id} value={pc.id} className="bg-[#0B0F19] text-slate-100">
@@ -167,30 +227,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
             </div>
 
-            {/* Hardware Spec Mini-Strip */}
+            {/* Full Hardware Spec Strip — NO truncation */}
             {selectedPc && (
-              <div className="rounded-lg bg-[#131B2E]/65 border border-white/10 p-2 space-y-1 text-[10.5px] font-mono">
-                <div className="flex items-center gap-1.5 text-slate-200 truncate" title={selectedPc.cpu}>
+              <div className="rounded-lg bg-[#131B2E]/85 border border-white/10 p-2.5 space-y-1.5 text-[11px] font-mono leading-snug">
+                <div className="flex items-start gap-1.5 text-slate-100 break-words">
                   {selectedPc.isLaptop ? (
-                    <Laptop className="w-3 h-3 text-[#2563EB] shrink-0" />
+                    <Laptop className="w-3.5 h-3.5 text-[#60A5FA] shrink-0 mt-0.5" />
                   ) : (
-                    <Monitor className="w-3 h-3 text-[#2563EB] shrink-0" />
+                    <Monitor className="w-3.5 h-3.5 text-[#60A5FA] shrink-0 mt-0.5" />
                   )}
-                  <span className="truncate">{selectedPc.cpu}</span>
+                  <span className="break-words">{selectedPc.cpu}</span>
                 </div>
-                <div className="text-slate-400 truncate" title={selectedPc.gpu}>
-                  GPU: <span className="text-slate-200">{selectedPc.gpu}</span>
+                <div className="text-slate-400 break-words">
+                  GPU: <span className="text-blue-200">{selectedPc.gpu}</span>
                 </div>
-                <div className="text-slate-400 truncate" title={selectedPc.ram}>
-                  RAM: <span className="text-[#10B981]">{selectedPc.ram}</span>
+                <div className="text-slate-400 break-words">
+                  RAM: <span className="text-[#34D399] font-semibold">{selectedPc.ram}</span>
                 </div>
               </div>
             )}
           </div>
         </div>
 
-        {/* Vertical Navigation */}
-        <nav className="space-y-1" aria-label="Разделы BoostLab">
+        {/* Vertical Navigation — Semantic Colors Matching Cards */}
+        <nav className="space-y-1.5" aria-label="Разделы BoostLab">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeNav === item.key;
@@ -198,26 +258,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 key={item.key}
                 onClick={() => handleNavClick(item.key)}
-                className={`w-full px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                  isActive
-                    ? 'bg-[#2563EB] text-white shadow-md shadow-[#2563EB]/25 border border-blue-400/30'
-                    : 'text-slate-300 hover:text-white hover:bg-white/5 border border-transparent'
+                className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer border ${
+                  isActive ? item.activeClass : item.idleClass
                 }`}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
+                <span className="flex items-center gap-2.5 min-w-0 text-left">
                   <Icon
                     className={`w-4 h-4 shrink-0 ${
-                      isActive ? 'text-white' : 'text-slate-400'
+                      isActive ? 'text-white' : item.iconIdleClass
                     }`}
                   />
-                  <span className="truncate">{item.label}</span>
+                  <span>{item.label}</span>
                 </span>
                 {item.badge && (
                   <span
-                    className={`text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                    className={`text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded shrink-0 ${
                       isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#10B981]/15 text-[#10B981]'
+                        ? 'bg-white/25 text-white'
+                        : 'bg-[#10B981]/20 text-[#34D399]'
                     }`}
                   >
                     {item.badge}
@@ -236,10 +294,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onCloseMobile();
             onOpenSettings();
           }}
-          className="w-full px-3 py-2.5 rounded-xl bg-[#0B0F19]/65 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 flex items-center justify-between transition-all cursor-pointer"
+          className="w-full px-3 py-2.5 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 border border-white/15 text-xs font-semibold text-slate-200 flex items-center justify-between transition-all cursor-pointer"
         >
           <span className="flex items-center gap-2.5">
-            <Settings className="w-4 h-4 text-slate-400" />
+            <Settings className="w-4 h-4 text-slate-300" />
             <span>Настройки</span>
           </span>
           <span className="text-[10px] font-mono text-slate-400">WMI · GitHub</span>
@@ -250,8 +308,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Fixed Sidebar */}
-      <aside className="hidden lg:block w-[272px] shrink-0 sticky top-0 h-screen">
+      {/* Desktop Wide Fixed Sidebar */}
+      <aside className="hidden lg:block w-[320px] shrink-0 sticky top-0 h-screen">
         {sidebarContent}
       </aside>
 
@@ -262,7 +320,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="fixed inset-0 bg-black/70 backdrop-blur-xs"
             onClick={onCloseMobile}
           />
-          <aside className="relative z-10 w-[280px] max-w-[85vw] h-full">
+          <aside className="relative z-10 w-[320px] max-w-[90vw] h-full">
             {sidebarContent}
           </aside>
         </div>

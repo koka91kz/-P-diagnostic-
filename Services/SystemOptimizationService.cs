@@ -230,31 +230,34 @@ namespace CS2CompReady.Services
 
         public void ApplyPowerPlanAndUnparkCores(bool isLaptop = false, bool capLaptop99 = false)
         {
-            if (!isLaptop)
+            try
             {
-                // На стационарном ПК разблокируем «Максимальную производительность» без ограничения в 99%
-                RunProcess("powercfg.exe", "-duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61");
-                RunProcess("powercfg.exe", "-setactive e9a42b02-d5df-448d-aa00-03f14749eb61");
-                RunProcess("powercfg.exe", "-setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
-                RunProcess("powercfg.exe", "-setactive SCHEME_MIN");
-                RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100");
-                RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMAXCORES 100");
-                RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 100");
-                RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100");
-                RunProcess("powercfg.exe", "-setactive SCHEME_CURRENT");
+                if (!isLaptop)
+                {
+                    // Активируем существующую Максимальную / Высокую производительность без плодящихся дубликатов схемы
+                    string cmd =
+                        "powercfg /setactive e9a42b02-d5df-448d-aa00-03f14749eb61 >nul 2>&1 || powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c >nul 2>&1 || powercfg /setactive SCHEME_MIN >nul 2>&1 & " +
+                        "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100 >nul 2>&1 & " +
+                        "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMAXCORES 100 >nul 2>&1 & " +
+                        "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 100 >nul 2>&1 & " +
+                        "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100 >nul 2>&1 & " +
+                        "powercfg /setactive SCHEME_CURRENT >nul 2>&1";
+                    RunProcess("cmd.exe", $"/c \"{cmd}\"");
+                }
+                else
+                {
+                    int maxCap = capLaptop99 ? 99 : 100;
+                    string cmd =
+                        "powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c >nul 2>&1 || powercfg /setactive SCHEME_MIN >nul 2>&1 & " +
+                        "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100 >nul 2>&1 & " +
+                        "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMAXCORES 100 >nul 2>&1 & " +
+                        $"powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX {maxCap} >nul 2>&1 & " +
+                        $"powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX {maxCap} >nul 2>&1 & " +
+                        "powercfg /setactive SCHEME_CURRENT >nul 2>&1";
+                    RunProcess("cmd.exe", $"/c \"{cmd}\"");
+                }
             }
-            else
-            {
-                // На ноутбуке активируем высокую производительность с опциональной защитой от троттлинга (99%)
-                RunProcess("powercfg.exe", "-setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
-                RunProcess("powercfg.exe", "-setactive SCHEME_MIN");
-                RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100");
-                RunProcess("powercfg.exe", "-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMAXCORES 100");
-                int maxCap = capLaptop99 ? 99 : 100;
-                RunProcess("powercfg.exe", $"-setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX {maxCap}");
-                RunProcess("powercfg.exe", $"-setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX {maxCap}");
-                RunProcess("powercfg.exe", "-setactive SCHEME_CURRENT");
-            }
+            catch { }
         }
 
         public void FixAllDetectedDefects(bool hasBasicGpuDriver)
@@ -262,7 +265,7 @@ namespace CS2CompReady.Services
             BoostPcForGaming(hasBasicGpuDriver);
         }
 
-        public PcBoostResult BoostPcForGaming(bool hasBasicGpuDriver = false)
+        public PcBoostResult BoostPcForGaming(bool hasBasicGpuDriver = false, bool cleanStandbyRam = true)
         {
             var res = new PcBoostResult();
 
@@ -299,8 +302,8 @@ namespace CS2CompReady.Services
             var (_, _, ulpsLogs) = DisableAmdUlpsIfPresent();
             res.AppliedTweaks.AddRange(ulpsLogs);
 
-            // Standby RAM очищаем только если CS2 сейчас НЕ запущена, чтобы не вызвать фризы при подгрузке карты
-            if (!IsProcessRunning("cs2"))
+            // Standby RAM очищаем только при общей оптимизации ПК и когда CS2 НЕ стартует прямо сейчас
+            if (cleanStandbyRam && !IsProcessRunning("cs2"))
             {
                 CleanMemoryStandbyList(Array.Empty<string>());
                 res.AppliedTweaks.Add("Очищен Standby List ОЗУ (без закрытия программ и без влияния на запущенную игру)");
@@ -694,61 +697,73 @@ namespace CS2CompReady.Services
             return fallbacks.FirstOrDefault(File.Exists);
         }
 
-        public async Task<(bool Ready, string StatusMessage)> EnsureSteamReadyForLaunchAsync(Action<string>? log = null)
+        public (bool Started, string MethodNote) LaunchSteamAppNonElevated(string appId = "730", Action<string>? log = null)
         {
-            if (IsProcessRunning("steam"))
-            {
-                log?.Invoke("✓ Steam уже запущен — запускаем CS2 напрямую без перезапуска клиента (VAC/steamservice сохранены).");
-                return (true, "Steam уже активен");
-            }
+            string cleanId = string.IsNullOrWhiteSpace(appId) ? "730" : appId.Trim();
+            string steamUrl = $"steam://rungameid/{cleanId}";
 
-            string? steamExe = ResolveSteamExePath();
-            if (string.IsNullOrWhiteSpace(steamExe) || !File.Exists(steamExe))
-            {
-                log?.Invoke("⚠ steam.exe не найден — пробуем запустить через протокол steam://rungameid/730.");
-                return (false, "steam.exe не найден, используем системный протокол steam://");
-            }
-
+            // Возвращаем нормальный приоритет steamwebhelper, если он был снижен — иначе окно "Запуск игры" в Steam подвисает
             try
             {
-                log?.Invoke($"⏳ Steam не запущен — запускаем {steamExe} -silent и ждём инициализации служб Steam/VAC...");
-                using var p = Process.Start(new ProcessStartInfo
+                var helpers = Process.GetProcessesByName("steamwebhelper");
+                foreach (var hp in helpers)
                 {
-                    FileName = steamExe,
-                    Arguments = "-silent",
-                    UseShellExecute = true
-                });
-
-                bool steamAlive = false;
-                for (int i = 0; i < 24; i++) // до 12 секунд асинхронно
-                {
-                    await Task.Delay(500);
-                    if (IsProcessRunning("steam"))
+                    try
                     {
-                        steamAlive = true;
-                        break;
+                        if (hp.PriorityClass != ProcessPriorityClass.Normal)
+                            hp.PriorityClass = ProcessPriorityClass.Normal;
                     }
+                    catch { }
+                    finally { hp.Dispose(); }
                 }
+            }
+            catch { }
 
-                if (steamAlive)
+            // Если Steam уже запущен с правами обычного пользователя — запускаем через explorer.exe (Medium Integrity),
+            // чтобы не пересекать границу UIPI и не передавать права Администратора в Steam / steamwebhelper / CS2.
+            try
+            {
+                string explorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                if (File.Exists(explorerPath))
                 {
-                    // Даём IPC/VAC и steamwebhelper 2 секунды на инициализацию перед передачей steam://rungameid/730
-                    for (int i = 0; i < 6; i++)
+                    Process.Start(new ProcessStartInfo
                     {
-                        if (IsProcessRunning("steamwebhelper")) break;
-                        await Task.Delay(500);
-                    }
-                    await Task.Delay(1200);
-                    log?.Invoke("✓ Клиент Steam инициализирован и готов к запуску CS2 с 1-го раза.");
-                    return (true, "Steam запущен и готов");
+                        FileName = explorerPath,
+                        Arguments = steamUrl,
+                        UseShellExecute = false
+                    });
+                    log?.Invoke($"✓ Запуск {steamUrl} мгновенно передан в Steam через Explorer (без UAC/Admin задержек).");
+                    return (true, $"Запуск {steamUrl} через Explorer");
                 }
             }
             catch (Exception ex)
             {
-                log?.Invoke($"⚠ Ошибка предварительного запуска Steam: {ex.Message}");
+                log?.Invoke($"⚠ Explorer launcher: {ex.Message}");
             }
 
-            return (false, "Передаём запуск через steam://rungameid/730");
+            try
+            {
+                Process.Start(new ProcessStartInfo { FileName = steamUrl, UseShellExecute = true });
+                return (true, $"Запуск через протокол {steamUrl}");
+            }
+            catch (Exception ex)
+            {
+                log?.Invoke($"⚠ Ошибка запуска Steam: {ex.Message}");
+                return (false, ex.Message);
+            }
+        }
+
+        public async Task<(bool Ready, string StatusMessage)> EnsureSteamReadyForLaunchAsync(Action<string>? log = null)
+        {
+            if (IsProcessRunning("steam"))
+            {
+                log?.Invoke("✓ Steam уже запущен — запускаем игру мгновенно через Explorer без перезапуска клиента.");
+                return (true, "Steam уже активен");
+            }
+
+            log?.Invoke("⏳ Steam не запущен — передаём запуск в не-привилегированную среду Windows...");
+            await Task.CompletedTask;
+            return (true, "Готово к запуску через Steam");
         }
 
         public async Task<(bool Success, string Message)> CleanSteamWebCacheSafelyAsync(Action<string>? log = null)

@@ -369,9 +369,8 @@ namespace CS2CompReady.Windows
                         AppendLog("✓ Схема питания переведена на Максимальную производительность, парковка ядер отключена (100%).");
                     }
 
-                    // 4. Временные файлы %TEMP% и Standby RAM (не трогаем кэш драйверов DXCache перед холодным стартом CS2, чтобы не задерживать запуск)
-                    _optService.CleanMemoryStandbyList(new System.Collections.Generic.List<string>());
-                    AppendLog("✓ Кэш ОЗУ Standby List очищен без конфликтов с DXCache при холодном старте игры.");
+                    // 4. Кэш ОЗУ (Standby List) и DXCache НЕ трогаем перед стартом CS2, чтобы карта и текстуры грузились из RAM мгновенно
+                    AppendLog("✓ Файловый кэш ОЗУ и шейдеры сохранены для максимально быстрого запуска CS2.");
 
                     // 5. MMCSS, мышь 1:1, GameDVR off, GPU High Performance + удаление сбойных IFEO/AppCompatFlags
                     if (_chkRawInput.IsChecked == true)
@@ -389,19 +388,14 @@ namespace CS2CompReady.Windows
                 AppendLog("\n[OK] Система готова (конфиги сгенерированы, бэкап сохранён, сбойные ключи запуска очищены).");
                 _onLog($"[Smart Auto-Boost] Успешно выполнено для класса {tier}. Запуск CS2...");
 
-                // Автоматическая проверка готовности Steam и запуск CS2
-                AppendLog("\n⏳ Проверка готовности Steam и запуск Counter-Strike 2...");
-                await _optService.EnsureSteamReadyForLaunchAsync(msg => AppendLog(msg));
-                await Task.Delay(700);
-
-                try
+                var (started, note) = _optService.LaunchSteamAppNonElevated("730", msg => AppendLog(msg));
+                if (started)
                 {
-                    Process.Start(new ProcessStartInfo { FileName = "steam://rungameid/730", UseShellExecute = true });
-                    AppendLog("✓ Команда запуска Counter-Strike 2 передана в Steam!");
+                    AppendLog($"✓ Команда запуска Counter-Strike 2 мгновенно передана в Steam ({note})!");
                 }
-                catch (Exception ex)
+                else
                 {
-                    AppendLog($"⚠ Не удалось запустить Steam автоматически: {ex.Message}. Запустите CS2 вручную.");
+                    AppendLog($"⚠ Не удалось запустить Steam автоматически ({note}). Запустите CS2 вручную.");
                 }
             }
             catch (Exception ex)

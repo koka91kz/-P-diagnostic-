@@ -25,6 +25,8 @@ namespace CS2CompReady
         private readonly SelfUpdateService _updateService = new();
         private readonly Cs2ConfigService _cs2ConfigService = new();
         private readonly GameAutoBoostService _autoBoostService = new();
+        private readonly AccountAuthService _authService = new();
+        private SavedUserAccount? _currentAccount;
 
         private HardwareSpecsResult? _lastSpecs;
         private NetworkJitterResult? _beforeNetwork;
@@ -99,6 +101,13 @@ namespace CS2CompReady
                 async () => await RunPreMatchCleanAsync(showDialog: true),
                 async () => await EnableThermalProtectionFromTrayAsync(),
                 () => PerformFullExit(restoreBackgroundGuards: true));
+
+            var autoUser = _authService.GetAutoLoginAccount();
+            ApplyAccountToUi(autoUser);
+            if (autoUser != null)
+            {
+                AppendLog($"[Account] Автовход (Запомнить меня): {autoUser.DisplayName} ({autoUser.Email}).");
+            }
 
             await RunInitialDiagnosticsAsync();
         }
@@ -221,8 +230,48 @@ namespace CS2CompReady
             _ = PrefetchLatestReleaseInfoAsync();
         }
 
+        private void ApplyAccountToUi(SavedUserAccount? acc)
+        {
+            _currentAccount = acc;
+            if (AccountSignedOutPanel == null || AccountSignedInPanel == null) return;
+
+            if (acc == null)
+            {
+                AccountSignedOutPanel.Visibility = Visibility.Visible;
+                AccountSignedInPanel.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                AccountSignedOutPanel.Visibility = Visibility.Collapsed;
+                AccountSignedInPanel.Visibility = Visibility.Visible;
+                TxtAccountInitials.Text = string.IsNullOrWhiteSpace(acc.AvatarInitials) ? "BL" : acc.AvatarInitials;
+                TxtAccountName.Text = $"{acc.DisplayName} · {acc.Provider}";
+                TxtAccountEmail.Text = acc.Email;
+            }
+        }
+
+        private void BtnOpenAccountAuth_Click(object sender, RoutedEventArgs e)
+        {
+            var win = new AccountAuthWindow(_authService, acc =>
+            {
+                ApplyAccountToUi(acc);
+                AppendLog($"[Account] Выполнен вход: {acc.DisplayName} ({acc.Email}, {acc.Provider}).");
+            })
+            {
+                Owner = this
+            };
+            win.ShowDialog();
+        }
+
+        private void BtnSignOutAccount_Click(object sender, RoutedEventArgs e)
+        {
+            _authService.SignOut();
+            ApplyAccountToUi(null);
+            AppendLog("[Account] Выход из аккаунта выполнен (сохранённые данные остались в защищённом хранилище).");
+        }
+
         // =========================================================================
-        // НАВИГАЦИЯ BOOSTLAB (ЛЕВЫЙ САЙДБАР <-> РАБОЧАЯ ПАНЕЛЬ)
+        // НАВИГАЦИЯ BOOSTLAB (ЛЕВЫЙ САЙДБАР <-> РАБОЧАЯ ПАНЕЛЬ, ЕДИНЫЕ ЦВЕТА)
         // =========================================================================
         private void SwitchSection(int section)
         {
@@ -235,20 +284,35 @@ namespace CS2CompReady
             PanelNetworkPing.Visibility = section == 3 ? Visibility.Visible : Visibility.Collapsed;
             PanelPcOptimize.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
 
-            UpdateSectionTabHighlight(BtnBackToGrid, section == 0);
-            UpdateSectionTabHighlight(NavTabGames, section == 1);
-            UpdateSectionTabHighlight(NavTabCs2, section == 2);
-            UpdateSectionTabHighlight(NavTabNet, section == 3);
-            UpdateSectionTabHighlight(NavTabPc, section == 4);
+            // Цвет каждой кнопки в меню совпадает с цветом соответствующей карточки справа!
+            UpdateSectionTabHighlight(BtnBackToGrid, section == 0,
+                activeBg: Color.FromRgb(0x1E, 0x40, 0xAF), activeBorder: Color.FromRgb(0x60, 0xA5, 0xFA),
+                idleBg: Color.FromRgb(0x0F, 0x1A, 0x30), idleBorder: Color.FromRgb(0x1D, 0x4E, 0xD8), idleFg: Color.FromRgb(0x93, 0xC5, 0xFD));
+
+            UpdateSectionTabHighlight(NavTabGames, section == 1,
+                activeBg: Color.FromRgb(0x45, 0x26, 0x06), activeBorder: Color.FromRgb(0xFB, 0xBF, 0x24),
+                idleBg: Color.FromRgb(0x1E, 0x17, 0x0A), idleBorder: Color.FromRgb(0xB4, 0x53, 0x09), idleFg: Color.FromRgb(0xFC, 0xD3, 0x4D));
+
+            UpdateSectionTabHighlight(NavTabCs2, section == 2,
+                activeBg: Color.FromRgb(0x4C, 0x11, 0x1C), activeBorder: Color.FromRgb(0xF8, 0x71, 0x71),
+                idleBg: Color.FromRgb(0x22, 0x0F, 0x14), idleBorder: Color.FromRgb(0xB9, 0x1C, 0x1C), idleFg: Color.FromRgb(0xFC, 0xA5, 0xA5));
+
+            UpdateSectionTabHighlight(NavTabNet, section == 3,
+                activeBg: Color.FromRgb(0x0B, 0x3B, 0x4B), activeBorder: Color.FromRgb(0x22, 0xD3, 0xEE),
+                idleBg: Color.FromRgb(0x0A, 0x1E, 0x26), idleBorder: Color.FromRgb(0x0E, 0x74, 0x90), idleFg: Color.FromRgb(0x67, 0xE8, 0xF9));
+
+            UpdateSectionTabHighlight(NavTabPc, section == 4,
+                activeBg: Color.FromRgb(0x34, 0x1D, 0x63), activeBorder: Color.FromRgb(0xA7, 0x8B, 0xFA),
+                idleBg: Color.FromRgb(0x19, 0x12, 0x2D), idleBorder: Color.FromRgb(0x6D, 0x28, 0xD9), idleFg: Color.FromRgb(0xDD, 0xD6, 0xFE));
         }
 
-        private static void UpdateSectionTabHighlight(Button btn, bool active)
+        private static void UpdateSectionTabHighlight(Button btn, bool active, Color activeBg, Color activeBorder, Color idleBg, Color idleBorder, Color idleFg)
         {
-            btn.Background = new SolidColorBrush(active ? Color.FromRgb(0x25, 0x63, 0xEB) : Color.FromRgb(0x0F, 0x16, 0x27));
-            btn.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromRgb(0xCB, 0xD5, 0xE1));
+            btn.Background = new SolidColorBrush(active ? activeBg : idleBg);
+            btn.Foreground = new SolidColorBrush(active ? Colors.White : idleFg);
             btn.FontWeight = active ? FontWeights.Bold : FontWeights.SemiBold;
-            btn.BorderBrush = new SolidColorBrush(active ? Color.FromRgb(0x60, 0xA5, 0xFA) : Colors.Transparent);
-            btn.BorderThickness = new Thickness(active ? 1 : 0);
+            btn.BorderBrush = new SolidColorBrush(active ? activeBorder : idleBorder);
+            btn.BorderThickness = new Thickness(active ? 2 : 1);
         }
 
         private void BtnBackToGrid_Click(object sender, RoutedEventArgs e) => SwitchSection(0);
@@ -388,8 +452,44 @@ namespace CS2CompReady
             TxtAutoexecEditor.Text = _cs2ConfigService.AppendProCrosshairToAutoexec(TxtAutoexecEditor.Text, proKey);
             var preset = Cs2ConfigService.GetProCrosshairPresets().FirstOrDefault(p => p.Key.Equals(proKey, StringComparison.OrdinalIgnoreCase));
             string label = preset?.PlayerName ?? proKey;
-            TxtSelectedCrosshairNote.Text = $"✓ Вставлен прицел {label} + viewmodel_fov 68 в autoexec.cfg ({preset?.Description})";
-            AppendLog($"[autoexec.cfg] Добавлен прицел {label} и viewmodel_fov 68.");
+            TxtSelectedCrosshairNote.Text = preset != null
+                ? $"✓ Загружен полный конфиг {label}: {preset.DpiSensNote} · Видео: {preset.ResolutionNote} (прицел, sens, viewmodel, радар, звук)"
+                : $"✓ Вставлен конфиг {label} в autoexec.cfg";
+            AppendLog($"[autoexec.cfg] Загружен полный конфиг про-игрока {label} ({preset?.DpiSensNote}).");
+        }
+
+        private void BtnApplyProVideo_Click(object sender, RoutedEventArgs e)
+        {
+            string proKey = string.IsNullOrWhiteSpace(_selectedProCrosshairKey) ? "monesy" : _selectedProCrosshairKey;
+            var preset = Cs2ConfigService.GetProCrosshairPresets().FirstOrDefault(p => p.Key.Equals(proKey, StringComparison.OrdinalIgnoreCase))
+                         ?? Cs2ConfigService.GetProCrosshairPresets()[0];
+
+            string? localCfgDir = _cs2ConfigService.DetectActiveSteamUserLocalCfgDirectory();
+            if (string.IsNullOrWhiteSpace(localCfgDir))
+            {
+                MessageBox.Show(
+                    $"Не найдена папка userdata\\<ID>\\730\\local\\cfg Steam.\nЗапустите CS2 хотя бы один раз или убедитесь, что Steam установлен.",
+                    "Видео-конфиг ПРО",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                string videoContent = _cs2ConfigService.BuildProVideoTxt(preset.Key, _lastSpecs);
+                string savedPath = _cs2ConfigService.SaveCs2VideoWithBackup(localCfgDir, videoContent);
+                AppendLog($"[cs2_video.txt] Применены видео-настройки {preset.PlayerName} ({preset.ResolutionNote}) с бэкапом: {savedPath}");
+                MessageBox.Show(
+                    $"Видео-настройки про-игрока {preset.PlayerName} применены:\n• Разрешение: {preset.ResolutionNote}\n• Reflex Low Latency: On (MSAA 2x, AO Off)\n• Файл: {savedPath}\n\nПрежний cs2_video.txt сохранён в бэкап (кнопка «Вернуть бэкап»).",
+                    "Видео ПРО применено",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Ошибка записи cs2_video.txt:\n{ex.Message}", "Видео-конфиг ПРО", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         private void BtnExportCs2Profile_Click(object sender, RoutedEventArgs e)
@@ -571,28 +671,35 @@ namespace CS2CompReady
                     var (_, _, boostLogs) = _optService.BoostCs2ExeDirect();
                     list.AddRange(boostLogs);
 
-                    // 4. Питание, Standby RAM и MMCSS
+                    // 4. Питание и MMCSS (Standby RAM намеренно НЕ сбрасываем перед запуском CS2, чтобы не тормозить холодный старт с диска)
                     bool isLaptop = _lastSpecs?.IsLaptop == true || _lastSpecs?.HasBattery == true;
                     _optService.ApplyPowerPlanAndUnparkCores(isLaptop, capLaptop99: false);
                     _optService.ApplyMMCSSAndMouseTweaks();
-                    _optService.CleanMemoryStandbyList(Array.Empty<string>());
-                    list.Add("✓ Питание на максимуме, парковка ядер Off, Standby RAM очищен.");
+                    list.Add("✓ Питание на максимуме, парковка ядер Off, файловый кэш ОЗУ сохранён для быстрого старта CS2.");
 
                     return list;
                 });
 
                 foreach (var l in logs) AppendLog(l);
-                _lastSpecs = await _diagService.GetHardwareSpecsAsync();
-                ApplySpecsToUi(_lastSpecs);
                 LoadCs2EditorDefaults();
 
-                BtnBoostCs2Direct.Content = "⏳ Проверка готовности Steam...";
-                await _optService.EnsureSteamReadyForLaunchAsync(msg => Dispatcher.Invoke(() => AppendLog(msg)));
+                BtnBoostCs2Direct.Content = "✓ Запуск Counter-Strike 2...";
+                _optService.LaunchSteamAppNonElevated("730", msg => AppendLog($"[Smart Auto-Boost] {msg}"));
 
-                BtnBoostCs2Direct.Content = "✓ Готово! Запуск Counter-Strike 2...";
-                AppendLog("[Smart Auto-Boost] Запуск CS2 через Steam (steam://rungameid/730)...");
-                await Task.Delay(800);
-                try { Process.Start(new ProcessStartInfo { FileName = "steam://rungameid/730", UseShellExecute = true }); } catch { }
+                // Обновляем телеметрию в фоне уже после передачи запуска в Steam
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var fresh = await _diagService.GetHardwareSpecsAsync();
+                        Dispatcher.Invoke(() =>
+                        {
+                            _lastSpecs = fresh;
+                            ApplySpecsToUi(fresh);
+                        });
+                    }
+                    catch { }
+                });
             }
             catch (Exception ex)
             {
@@ -1428,10 +1535,9 @@ namespace CS2CompReady
             ConsoleDrawerBorder.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        private async void BtnLaunchCS2AndExit_Click(object sender, RoutedEventArgs e)
+        private void BtnLaunchCS2AndExit_Click(object sender, RoutedEventArgs e)
         {
-            await _optService.EnsureSteamReadyForLaunchAsync(msg => Dispatcher.Invoke(() => AppendLog(msg)));
-            try { Process.Start(new ProcessStartInfo { FileName = "steam://rungameid/730", UseShellExecute = true }); } catch { }
+            _optService.LaunchSteamAppNonElevated("730", msg => AppendLog(msg));
             Hide();
             _trayService?.ShowHiddenToTrayNotice();
         }

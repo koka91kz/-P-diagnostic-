@@ -4,6 +4,9 @@ export interface GoogleUserAccount {
   email: string;
   avatarInitials: string;
   avatarColor: string;
+  provider?: 'Google' | 'BoostLab';
+  rememberMe?: boolean;
+  rememberPassword?: boolean;
 }
 
 export interface BoundPcDevice {

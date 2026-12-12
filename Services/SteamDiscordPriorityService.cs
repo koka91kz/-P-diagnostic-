@@ -209,31 +209,27 @@ namespace CS2CompReady.Services
                         catch { }
                     }
 
-                    // 2. Снижение приоритета фонового браузера Steam (steamwebhelper.exe) до BelowNormal (безопасно, без закрытия Steam)
+                    // 2. Возвращаем Normal-приоритет для steamwebhelper, чтобы окно запуска игр ("ЗАПУСК") в Steam не подвисало
+                    var helperProcs = Process.GetProcessesByName("steamwebhelper");
+                    try
+                    {
+                        foreach (var hp in helperProcs)
+                        {
+                            try
+                            {
+                                if (hp.PriorityClass != ProcessPriorityClass.Normal)
+                                    hp.PriorityClass = ProcessPriorityClass.Normal;
+                            }
+                            catch { }
+                        }
+                    }
+                    finally
+                    {
+                        foreach (var hp in helperProcs) hp.Dispose();
+                    }
                     if (throttleSteamWebHelper)
                     {
-                        var helperProcs = Process.GetProcessesByName("steamwebhelper");
-                        int count = 0;
-                        try
-                        {
-                            foreach (var hp in helperProcs)
-                            {
-                                try
-                                {
-                                    hp.PriorityClass = ProcessPriorityClass.BelowNormal;
-                                    count++;
-                                }
-                                catch { }
-                            }
-                        }
-                        finally
-                        {
-                            foreach (var hp in helperProcs) hp.Dispose();
-                        }
-                        if (count > 0)
-                        {
-                            logs.Add($"[Steam] Приоритет фонового браузера Steam ({count} процессов steamwebhelper) снижен до «BelowNormal» (без влияния на запуск CS2).");
-                        }
+                        logs.Add("[Steam] Приоритет steamwebhelper оставлен Normal — старт CS2 и интерфейс Steam работают без задержек.");
                     }
                 }
             }
