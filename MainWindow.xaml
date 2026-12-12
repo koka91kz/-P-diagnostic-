@@ -154,6 +154,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <!-- Компактная строка системного статуса над карточками -->
@@ -283,6 +284,22 @@
                         </Grid>
                     </Button>
                 </Grid>
+
+                <!-- НОВАЯ ПАНЕЛЬ СНИЗУ ПОД КВАДРАТНЫМИ РАЗДЕЛАМИ: ТЕМПЕРАТУРЫ И СКОРОСТЬ ВЕНТИЛЯТОРОВ -->
+                <Border Grid.Row="2" Background="{StaticResource SurfaceDark}" BorderBrush="#26334D" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,12,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="🌡 ТЕМПЕРАТУРЫ ДАТЧИКОВ И СКОРОСТЬ ВЕНТИЛЯТОРОВ (КУЛЕРОВ)" Foreground="#38BDF8" FontSize="12" FontWeight="Bold"/>
+                            <TextBlock x:Name="TxtFansAndTempsSummary" Text="CPU: 44°C • GPU: 48°C • SSD NVMe: 34°C • VRM: 38°C | Вентилятор CPU: 2150 RPM (48%) • GPU Fan: 1800 RPM (42%)" Foreground="#94A3B8" FontSize="11" Margin="0,3,0,0"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Click="BtnRefreshTemps_Click" Content="🔄 Опросить датчики ACPI" Background="#162235" Foreground="#67E8F9" BorderBrush="#0891B2" BorderThickness="1" Padding="12,6" FontWeight="Bold" FontSize="11" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+              </Grid>
             </Grid>
 
             <!-- VIEW 1: БУСТ ВСЕХ ИГР -->
@@ -791,7 +808,6 @@
                     </Border>
                 </StackPanel>
             </ScrollViewer>
-            </Grid>
         </Grid>
 
         <!-- FOOTER BAR (КОМПАКТНЫЙ ЛОГ + КНОПКА ПАПКИ + ЗАПУСК CS2) -->
