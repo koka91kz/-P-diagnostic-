@@ -1,12 +1,24 @@
 import React, { useState } from 'react';
 import { GoogleUserAccount } from '../types/boostlab';
-import { PRESET_GOOGLE_ACCOUNTS } from '../data/boostlabData';
-import { X, ShieldCheck, ArrowRight, Mail } from 'lucide-react';
+import { X, ShieldCheck, ArrowRight, Mail, Trash2 } from 'lucide-react';
 
 interface GoogleAuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSelectAccount: (account: GoogleUserAccount) => void;
+}
+
+const SAVED_ACCOUNTS_KEY = 'boostlab_saved_google_accounts_v1';
+
+function loadSavedAccounts(): GoogleUserAccount[] {
+  try {
+    const raw = localStorage.getItem(SAVED_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 export const GoogleLogoSvg: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -37,6 +49,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
 }) => {
   const [customEmail, setCustomEmail] = useState('');
   const [customName, setCustomName] = useState('');
+  const [savedAccounts, setSavedAccounts] = useState<GoogleUserAccount[]>(() => loadSavedAccounts());
 
   if (!isOpen) return null;
 
@@ -44,9 +57,10 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     e.preventDefault();
     const cleanEmail = customEmail.trim();
     if (!cleanEmail) return;
+    const normalizedEmail = cleanEmail.includes('@') ? cleanEmail : `${cleanEmail}@gmail.com`;
     const displayName =
       customName.trim() ||
-      cleanEmail
+      normalizedEmail
         .split('@')[0]
         .replace(/[._-]/g, ' ')
         .replace(/\b\w/g, (c) => c.toUpperCase());
@@ -56,16 +70,39 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
         ? `${words[0][0]}${words[1][0]}`.toUpperCase()
         : displayName.slice(0, 2).toUpperCase();
 
-    onSelectAccount({
-      id: `acc_custom_${Date.now()}`,
+    const account: GoogleUserAccount = {
+      id: `acc_${Date.now()}`,
       name: displayName,
-      email: cleanEmail.includes('@') ? cleanEmail : `${cleanEmail}@gmail.com`,
+      email: normalizedEmail,
       avatarInitials: initials || 'BL',
       avatarColor: '#2563EB',
-    });
+    };
+
+    const nextSaved = [
+      account,
+      ...savedAccounts.filter((a) => a.email.toLowerCase() !== normalizedEmail.toLowerCase()),
+    ].slice(0, 4);
+    setSavedAccounts(nextSaved);
+    try {
+      localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(nextSaved));
+    } catch {
+      // ignore storage errors
+    }
+
+    onSelectAccount(account);
     setCustomEmail('');
     setCustomName('');
     onClose();
+  };
+
+  const handleRemoveSaved = (email: string) => {
+    const next = savedAccounts.filter((a) => a.email !== email);
+    setSavedAccounts(next);
+    try {
+      localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
   };
 
   return (
@@ -92,47 +129,65 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="space-y-2">
-            <span className="text-[11px] font-medium text-slate-400 block">
-              Выберите аккаунт Google:
-            </span>
-            {PRESET_GOOGLE_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.id}
-                onClick={() => {
-                  onSelectAccount(acc);
-                  onClose();
-                }}
-                className="w-full p-3 rounded-xl bg-[#0B0F19]/75 hover:bg-[#2563EB]/15 border border-white/10 hover:border-[#2563EB]/60 flex items-center justify-between gap-3 transition-all cursor-pointer text-left group"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 border border-white/15"
-                    style={{ backgroundColor: acc.avatarColor }}
+          {savedAccounts.length > 0 && (
+            <div className="space-y-2">
+              <span className="text-[11px] font-medium text-slate-400 block">
+                Ваши сохранённые аккаунты:
+              </span>
+              {savedAccounts.map((acc) => (
+                <div
+                  key={acc.id}
+                  className="w-full p-3 rounded-xl bg-[#0B0F19]/75 hover:bg-[#2563EB]/15 border border-white/10 hover:border-[#2563EB]/60 flex items-center justify-between gap-2 transition-all group"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectAccount(acc);
+                      onClose();
+                    }}
+                    className="flex-1 flex items-center justify-between gap-3 min-w-0 text-left cursor-pointer"
                   >
-                    {acc.avatarInitials}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-100 truncate">{acc.name}</div>
-                    <div className="text-[11px] text-slate-400 truncate font-mono">{acc.email}</div>
-                  </div>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 border border-white/15"
+                        style={{ backgroundColor: acc.avatarColor }}
+                      >
+                        {acc.avatarInitials}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-100 truncate">{acc.name}</div>
+                        <div className="text-[11px] text-slate-400 truncate font-mono">{acc.email}</div>
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-[#2563EB] transition-colors shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveSaved(acc.email)}
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                    title="Удалить из списка"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-[#2563EB] transition-colors shrink-0" />
-              </button>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
 
-          <form onSubmit={handleCustomSubmit} className="pt-3 border-t border-white/10 space-y-2.5">
-            <span className="text-[11px] font-medium text-slate-400 flex items-center gap-1.5">
+          <form
+            onSubmit={handleCustomSubmit}
+            className={`${savedAccounts.length > 0 ? 'pt-3 border-t border-white/10' : ''} space-y-2.5`}
+          >
+            <span className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
               <Mail className="w-3.5 h-3.5 text-[#2563EB]" />
-              <span>Или введите другой Google-аккаунт:</span>
+              <span>Введите ваш Google-аккаунт:</span>
             </span>
             <input
               type="text"
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
-              placeholder="Имя (необязательно)"
-              className="w-full px-3 py-2 rounded-lg bg-[#0B0F19]/85 border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB]"
+              placeholder="Ваше имя или ник (необязательно)"
+              className="w-full px-3 py-2.5 rounded-lg bg-[#0B0F19]/85 border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB]"
             />
             <div className="flex gap-2">
               <input
@@ -141,11 +196,11 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
                 onChange={(e) => setCustomEmail(e.target.value)}
                 placeholder="name@gmail.com"
                 required
-                className="flex-1 px-3 py-2 rounded-lg bg-[#0B0F19]/85 border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB]"
+                className="flex-1 px-3 py-2.5 rounded-lg bg-[#0B0F19]/85 border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB]"
               />
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="px-4 py-2.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
                 Войти
               </button>

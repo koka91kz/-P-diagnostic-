@@ -2,25 +2,7 @@ import { HardwareSpecs } from '../types';
 import {
   BoostLabProfile,
   BoundPcDevice,
-  GoogleUserAccount,
 } from '../types/boostlab';
-
-export const PRESET_GOOGLE_ACCOUNTS: GoogleUserAccount[] = [
-  {
-    id: 'acc_pro_gamer',
-    name: 'Алексей Морозов',
-    email: 'a.morozov.cs2@gmail.com',
-    avatarInitials: 'АМ',
-    avatarColor: '#2563EB',
-  },
-  {
-    id: 'acc_faceit_lvl10',
-    name: 'Дмитрий «k1ng» Волков',
-    email: 'volkov.faceit@gmail.com',
-    avatarInitials: 'ДВ',
-    avatarColor: '#10B981',
-  },
-];
 
 export const DEFAULT_BOUND_PCS: BoundPcDevice[] = [
   {
