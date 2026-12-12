@@ -11,7 +11,7 @@ export const CSharpCodeExplorer: React.FC = () => {
   const [copiedBuildCmd, setCopiedBuildCmd] = useState(false);
   const [isZipping, setIsZipping] = useState(false);
 
-  const buildCommand = `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true -o ./publish`;
+  const buildCommand = `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=false -o ./publish`;
 
   const handleCopyFile = () => {
     navigator.clipboard.writeText(selectedFile.code);

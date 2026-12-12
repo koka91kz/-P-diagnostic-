@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Management;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace CS2CompReady.Services
@@ -44,14 +46,12 @@ namespace CS2CompReady.Services
     public class DriverStatusResult
     {
         public bool HasUpdates { get; set; }
+        public int UpdateCount { get; set; }
         public List<string> DeviceNames { get; set; } = new();
-        public dynamic? Updates { get; set; }
     }
 
     public class DriverUpdateService
     {
-        private dynamic? _cachedUpdates;
-
         public Task<List<DetectedDeviceInfo>> ScanAllDevicesAsync()
         {
             return Task.Run(() =>
@@ -63,8 +63,10 @@ namespace CS2CompReady.Services
                 {
                     using var searcher = new ManagementObjectSearcher(
                         "SELECT DeviceName, DeviceClass, Manufacturer, DriverVersion, DriverDate, HardWareID, DeviceID, InfName FROM Win32_PnPSignedDriver");
+                    using var results = searcher.Get();
 
-                    foreach (var obj in searcher.Get())
+                    foreach (ManagementBaseObject obj in results)
+                    using (obj)
                     {
                         string cls = obj["DeviceClass"]?.ToString() ?? "";
                         string name = obj["DeviceName"]?.ToString()?.Trim() ?? "";
@@ -124,7 +126,9 @@ namespace CS2CompReady.Services
                     // Дополнительно проверяем PnP-устройства с ошибками или без драйвера (ConfigManagerErrorCode != 0)
                     using var errSearcher = new ManagementObjectSearcher(
                         "SELECT Name, PNPClass, DeviceID, Manufacturer, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode != 0");
-                    foreach (var obj in errSearcher.Get())
+                    using var errResults = errSearcher.Get();
+                    foreach (ManagementBaseObject obj in errResults)
+                    using (obj)
                     {
                         string name = obj["Name"]?.ToString()?.Trim() ?? "Неизвестное устройство";
                         string devId = obj["DeviceID"]?.ToString() ?? "";
@@ -280,11 +284,45 @@ namespace CS2CompReady.Services
             return (fallback, fallbackLabel);
         }
 
+        private static Task<T> RunOnStaThreadAsync<T>(Func<T> func)
+        {
+            var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    tcs.SetResult(func());
+                }
+                catch (Exception ex)
+                {
+                    tcs.SetException(ex);
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.IsBackground = true;
+            thread.Start();
+            return tcs.Task;
+        }
+
+        private static void SafeReleaseCom(object? comObj)
+        {
+            try
+            {
+                if (comObj != null && Marshal.IsComObject(comObj))
+                    Marshal.FinalReleaseComObject(comObj);
+            }
+            catch { }
+        }
+
         public Task<DriverStatusResult> CheckDriversAsync()
         {
-            return Task.Run(() =>
+            return RunOnStaThreadAsync(() =>
             {
                 var res = new DriverStatusResult();
+                object? session = null;
+                object? searcher = null;
+                object? searchResult = null;
+                object? updates = null;
                 try
                 {
                     using (var p = Process.Start(new ProcessStartInfo("pnputil.exe", "/scan-devices")
@@ -299,25 +337,57 @@ namespace CS2CompReady.Services
                     Type? updateSessionType = Type.GetTypeFromProgID("Microsoft.Update.Session");
                     if (updateSessionType == null) return res;
 
-                    dynamic session = Activator.CreateInstance(updateSessionType)!;
-                    dynamic searcher = session.CreateUpdateSearcher();
-                    searcher.Online = true;
-                    searcher.ServerSelection = 2; // Windows Update Online
+                    session = Activator.CreateInstance(updateSessionType);
+                    if (session == null) return res;
 
-                    dynamic searchResult = searcher.Search("IsInstalled=0 and Type='Driver'");
-                    _cachedUpdates = searchResult.Updates;
+                    dynamic dSession = session;
+                    searcher = dSession.CreateUpdateSearcher();
+                    if (searcher == null) return res;
 
-                    for (int i = 0; i < searchResult.Updates.Count; i++)
+                    dynamic dSearcher = searcher;
+                    dSearcher.Online = true;
+                    dSearcher.ServerSelection = 2; // Windows Update Online
+
+                    searchResult = dSearcher.Search("IsInstalled=0 and Type='Driver'");
+                    if (searchResult == null) return res;
+
+                    dynamic dResult = searchResult;
+                    updates = dResult.Updates;
+                    if (updates == null) return res;
+
+                    dynamic dUpdates = updates;
+                    int count = (int)dUpdates.Count;
+                    for (int i = 0; i < count; i++)
                     {
-                        res.DeviceNames.Add((string)searchResult.Updates[i].Title);
+                        object? updItem = null;
+                        try
+                        {
+                            updItem = dUpdates[i];
+                            if (updItem != null)
+                            {
+                                dynamic dItem = updItem;
+                                res.DeviceNames.Add((string)dItem.Title);
+                            }
+                        }
+                        finally
+                        {
+                            SafeReleaseCom(updItem);
+                        }
                     }
 
-                    res.HasUpdates = res.DeviceNames.Count > 0;
-                    res.Updates = searchResult.Updates;
+                    res.UpdateCount = count;
+                    res.HasUpdates = count > 0 || res.DeviceNames.Count > 0;
                 }
                 catch
                 {
                     res.HasUpdates = false;
+                }
+                finally
+                {
+                    SafeReleaseCom(updates);
+                    SafeReleaseCom(searchResult);
+                    SafeReleaseCom(searcher);
+                    SafeReleaseCom(session);
                 }
                 return res;
             });
@@ -325,39 +395,79 @@ namespace CS2CompReady.Services
 
         public Task<bool> DownloadAndInstallPendingDriversAsync(Action<int> onProgress)
         {
-            return Task.Run(() =>
+            return RunOnStaThreadAsync(() =>
             {
+                object? session = null;
+                object? searcher = null;
+                object? searchResult = null;
+                object? updates = null;
+                object? downloader = null;
+                object? downloadResult = null;
+                object? installer = null;
+                object? installResult = null;
                 try
                 {
-                    if (_cachedUpdates == null) return true;
-                    int updateCount = 0;
-                    try { updateCount = (int)_cachedUpdates.Count; } catch { }
-                    if (updateCount == 0) return true;
-
                     Type? sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session");
                     if (sessionType == null) return false;
 
-                    dynamic session = Activator.CreateInstance(sessionType)!;
-                    onProgress(15);
+                    session = Activator.CreateInstance(sessionType);
+                    if (session == null) return false;
 
-                    dynamic downloader = session.CreateUpdateDownloader();
-                    downloader.Updates = _cachedUpdates;
-                    dynamic downloadResult = downloader.Download();
+                    dynamic dSession = session;
+                    searcher = dSession.CreateUpdateSearcher();
+                    dynamic dSearcher = searcher;
+                    dSearcher.Online = true;
+                    dSearcher.ServerSelection = 2;
+
+                    searchResult = dSearcher.Search("IsInstalled=0 and Type='Driver'");
+                    dynamic dSearchResult = searchResult;
+                    updates = dSearchResult.Updates;
+                    dynamic dUpdates = updates;
+
+                    int updateCount = 0;
+                    try { updateCount = (int)dUpdates.Count; } catch { }
+                    if (updateCount == 0)
+                    {
+                        onProgress(100);
+                        return true;
+                    }
+
+                    onProgress(15);
+                    downloader = dSession.CreateUpdateDownloader();
+                    dynamic dDownloader = downloader;
+                    dDownloader.Updates = updates;
+                    downloadResult = dDownloader.Download();
                     onProgress(60);
 
-                    if ((int)downloadResult.ResultCode != 2 && (int)downloadResult.ResultCode != 3)
+                    dynamic dDownloadRes = downloadResult;
+                    int dlCode = (int)dDownloadRes.ResultCode;
+                    if (dlCode != 2 && dlCode != 3)
                         return false;
 
-                    dynamic installer = session.CreateUpdateInstaller();
-                    installer.Updates = _cachedUpdates;
-                    dynamic installResult = installer.Install();
+                    installer = dSession.CreateUpdateInstaller();
+                    dynamic dInstaller = installer;
+                    dInstaller.Updates = updates;
+                    installResult = dInstaller.Install();
                     onProgress(100);
 
-                    return (int)installResult.ResultCode == 2 || (int)installResult.ResultCode == 3;
+                    dynamic dInstallRes = installResult;
+                    int instCode = (int)dInstallRes.ResultCode;
+                    return instCode == 2 || instCode == 3;
                 }
                 catch
                 {
                     return false;
+                }
+                finally
+                {
+                    SafeReleaseCom(installResult);
+                    SafeReleaseCom(installer);
+                    SafeReleaseCom(downloadResult);
+                    SafeReleaseCom(downloader);
+                    SafeReleaseCom(updates);
+                    SafeReleaseCom(searchResult);
+                    SafeReleaseCom(searcher);
+                    SafeReleaseCom(session);
                 }
             });
         }

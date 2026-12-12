@@ -430,7 +430,7 @@ if %errorlevel% neq 0 (
 )
 
 echo [1/2] Запуск сборки Single-File Win-x64...
-dotnet publish CS2Optimizer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true -o ./publish
+dotnet publish CS2Optimizer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=false -o ./publish
 
 if %errorlevel% equ 0 (
     echo.
@@ -847,7 +847,7 @@ if (-not $exeUpdated) {
         if ((Get-Command dotnet -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $rootDir "CS2Optimizer.csproj"))) {
             Write-Host "[Build] Пересборка CS2CompReady.exe с новым кодом..." -ForegroundColor Cyan
             Push-Location $rootDir
-            & dotnet publish CS2Optimizer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true -o ./publish
+            & dotnet publish CS2Optimizer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=false -o ./publish
             Pop-Location
         }
     }

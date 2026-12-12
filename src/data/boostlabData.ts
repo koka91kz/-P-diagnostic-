@@ -4,38 +4,33 @@ import {
   BoundPcDevice,
 } from '../types/boostlab';
 
-export const DEFAULT_BOUND_PCS: BoundPcDevice[] = [
-  {
-    id: 'pc_main_desktop',
-    label: 'Основной Gaming PC',
-    isLaptop: false,
+export function buildLocalBoundPc(specs: HardwareSpecs, liveFps?: number): BoundPcDevice {
+  const isWmi = specs.source === 'windows_report';
+  const ramLabel = specs.ramTotalGb
+    ? `${specs.ramTotalGb} GB ${specs.ramType}${specs.ramSpeedMhz ? `-${specs.ramSpeedMhz}` : ''}`
+    : specs.ramType || 'Определяется через WMI';
+
+  return {
+    id: isWmi ? 'pc_local_wmi' : 'pc_local_browser',
+    label: isWmi
+      ? specs.isLaptop
+        ? 'Мой ноутбук (WMI)'
+        : 'Мой ПК (WMI)'
+      : 'Текущий ПК (браузер)',
+    isLaptop: Boolean(specs.isLaptop),
     online: true,
-    cpu: 'Intel Core i7-13700K (16C/24T)',
-    gpu: 'NVIDIA GeForce RTX 4070 Ti 12GB',
-    ram: '32 GB DDR5-6000 Dual',
-    baseCoreClockMhz: 2790,
-    baseTempGpu: 54,
-    baseTempCpu: 58,
-    baseWatts: 218,
-    baseFreeRamGb: 21.4,
-    baseFps: 385,
-  },
-  {
-    id: 'pc_gaming_laptop',
-    label: 'Игровой ноутбук',
-    isLaptop: true,
-    online: false,
-    cpu: 'AMD Ryzen 7 7840HS (8C/16T)',
-    gpu: 'NVIDIA RTX 4060 Laptop 8GB',
-    ram: '16 GB DDR5-5600 Dual',
-    baseCoreClockMhz: 2490,
-    baseTempGpu: 68,
-    baseTempCpu: 74,
-    baseWatts: 128,
-    baseFreeRamGb: 9.8,
-    baseFps: 245,
-  },
-];
+    cpu: specs.cpu || `${specs.cpuCores} потоков (браузер)`,
+    gpu: specs.gpu || 'Определяется через WebGL/WMI',
+    ram: ramLabel,
+    baseCoreClockMhz: 2650,
+    baseTempGpu: 56,
+    baseTempCpu: specs.cpuTempCelsius || 58,
+    baseWatts: specs.isLaptop ? 120 : 200,
+    baseFreeRamGb: specs.ramFreeGb || 12.0,
+    baseFps: liveFps || 300,
+    isLiveLocal: true,
+  };
+}
 
 export const DEFAULT_BOOSTLAB_PROFILES: BoostLabProfile[] = [
   {
@@ -156,22 +151,22 @@ export function buildCs2VideoTxt(specs: HardwareSpecs): {
   const gpu = (specs.gpu || '').toUpperCase();
   const isNvidia = gpu.includes('NVIDIA') || gpu.includes('RTX') || gpu.includes('GTX');
 
-  const csmQuality = tier === 'Low-End' ? '0' : '2';
-  const msaa = tier === 'Low-End' ? '0' : tier === 'Mid-Range' ? '2' : '4';
+  const csmQuality = tier === 'Low-End' ? '0' : '1';
+  const msaa = tier === 'Low-End' ? '0' : '2';
   const textureStream = tier === 'Low-End' ? '1024' : '2048';
-  const aoQual = tier === 'High-End / Pro' ? '2' : '0';
-  const lowLatency = isNvidia ? '2' : '1';
+  const aoQual = '0';
+  const lowLatency = '1';
   const w = tier === 'High-End / Pro' ? 1920 : 1280;
   const h = tier === 'High-End / Pro' ? 1080 : 960;
   const hz = specs.refreshRateHz && specs.refreshRateHz >= 60 ? specs.refreshRateHz : 144;
 
-  const content = `// CS2 CompReady Auto-Video Config [${tier}]
+  const content = `// CS2 CompReady Auto-Video Config [${tier} Competitive]
 "video.cfg"
 {
 \t"Version"\t\t"13"
 \t"VendorID"\t\t"${isNvidia ? '4318' : '4098'}"
 \t"setting.cpu_level"\t\t"${tier === 'Low-End' ? '0' : '1'}"
-\t"setting.gpu_level"\t\t"${tier === 'High-End / Pro' ? '2' : '0'}"
+\t"setting.gpu_level"\t\t"0"
 \t"setting.mat_antialias"\t\t"0"
 \t"setting.msaa_samples"\t\t"${msaa}"
 \t"setting.r_csgo_cmaa_enable"\t\t"${msaa === '0' ? '1' : '0'}"

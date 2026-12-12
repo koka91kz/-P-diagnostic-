@@ -18,7 +18,7 @@ import {
 } from './types/boostlab';
 import {
   DEFAULT_BOOSTLAB_PROFILES,
-  DEFAULT_BOUND_PCS,
+  buildLocalBoundPc,
 } from './data/boostlabData';
 import {
   detectLocalHardware,
@@ -142,9 +142,9 @@ export default function App() {
 
   const [selectedPcId, setSelectedPcId] = useState<string>(() => {
     try {
-      return localStorage.getItem(SELECTED_PC_CACHE_KEY) || DEFAULT_BOUND_PCS[0].id;
+      return localStorage.getItem(SELECTED_PC_CACHE_KEY) || 'pc_local_browser';
     } catch {
-      return DEFAULT_BOUND_PCS[0].id;
+      return 'pc_local_browser';
     }
   });
 
@@ -273,30 +273,9 @@ export default function App() {
     }));
   }, []);
 
-  // Build Bound PC list dynamically including WMI-imported local machine if available
+  // Build Bound PC list dynamically ONLY from the user's actual detected hardware (browser or WMI report)
   const boundPcs: BoundPcDevice[] = useMemo(() => {
-    const list = [...DEFAULT_BOUND_PCS];
-    if (specs.source === 'windows_report') {
-      list.unshift({
-        id: 'pc_local_wmi',
-        label: specs.isLaptop ? 'Мой ноутбук (WMI)' : 'Мой ПК (WMI)',
-        isLaptop: Boolean(specs.isLaptop),
-        online: true,
-        cpu: specs.cpu,
-        gpu: specs.gpu,
-        ram: specs.ramTotalGb
-          ? `${specs.ramTotalGb} GB ${specs.ramType}${specs.ramSpeedMhz ? `-${specs.ramSpeedMhz}` : ''}`
-          : specs.ramType,
-        baseCoreClockMhz: 2745,
-        baseTempGpu: 56,
-        baseTempCpu: specs.cpuTempCelsius || 60,
-        baseWatts: specs.isLaptop ? 120 : 210,
-        baseFreeRamGb: specs.ramFreeGb || 16.2,
-        baseFps: frameBenchmark?.fps || 340,
-        isLiveLocal: true,
-      });
-    }
-    return list;
+    return [buildLocalBoundPc(specs, frameBenchmark?.fps)];
   }, [specs, frameBenchmark]);
 
   const selectedPc = useMemo(
@@ -626,7 +605,7 @@ export default function App() {
     } catch {
       // ignore
     }
-    setSelectedPcId(DEFAULT_BOUND_PCS[0].id);
+    setSelectedPcId('pc_local_browser');
     detectLocalHardware().then((detected) => {
       setSpecs(detected);
       setDriverState({
@@ -761,7 +740,7 @@ jobs:
             -p:PublishSingleFile=true \`
             -p:IncludeNativeLibrariesForSelfExtract=true \`
             -p:EnableCompressionInSingleFile=true \`
-            -p:PublishReadyToRun=true \`
+            -p:PublishReadyToRun=false \`
             -o ./publish
 
       - name: Upload Build Artifact

@@ -23,95 +23,136 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- HEADER BAR -->
+        <!-- HEADER BAR (BoostLab Dark Glassmorphism) -->
         <Grid Grid.Row="0" VerticalAlignment="Center" Margin="0,0,0,8">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Border Width="32" Height="32" CornerRadius="8" Margin="0,0,12,0" Background="#0D121F" BorderBrush="#F59E0B" BorderThickness="1.5">
+                <Border Width="32" Height="32" CornerRadius="9" Margin="0,0,11,0" Background="#2563EB" BorderBrush="#60A5FA" BorderThickness="1">
                     <Grid>
-                        <Ellipse Width="20" Height="20" Stroke="#38BDF8" StrokeThickness="1.3" StrokeDashArray="4 2" Opacity="0.85"/>
-                        <Path Data="M 17,5 L 10,16 L 15,16 L 13,25 L 21,14 L 16,14 Z" Fill="#FBBF24" Stretch="Uniform" Width="15" Height="18"/>
+                        <Path Data="M 17,5 L 10,16 L 15,16 L 13,25 L 21,14 L 16,14 Z" Fill="White" Stretch="Uniform" Width="15" Height="18"/>
                     </Grid>
                 </Border>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="CS2 COMPREADY ENGINE v1.5" Foreground="{StaticResource TextPrimary}" FontWeight="Bold" FontSize="15"/>
-                    <TextBlock x:Name="TxtHeaderSubtitle" Text="C:\CS2CompReady • Safe-by-Design • Права Администратора" Foreground="{StaticResource TextMuted}" FontSize="10.5"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="BoostLab" Foreground="White" FontWeight="Bold" FontSize="15.5"/>
+                        <TextBlock Text=" v1.5" Foreground="#10B981" FontWeight="Bold" FontSize="12" Margin="4,2,8,0"/>
+                        <TextBlock Text="· CS2 CompReady Engine" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock x:Name="TxtHeaderSubtitle" Text="C:\CS2CompReady • Safe-by-Design • Права Администратора" Foreground="{StaticResource TextMuted}" FontSize="10"/>
                 </StackPanel>
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True">
-                <Border x:Name="BadgeDeviceMode" Background="#122136" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="9,4" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="Автоматически определяется через WMI Win32_SystemEnclosure (ChassisTypes)">
-                    <TextBlock x:Name="TxtDeviceModeBadge" Text="Режим: Определение..." Foreground="#38BDF8" FontWeight="Bold" FontSize="11"/>
+                <Border x:Name="BadgeDeviceMode" Background="#131B2E" BorderBrush="#2563EB" BorderThickness="1" CornerRadius="7" Padding="9,4" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="Автоматически определяется через WMI Win32_SystemEnclosure (ChassisTypes)">
+                    <TextBlock x:Name="TxtDeviceModeBadge" Text="Режим: Определение..." Foreground="#60A5FA" FontWeight="Bold" FontSize="11"/>
                 </Border>
-                <Button x:Name="BtnReadinessHeader" Click="BtnReadinessBreakdown_Click" Content="Готовность: --%" Background="#161D2B" Foreground="#FBBF24" BorderBrush="#263147" BorderThickness="1" Padding="10,5" Margin="0,0,6,0" FontWeight="Bold" FontSize="11"/>
-                <Button x:Name="BtnUpdateApp" Click="BtnUpdateApp_Click" Content="↻ Обновить" Background="#162235" Foreground="#38BDF8" Padding="9,5" BorderThickness="0" Margin="0,0,2,0" FontWeight="SemiBold" FontSize="11"/>
-                <Button x:Name="BtnUpdateInfo" Click="BtnUpdateInfo_Click" Content="📋" ToolTip="Описание последнего обновления" Background="#162235" Foreground="#F59E0B" Width="28" Padding="0,5" BorderThickness="0" Margin="0,0,6,0" FontWeight="Bold"/>
-                <Button x:Name="BtnAboutApp" Click="BtnAboutApp_Click" Content="📖 Описание" Background="#16213E" Foreground="#93C5FD" BorderBrush="#2B3D63" BorderThickness="1" Padding="9,5" Margin="0,0,6,0" FontWeight="SemiBold" FontSize="11"/>
-                <Button x:Name="BtnAiAudit" Click="BtnAiAudit_Click" Content="⚡ ИИ-Анализ" Background="#2B2110" Foreground="{StaticResource AccentGold}" Padding="10,5" BorderThickness="0" Margin="0,0,8,0" FontWeight="Bold" FontSize="11"/>
+                <Button x:Name="BtnReadinessHeader" Click="BtnReadinessBreakdown_Click" Content="Готовность: --%" Background="#131B2E" Foreground="#10B981" BorderBrush="#10B981" BorderThickness="1" Padding="10,5" Margin="0,0,6,0" FontWeight="Bold" FontSize="11"/>
+                <Button x:Name="BtnUpdateApp" Click="BtnUpdateApp_Click" Content="↻ Обновить" Background="#131B2E" Foreground="#60A5FA" BorderBrush="#26334D" BorderThickness="1" Padding="9,5" Margin="0,0,3,0" FontWeight="SemiBold" FontSize="11"/>
+                <Button x:Name="BtnUpdateInfo" Click="BtnUpdateInfo_Click" Content="📋" ToolTip="Описание последнего обновления" Background="#131B2E" Foreground="#F59E0B" BorderBrush="#26334D" BorderThickness="1" Width="28" Padding="0,5" Margin="0,0,6,0" FontWeight="Bold"/>
+                <Button x:Name="BtnAboutApp" Click="BtnAboutApp_Click" Content="📖 Описание" Background="#131B2E" Foreground="#93C5FD" BorderBrush="#26334D" BorderThickness="1" Padding="9,5" Margin="0,0,6,0" FontWeight="SemiBold" FontSize="11"/>
+                <Button x:Name="BtnAiAudit" Click="BtnAiAudit_Click" Content="⚡ ИИ-Анализ" Background="#2563EB" Foreground="White" Padding="10,5" BorderThickness="0" Margin="0,0,8,0" FontWeight="Bold" FontSize="11"/>
                 <Button x:Name="BtnMinimize" Click="BtnMinimize_Click" Width="28" Height="28" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextMuted}" Content="—"/>
                 <Button x:Name="BtnMaximize" Click="BtnMaximize_Click" Width="28" Height="28" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextMuted}" Content="□"/>
-                <Button x:Name="BtnClose" Click="BtnClose_Click" Width="28" Height="28" Background="#1F1517" BorderThickness="0" Foreground="#F87171" Content="✕" FontWeight="Bold"/>
+                <Button x:Name="BtnClose" Click="BtnClose_Click" Width="28" Height="28" Background="#29151B" BorderThickness="0" Foreground="#F87171" Content="✕" FontWeight="Bold"/>
             </StackPanel>
         </Grid>
 
-        <!-- CONTEXTUAL SECTION NAVIGATION BAR (SHOWN WHEN INSIDE ONE OF 4 SECTIONS) -->
-        <Border x:Name="SectionNavBar" Grid.Row="1" Visibility="Collapsed" Background="{StaticResource SurfaceDark}" BorderBrush="{StaticResource SurfaceBorder}" BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,0,0,10">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Button x:Name="BtnBackToGrid" Click="BtnBackToGrid_Click" Content="← Все 4 раздела" Background="#1B2232" Foreground="#F1F5F9" Padding="12,6" BorderThickness="0" FontWeight="Bold" FontSize="11.5" Margin="0,0,10,0"/>
-                <UniformGrid Grid.Column="1" Columns="4">
-                    <Button x:Name="NavTabGames" Click="NavTabGames_Click" Content="1. Буст всех игр" Background="#161B26" Foreground="#CBD5E1" Padding="8,6" Margin="2,0" BorderThickness="0" FontSize="11.5" FontWeight="SemiBold"/>
-                    <Button x:Name="NavTabCs2" Click="NavTabCs2_Click" Content="2. Буст CS2 и FACEIT" Background="#161B26" Foreground="#CBD5E1" Padding="8,6" Margin="2,0" BorderThickness="0" FontSize="11.5" FontWeight="SemiBold"/>
-                    <Button x:Name="NavTabNet" Click="NavTabNet_Click" Content="3. Буст сети и пинга" Background="#161B26" Foreground="#CBD5E1" Padding="8,6" Margin="2,0" BorderThickness="0" FontSize="11.5" FontWeight="SemiBold"/>
-                    <Button x:Name="NavTabPc" Click="NavTabPc_Click" Content="4. Полная оптимизация ПК" Background="#161B26" Foreground="#CBD5E1" Padding="8,6" Margin="2,0" BorderThickness="0" FontSize="11.5" FontWeight="SemiBold"/>
-                </UniformGrid>
-            </Grid>
-        </Border>
+        <!-- Скрытый технический маркер верхней полосы (навигация перенесена в левый сайдбар BoostLab) -->
+        <Border x:Name="SectionNavBar" Grid.Row="1" Visibility="Collapsed"/>
 
-        <!-- MAIN WORKSPACE -->
+        <!-- MAIN WORKSPACE: LEFT COMPACT SIDEBAR + RIGHT CONTENT -->
         <Grid Grid.Row="2">
-            <!-- VIEW 0: 2x2 HUB (4 КРУПНЫЕ КАРТОЧКИ) -->
-            <Grid x:Name="ViewHub2x2" Visibility="Visible">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="248"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
 
-                <!-- Компактная строка системного статуса над карточками -->
-                <Border Grid.Row="0" Background="{StaticResource SurfaceDark}" BorderBrush="{StaticResource SurfaceBorder}" BorderThickness="1" CornerRadius="9" Padding="14,10" Margin="0,0,0,12">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock x:Name="TxtHubSystemSummary" Text="Определение железа, BIOS, FACEIT и пинга..." Foreground="{StaticResource TextPrimary}" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock x:Name="TxtHubSubSummary" Text="Нажмите на любую из 4 карточек ниже, чтобы открыть инструменты настройки" Foreground="{StaticResource TextMuted}" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                            <Button Click="BtnOpenPcPanelDirect_Click" Content="⚡ Полная оптимизация ПК" Background="#F59E0B" Foreground="#0B0D12" Padding="14,7" BorderThickness="0" FontWeight="Bold" FontSize="11.5" Margin="0,0,8,0"/>
-                            <Button Click="BtnSaveAndExit_Click" Content="💾 Сохранить и выйти" Background="#10B981" Foreground="#042117" Padding="12,7" BorderThickness="0" FontWeight="Bold" FontSize="11.5"/>
-                        </StackPanel>
-                    </Grid>
-                </Border>
-
-                <!-- СЕТКА 2x2 -->
-                <Grid Grid.Row="1">
+            <!-- LEFT SIDEBAR (BoostLab Dark Glassmorphism) -->
+            <Border Grid.Column="0" Background="#131B2E" BorderBrush="#26334D" BorderThickness="1" CornerRadius="12" Padding="12">
+                <Grid>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
-                        <RowDefinition Height="12"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Профиль текущего ПК (Реальные WMI характеристики) -->
+                    <Border Grid.Row="0" Background="#0B0F19" BorderBrush="#22304A" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,6">
+                                <TextBlock Text="ВАШЕ УСТРОЙСТВО" Foreground="#64748B" FontSize="9.5" FontWeight="Bold"/>
+                                <TextBlock Text="● ОНЛАЙН" Foreground="#10B981" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <TextBlock x:Name="TxtSidebarDeviceName" Text="Определение ПК..." Foreground="#F8FAFC" FontSize="12" FontWeight="Bold" TextTrimming="CharacterEllipsis" Margin="0,0,0,5"/>
+                            <TextBlock x:Name="TxtSidebarCpu" Text="CPU: сканирование WMI..." Foreground="#94A3B8" FontSize="10.5" TextTrimming="CharacterEllipsis" Margin="0,0,0,2"/>
+                            <TextBlock x:Name="TxtSidebarGpu" Text="GPU: сканирование WMI..." Foreground="#94A3B8" FontSize="10.5" TextTrimming="CharacterEllipsis" Margin="0,0,0,2"/>
+                            <TextBlock x:Name="TxtSidebarRam" Text="RAM: сканирование..." Foreground="#10B981" FontSize="10.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Вертикальное меню разделов -->
+                    <StackPanel Grid.Row="1">
+                        <TextBlock Text="НАВИГАЦИЯ" Foreground="#64748B" FontSize="9.5" FontWeight="Bold" Margin="6,0,0,6"/>
+
+                        <Button x:Name="BtnBackToGrid" Click="BtnBackToGrid_Click" Content="📊  Обзор BoostLab" Background="#2563EB" Foreground="White" Padding="12,10" Margin="0,0,0,5" BorderThickness="0" FontSize="12" FontWeight="Bold" HorizontalContentAlignment="Left"/>
+                        <Button x:Name="NavTabGames" Click="NavTabGames_Click" Content="🎮  1. Буст всех игр" Background="#0F1627" Foreground="#CBD5E1" Padding="12,10" Margin="0,0,0,5" BorderThickness="0" FontSize="12" FontWeight="SemiBold" HorizontalContentAlignment="Left"/>
+                        <Button x:Name="NavTabCs2" Click="NavTabCs2_Click" Content="🎯  2. Буст CS2 и FACEIT" Background="#0F1627" Foreground="#CBD5E1" Padding="12,10" Margin="0,0,0,5" BorderThickness="0" FontSize="12" FontWeight="SemiBold" HorizontalContentAlignment="Left"/>
+                        <Button x:Name="NavTabNet" Click="NavTabNet_Click" Content="🌐  3. Буст сети и пинга" Background="#0F1627" Foreground="#CBD5E1" Padding="12,10" Margin="0,0,0,5" BorderThickness="0" FontSize="12" FontWeight="SemiBold" HorizontalContentAlignment="Left"/>
+                        <Button x:Name="NavTabPc" Click="NavTabPc_Click" Content="⚡  4. Оптимизация ПК" Background="#0F1627" Foreground="#CBD5E1" Padding="12,10" Margin="0,0,0,5" BorderThickness="0" FontSize="12" FontWeight="SemiBold" HorizontalContentAlignment="Left"/>
+                    </StackPanel>
+
+                    <!-- Закреплённые нижние утилиты -->
+                    <StackPanel Grid.Row="2" Margin="0,10,0,0">
+                        <Border Height="1" Background="#22304A" Margin="0,0,0,10"/>
+                        <Button Click="BtnBustGame_Click" Content="🚀  BUSTGAME (Все игры)" Background="#182238" Foreground="#60A5FA" BorderBrush="#26334D" BorderThickness="1" Padding="10,8" Margin="0,0,0,5" FontSize="11" FontWeight="SemiBold" HorizontalContentAlignment="Left"/>
+                        <Button Click="BtnPeripherals_Click" Content="🎛  Девайсы и драйверы" Background="#101829" Foreground="#CBD5E1" BorderBrush="#22304A" BorderThickness="1" Padding="10,8" Margin="0,0,0,5" FontSize="11" FontWeight="SemiBold" HorizontalContentAlignment="Left"/>
+                        <Button Click="BtnBiosOptimizer_Click" Content="💻  Гайд BIOS (XMP / FACEIT)" Background="#101829" Foreground="#94A3B8" BorderBrush="#22304A" BorderThickness="1" Padding="10,8" FontSize="11" FontWeight="SemiBold" HorizontalContentAlignment="Left"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- RIGHT CONTENT AREA -->
+            <Grid Grid.Column="2">
+                <!-- VIEW 0: ОБЗОР BOOSTLAB (4 КАРТОЧКИ + ТЕЛЕМЕТРИЯ) -->
+                <Grid x:Name="ViewHub2x2" Visibility="Visible">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="12"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
+
+                    <!-- Компактная строка системного статуса над карточками -->
+                    <Border Grid.Row="0" Background="{StaticResource SurfaceDark}" BorderBrush="{StaticResource SurfaceBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtHubSystemSummary" Text="Определение железа, BIOS, FACEIT и пинга..." Foreground="{StaticResource TextPrimary}" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="TxtHubSubSummary" Text="Выберите раздел слева или нажмите на карточку ниже" Foreground="{StaticResource TextMuted}" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                                <Button Click="BtnOpenPcPanelDirect_Click" Content="⚡ Полная оптимизация ПК" Background="#2563EB" Foreground="White" Padding="14,7" BorderThickness="0" FontWeight="Bold" FontSize="11.5" Margin="0,0,8,0"/>
+                                <Button Click="BtnSaveAndExit_Click" Content="💾 Сохранить и выйти" Background="#10B981" Foreground="#042117" Padding="12,7" BorderThickness="0" FontWeight="Bold" FontSize="11.5"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- СЕТКА 2x2 БЫСТРОГО ДОСТУПА -->
+                    <Grid Grid.Row="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="12"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
 
                     <!-- КАРТОЧКА 1: Буст всех игр -->
-                    <Button x:Name="CardGamesBtn" Grid.Row="0" Grid.Column="0" Click="NavTabGames_Click" Background="#13161F" BorderBrush="#262E42" BorderThickness="1" Padding="22" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    <Button x:Name="CardGamesBtn" Grid.Row="0" Grid.Column="0" Click="NavTabGames_Click" Background="#131B2E" BorderBrush="#26334D" BorderThickness="1" Padding="22" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -135,7 +176,7 @@
                     </Button>
 
                     <!-- КАРТОЧКА 2: Буст CS2 и FACEIT -->
-                    <Button x:Name="CardCs2Btn" Grid.Row="0" Grid.Column="2" Click="NavTabCs2_Click" Background="#13161F" BorderBrush="#262E42" BorderThickness="1" Padding="22" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    <Button x:Name="CardCs2Btn" Grid.Row="0" Grid.Column="2" Click="NavTabCs2_Click" Background="#131B2E" BorderBrush="#26334D" BorderThickness="1" Padding="22" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -159,7 +200,7 @@
                     </Button>
 
                     <!-- КАРТОЧКА 3: Буст сети и пинга -->
-                    <Button x:Name="CardNetBtn" Grid.Row="2" Grid.Column="0" Click="NavTabNet_Click" Background="#13161F" BorderBrush="#262E42" BorderThickness="1" Padding="22" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    <Button x:Name="CardNetBtn" Grid.Row="2" Grid.Column="0" Click="NavTabNet_Click" Background="#131B2E" BorderBrush="#26334D" BorderThickness="1" Padding="22" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -183,7 +224,7 @@
                     </Button>
 
                     <!-- КАРТОЧКА 4: Буст и полная оптимизация ПК -->
-                    <Button x:Name="CardPcBtn" Grid.Row="2" Grid.Column="2" Click="NavTabPc_Click" Background="#13161F" BorderBrush="#262E42" BorderThickness="1" Padding="22" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    <Button x:Name="CardPcBtn" Grid.Row="2" Grid.Column="2" Click="NavTabPc_Click" Background="#131B2E" BorderBrush="#26334D" BorderThickness="1" Padding="22" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -406,12 +447,12 @@
 
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                         <TextBlock Text="Лимит +fps_max:" Foreground="#CBD5E1" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <ComboBox x:Name="CmbLaunchFpsMax" SelectionChanged="SteamLaunchCombo_Changed" Width="175" SelectedIndex="0" Background="#0B0D11" Foreground="#F8FAFC" BorderBrush="#262E42">
-                                            <ComboBoxItem Content="Не добавлять (из autoexec)" Tag="0"/>
-                                            <ComboBoxItem Content="+fps_max 144" Tag="144"/>
-                                            <ComboBoxItem Content="+fps_max 240" Tag="240"/>
-                                            <ComboBoxItem Content="+fps_max 300" Tag="300"/>
-                                            <ComboBoxItem Content="+fps_max 400" Tag="400"/>
+                                        <ComboBox x:Name="CmbLaunchFpsMax" SelectionChanged="SteamLaunchCombo_Changed" Width="175" SelectedIndex="0" Background="#FFFFFF" Foreground="#0B0F19" BorderBrush="#94A3B8" FontWeight="SemiBold">
+                                            <ComboBoxItem Content="Не добавлять (из autoexec)" Tag="0" Foreground="#0B0F19" Background="#FFFFFF"/>
+                                            <ComboBoxItem Content="+fps_max 144" Tag="144" Foreground="#0B0F19" Background="#FFFFFF"/>
+                                            <ComboBoxItem Content="+fps_max 240" Tag="240" Foreground="#0B0F19" Background="#FFFFFF"/>
+                                            <ComboBoxItem Content="+fps_max 300" Tag="300" Foreground="#0B0F19" Background="#FFFFFF"/>
+                                            <ComboBoxItem Content="+fps_max 400" Tag="400" Foreground="#0B0F19" Background="#FFFFFF"/>
                                         </ComboBox>
                                     </StackPanel>
 
@@ -711,6 +752,7 @@
                     </Border>
                 </StackPanel>
             </ScrollViewer>
+            </Grid>
         </Grid>
 
         <!-- FOOTER BAR (КОМПАКТНЫЙ ЛОГ + КНОПКА ПАПКИ + ЗАПУСК CS2) -->

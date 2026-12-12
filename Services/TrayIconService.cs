@@ -24,7 +24,9 @@ namespace CS2CompReady.Services
 
         private DateTime _lastThermalAlertUtc = DateTime.MinValue;
         private int _tickBusy;
+        private int _wmiTempFailures;
         private bool _disposed;
+        private Drawing.Icon? _ownedIcon;
 
         public TrayIconService(
             Func<bool> isAutoBoostEnabled,
@@ -63,10 +65,12 @@ namespace CS2CompReady.Services
             Drawing.Icon icon = Drawing.SystemIcons.Application;
             try
             {
-                string? exe = Environment.ProcessPath;
-                if (!string.IsNullOrWhiteSpace(exe))
+                var resInfo = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app_icon.ico", UriKind.Absolute));
+                if (resInfo?.Stream != null)
                 {
-                    icon = Drawing.Icon.ExtractAssociatedIcon(exe) ?? Drawing.SystemIcons.Application;
+                    using var stream = resInfo.Stream;
+                    _ownedIcon = new Drawing.Icon(stream);
+                    icon = _ownedIcon;
                 }
             }
             catch { }
@@ -105,7 +109,13 @@ namespace CS2CompReady.Services
 
             try
             {
-                double? cpuTemp = HardwareDiagnosticService.ReadCpuTempQuick();
+                double? cpuTemp = null;
+                if (_wmiTempFailures < 2)
+                {
+                    cpuTemp = HardwareDiagnosticService.ReadCpuTempQuick();
+                    if (!cpuTemp.HasValue) _wmiTempFailures++;
+                    else _wmiTempFailures = 0;
+                }
                 int pingMs = await MeasureQuickPingAsync();
                 bool boostOn = _isAutoBoostEnabled();
 
@@ -184,6 +194,8 @@ namespace CS2CompReady.Services
             }
             catch { }
             try { _menu.Dispose(); } catch { }
+            try { _ownedIcon?.Dispose(); } catch { }
+            _ownedIcon = null;
         }
     }
 }

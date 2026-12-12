@@ -245,7 +245,7 @@ namespace CS2CompReady.Windows
                 "• Залипание и фильтрация клавиш (StickyKeys / FilterKeys): ОТКЛЮЧИТЬ — Windows не свернет CS2 всплывающим окном при быстром нажатии Shift."));
 
             kbPanel.Children.Add(CreateInfoLabel("Задержка перед повтором клавиши:", new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0)), true));
-            _cmbKeyDelay = new ComboBox { Width = 380, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 10) };
+            _cmbKeyDelay = new ComboBox { Width = 380, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 10), Foreground = Brushes.Black, Background = Brushes.White, FontWeight = FontWeights.SemiBold };
             _cmbKeyDelay.Items.Add("0 — Минимальная задержка (★ Рекомендуется для CS2)");
             _cmbKeyDelay.Items.Add("1 — Короткая (стандарт Windows)");
             _cmbKeyDelay.Items.Add("2 — Средняя");
@@ -314,7 +314,7 @@ namespace CS2CompReady.Windows
                 "• Настройки GPU/Windows: включите HAGS, масштабирование экрана 100%, в CS2 используйте полноэкранный режим без ограничений (NVIDIA Reflex Вкл)."));
 
             monPanel.Children.Add(CreateInfoLabel("Поддерживаемые режимы разрешения и герцовки (Hz) вашего монитора:", new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0)), true));
-            _cmbDisplayModes = new ComboBox { Width = 440, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 8) };
+            _cmbDisplayModes = new ComboBox { Width = 440, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 8), Foreground = Brushes.Black, Background = Brushes.White, FontWeight = FontWeights.SemiBold };
             monPanel.Children.Add(_cmbDisplayModes);
 
             _txtMonitorHagsStatus = CreateInfoLabel("HAGS: проверка...", new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)), false);
@@ -362,7 +362,7 @@ namespace CS2CompReady.Windows
                 "• Дополнительно в свойствах наушников (mmsys.cpl): формат 24 бит / 48000 Hz, отключите лишние «Улучшения/Виртуальный 7.1» (в CS2 лучше родное стерео + EQ Crispy/Natural)."));
 
             audioPanel.Children.Add(CreateInfoLabel("Поведение Windows при звонках и голосовом чате (Связь):", new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0)), true));
-            _cmbAudioDucking = new ComboBox { Width = 440, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 10) };
+            _cmbAudioDucking = new ComboBox { Width = 440, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 10), Foreground = Brushes.Black, Background = Brushes.White, FontWeight = FontWeights.SemiBold };
             _cmbAudioDucking.Items.Add("0 — Отключить все остальные звуки");
             _cmbAudioDucking.Items.Add("1 — Уменьшить громкость других звуков на 80%");
             _cmbAudioDucking.Items.Add("2 — Уменьшить громкость других звуков на 50%");
@@ -448,7 +448,7 @@ namespace CS2CompReady.Windows
             drvLeft.Children.Add(_prgDrivers);
             drvTop.Children.Add(drvLeft);
 
-            _cmbDriverFilter = new ComboBox { Width = 270, Height = 28, VerticalAlignment = VerticalAlignment.Center };
+            _cmbDriverFilter = new ComboBox { Width = 270, Height = 28, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.Black, Background = Brushes.White, FontWeight = FontWeights.SemiBold };
             _cmbDriverFilter.Items.Add("Все устройства (Мышь, Клава, Монитор, Звук)");
             _cmbDriverFilter.Items.Add("Только Мышь и Клавиатура");
             _cmbDriverFilter.Items.Add("Только Монитор и Видеокарта");
@@ -666,7 +666,7 @@ namespace CS2CompReady.Windows
             if (status.HasUpdates)
             {
                 _prgDrivers.IsIndeterminate = false;
-                int updCount = status.Updates != null ? (int)status.Updates.Count : status.DeviceNames.Count;
+                int updCount = status.UpdateCount > 0 ? status.UpdateCount : status.DeviceNames.Count;
                 _txtDriverStatus.Text = $"Шаг 2/3: Установка {updCount} WHQL-драйверов ({string.Join(", ", status.DeviceNames)})...";
                 bool ok = await _driverService.DownloadAndInstallPendingDriversAsync(p => Dispatcher.Invoke(() => _prgDrivers.Value = p));
                 _onLog(ok ? "[Peripherals Drivers] WHQL-драйверы Windows Update установлены." : "[Peripherals Drivers] Часть WHQL-пакетов требует перезагрузки.");

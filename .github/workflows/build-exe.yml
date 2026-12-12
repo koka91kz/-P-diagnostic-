@@ -29,7 +29,7 @@ jobs:
             -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:EnableCompressionInSingleFile=true `
-            -p:PublishReadyToRun=true `
+            -p:PublishReadyToRun=false `
             -o ./publish
 
       - name: Upload Build Artifact

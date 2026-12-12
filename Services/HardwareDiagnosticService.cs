@@ -160,9 +160,12 @@ namespace CS2CompReady.Services
                 var result = new HardwareSpecsResult();
 
                 // 1. CPU
-                using (var searcher = new ManagementObjectSearcher("SELECT Name, NumberOfCores, NumberOfLogicalProcessors FROM Win32_Processor"))
+                try
                 {
-                    foreach (var obj in searcher.Get())
+                    using var searcher = new ManagementObjectSearcher("SELECT Name, NumberOfCores, NumberOfLogicalProcessors FROM Win32_Processor");
+                    using var results = searcher.Get();
+                    foreach (ManagementBaseObject obj in results)
+                    using (obj)
                     {
                         result.Cpu = obj["Name"]?.ToString()?.Trim() ?? "Unknown CPU";
                         result.CpuCores = Convert.ToInt32(obj["NumberOfCores"] ?? 0);
@@ -170,6 +173,7 @@ namespace CS2CompReady.Services
                         break;
                     }
                 }
+                catch { }
 
                 // 2. GPU: сканируем ВСЕ видеоадаптеры (важно для ноутбуков Optimus Intel + NVIDIA/AMD)
                 var discreteCandidates = new List<(string Name, string Driver, long VramBytes)>();
@@ -177,9 +181,12 @@ namespace CS2CompReady.Services
                 string? basicName = null;
                 string basicDriver = "N/A";
 
-                using (var searcher = new ManagementObjectSearcher("SELECT Name, DriverVersion, AdapterRAM FROM Win32_VideoController"))
+                try
                 {
-                    foreach (var obj in searcher.Get())
+                    using var searcher = new ManagementObjectSearcher("SELECT Name, DriverVersion, AdapterRAM FROM Win32_VideoController");
+                    using var results = searcher.Get();
+                    foreach (ManagementBaseObject obj in results)
+                    using (obj)
                     {
                         var name = obj["Name"]?.ToString()?.Trim();
                         if (string.IsNullOrEmpty(name)) continue;
@@ -214,6 +221,7 @@ namespace CS2CompReady.Services
                             integratedCandidates.Add((name, drv, adapterRam));
                     }
                 }
+                catch { }
 
                 long regVram = GetExactGpuVramBytes();
                 if (discreteCandidates.Count > 0)
@@ -260,10 +268,13 @@ namespace CS2CompReady.Services
                     result.RamTotalGb = (int)Math.Round(memStatus.ullTotalPhys / (1024.0 * 1024.0 * 1024.0));
                     result.RamFreeGb = memStatus.ullAvailPhys / (1024.0 * 1024.0 * 1024.0);
                 }
-                using (var searcherRam = new ManagementObjectSearcher("SELECT ConfiguredClockSpeed, Speed FROM Win32_PhysicalMemory"))
+                try
                 {
+                    using var searcherRam = new ManagementObjectSearcher("SELECT ConfiguredClockSpeed, Speed FROM Win32_PhysicalMemory");
+                    using var ramResults = searcherRam.Get();
                     int sticks = 0;
-                    foreach (var obj in searcherRam.Get())
+                    foreach (ManagementBaseObject obj in ramResults)
+                    using (obj)
                     {
                         sticks++;
                         int speed = Convert.ToInt32(obj["ConfiguredClockSpeed"] ?? obj["Speed"] ?? 0);
@@ -271,18 +282,23 @@ namespace CS2CompReady.Services
                     }
                     result.RamChannelCount = sticks;
                 }
+                catch { }
 
                 // 4. Плата и BIOS
                 try
                 {
                     using var boardSearcher = new ManagementObjectSearcher("SELECT Manufacturer, Product FROM Win32_BaseBoard");
-                    foreach (var obj in boardSearcher.Get())
+                    using var boardResults = boardSearcher.Get();
+                    foreach (ManagementBaseObject obj in boardResults)
+                    using (obj)
                     {
                         result.Motherboard = $"{obj["Manufacturer"]} {obj["Product"]}".Trim();
                         break;
                     }
                     using var biosSearcher = new ManagementObjectSearcher("SELECT SMBIOSBIOSVersion FROM Win32_BIOS");
-                    foreach (var obj in biosSearcher.Get())
+                    using var biosResults = biosSearcher.Get();
+                    foreach (ManagementBaseObject obj in biosResults)
+                    using (obj)
                     {
                         result.BiosVersion = obj["SMBIOSBIOSVersion"]?.ToString() ?? "N/A";
                         break;
@@ -360,7 +376,9 @@ namespace CS2CompReady.Services
                 try
                 {
                     using var tpmSearcher = new ManagementObjectSearcher(@"root\CIMV2\Security\MicrosoftTpm", "SELECT IsActivated_InitialValue, IsEnabled_InitialValue, SpecVersion FROM Win32_Tpm");
-                    foreach (var obj in tpmSearcher.Get())
+                    using var tpmResults = tpmSearcher.Get();
+                    foreach (ManagementBaseObject obj in tpmResults)
+                    using (obj)
                     {
                         bool act = Convert.ToBoolean(obj["IsActivated_InitialValue"] ?? false);
                         bool ena = Convert.ToBoolean(obj["IsEnabled_InitialValue"] ?? false);
@@ -376,8 +394,10 @@ namespace CS2CompReady.Services
                 try
                 {
                     using var thermSearcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+                    using var thermResults = thermSearcher.Get();
                     double maxC = 0;
-                    foreach (var obj in thermSearcher.Get())
+                    foreach (ManagementBaseObject obj in thermResults)
+                    using (obj)
                     {
                         double raw = Convert.ToDouble(obj["CurrentTemperature"] ?? 0);
                         double c = (raw / 10.0) - 273.15;
@@ -668,8 +688,10 @@ namespace CS2CompReady.Services
             try
             {
                 using var thermSearcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+                using var results = thermSearcher.Get();
                 double maxC = 0;
-                foreach (var obj in thermSearcher.Get())
+                foreach (ManagementBaseObject obj in results)
+                using (obj)
                 {
                     double raw = Convert.ToDouble(obj["CurrentTemperature"] ?? 0);
                     double c = (raw / 10.0) - 273.15;

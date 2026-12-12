@@ -160,7 +160,7 @@ namespace CS2CompReady
             _pendingWhqlNames = driverState.HasUpdates ? driverState.DeviceNames.ToList() : new List<string>();
             if (driverState.HasUpdates)
             {
-                int updCount = driverState.Updates != null ? (int)driverState.Updates.Count : driverState.DeviceNames.Count;
+                int updCount = driverState.UpdateCount > 0 ? driverState.UpdateCount : driverState.DeviceNames.Count;
                 TxtDriverIcon.Text = "▲";
                 TxtDriverIcon.Foreground = (SolidColorBrush)FindResource("WarningAmber");
                 TxtDriverSummary.Text = $"Устройств: {_lastDevices.Count} | Доступно {updCount} WHQL обновлений: {string.Join(", ", driverState.DeviceNames)}";
@@ -222,30 +222,32 @@ namespace CS2CompReady
         }
 
         // =========================================================================
-        // НАВИГАЦИЯ ПО 4 КАРТОЧКАМ (СЕТКА 2x2 <-> РАБОЧАЯ ПАНЕЛЬ)
+        // НАВИГАЦИЯ BOOSTLAB (ЛЕВЫЙ САЙДБАР <-> РАБОЧАЯ ПАНЕЛЬ)
         // =========================================================================
         private void SwitchSection(int section)
         {
             _activeSection = section;
             ViewHub2x2.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
-            SectionNavBar.Visibility = section == 0 ? Visibility.Collapsed : Visibility.Visible;
+            SectionNavBar.Visibility = Visibility.Collapsed;
 
             PanelAllGames.Visibility = section == 1 ? Visibility.Visible : Visibility.Collapsed;
             PanelCs2Faceit.Visibility = section == 2 ? Visibility.Visible : Visibility.Collapsed;
             PanelNetworkPing.Visibility = section == 3 ? Visibility.Visible : Visibility.Collapsed;
             PanelPcOptimize.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
 
-            UpdateSectionTabHighlight(NavTabGames, section == 1, Color.FromRgb(0xF5, 0x9E, 0x0B));
-            UpdateSectionTabHighlight(NavTabCs2, section == 2, Color.FromRgb(0x10, 0xB9, 0x81));
-            UpdateSectionTabHighlight(NavTabNet, section == 3, Color.FromRgb(0x38, 0xBD, 0xF8));
-            UpdateSectionTabHighlight(NavTabPc, section == 4, Color.FromRgb(0xA7, 0x8B, 0xFA));
+            UpdateSectionTabHighlight(BtnBackToGrid, section == 0);
+            UpdateSectionTabHighlight(NavTabGames, section == 1);
+            UpdateSectionTabHighlight(NavTabCs2, section == 2);
+            UpdateSectionTabHighlight(NavTabNet, section == 3);
+            UpdateSectionTabHighlight(NavTabPc, section == 4);
         }
 
-        private static void UpdateSectionTabHighlight(Button btn, bool active, Color accent)
+        private static void UpdateSectionTabHighlight(Button btn, bool active)
         {
-            btn.Background = new SolidColorBrush(active ? Color.FromRgb(0x1E, 0x26, 0x38) : Color.FromRgb(0x16, 0x1B, 0x26));
-            btn.Foreground = new SolidColorBrush(active ? accent : Color.FromRgb(0x94, 0xA3, 0xB8));
-            btn.BorderBrush = new SolidColorBrush(active ? accent : Colors.Transparent);
+            btn.Background = new SolidColorBrush(active ? Color.FromRgb(0x25, 0x63, 0xEB) : Color.FromRgb(0x0F, 0x16, 0x27));
+            btn.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromRgb(0xCB, 0xD5, 0xE1));
+            btn.FontWeight = active ? FontWeights.Bold : FontWeights.SemiBold;
+            btn.BorderBrush = new SolidColorBrush(active ? Color.FromRgb(0x60, 0xA5, 0xFA) : Colors.Transparent);
             btn.BorderThickness = new Thickness(active ? 1 : 0);
         }
 
@@ -1146,7 +1148,12 @@ namespace CS2CompReady
             HighlightDnsButton(BtnDnsGoogle, specs.CurrentDnsPreset.Contains("8.8.8.8"));
             HighlightDnsButton(BtnDnsAuto, specs.CurrentDnsPreset.Contains("Авто"));
 
-            // Хаб-карточки
+            // Хаб-карточки и мини-плашка ПК в левом сайдбаре (только реальные WMI данные)
+            TxtSidebarDeviceName.Text = $"{(specs.IsLaptop ? "💻" : "🖥️")} {specs.DeviceModeLabel}";
+            TxtSidebarCpu.Text = $"CPU: {specs.Cpu} ({specs.CpuCores}C/{specs.LogicalProcessors}T)";
+            TxtSidebarGpu.Text = $"GPU: {specs.Gpu}";
+            TxtSidebarRam.Text = $"RAM: {specs.RamTotalGb} GB {specs.RamChannelMode} • {specs.RamSpeedMhz} MHz";
+
             string sbShort = specs.SecureBootEnabled == true ? "SecureBoot ✓" : "SecureBoot ✕";
             string tpmShort = specs.TpmEnabled == true ? "TPM 2.0 ✓" : "TPM 2.0 ✕";
             TxtCard2Meta.Text = $"FACEIT: {sbShort} · {tpmShort} · {specs.NetworkType}";
