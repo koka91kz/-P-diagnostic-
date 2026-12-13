@@ -249,6 +249,9 @@ export const MatchRoadmapPanel: React.FC<MatchRoadmapPanelProps> = ({
               <div
                 key={step.id}
                 onClick={() => onSelectStepIndex(idx)}
+                data-htip-title={`Шаг ${step.number} из ${total}: ${step.title}`}
+                data-htip-desc={step.whyNeeded}
+                data-htip-result={step.whatToDo}
                 className={`rounded-xl border px-3.5 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
                   isSelected
                     ? 'bg-[#132542] border-[#3B82F6]'

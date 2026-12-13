@@ -176,6 +176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {!googleUser ? (
             <button
               onClick={onOpenGoogleAuth}
+              data-htip="sidebar_google_auth"
               className="w-full py-2.5 px-3 rounded-xl bg-[#2563EB] hover:bg-blue-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm border border-blue-400/50"
             >
               <GoogleLogoSvg className="w-4 h-4 shrink-0 bg-white rounded-full p-0.5" />
@@ -202,7 +203,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
                 <button
                   onClick={onSignOut}
-                  title="Выйти из аккаунта"
+                  data-htip-title="Выйти из профиля"
+                  data-htip-desc="Отключает ваш профиль на этом устройстве. Настройки самого компьютера останутся прежними."
                   className="p-1.5 rounded-lg text-rose-300 hover:text-rose-200 hover:bg-rose-950/40 transition-colors cursor-pointer shrink-0"
                 >
                   <LogOut className="w-3.5 h-3.5" />
@@ -210,6 +212,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
               <button
                 onClick={onOpenGoogleAuth}
+                data-htip="sidebar_google_auth"
                 className="w-full py-1.5 px-2.5 rounded-lg bg-[#172554]/80 hover:bg-[#1E3A8A] border border-blue-400/35 text-[11px] font-semibold text-blue-200 cursor-pointer transition-colors"
               >
                 👤 Сменить аккаунт / Настройки входа
@@ -229,6 +232,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <select
                 value={selectedPcId}
                 onChange={(e) => onSelectPc(e.target.value)}
+                data-htip="sidebar_device_select"
                 className="w-full appearance-none rounded-lg bg-[#131B2E] border border-white/15 hover:border-[#2563EB]/60 text-xs font-semibold text-white pl-2.5 pr-7 py-2 focus:outline-none focus:border-[#2563EB] cursor-pointer"
               >
                 {boundPcs.map((pc) => (
@@ -242,7 +246,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* Full Hardware Spec Strip — NO truncation */}
             {selectedPc && (
-              <div className="rounded-lg bg-[#131B2E]/85 border border-white/10 p-2.5 space-y-1.5 text-[11px] font-mono leading-snug">
+              <div
+                data-htip="sidebar_device_specs"
+                className="rounded-lg bg-[#131B2E]/85 border border-white/10 p-2.5 space-y-1.5 text-[11px] font-mono leading-snug"
+              >
                 <div className="flex items-start gap-1.5 text-slate-100 break-words">
                   {selectedPc.isLaptop ? (
                     <Laptop className="w-3.5 h-3.5 text-[#60A5FA] shrink-0 mt-0.5" />
@@ -271,6 +278,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 key={item.key}
                 onClick={() => handleNavClick(item.key)}
+                data-htip={`nav_${item.key}`}
                 className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer border ${
                   isActive ? item.activeClass : item.idleClass
                 }`}
@@ -307,6 +315,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onCloseMobile();
             onOpenSettings();
           }}
+          data-htip="sidebar_settings"
           className="w-full px-3 py-2.5 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 border border-white/15 text-xs font-semibold text-slate-200 flex items-center justify-between transition-all cursor-pointer"
         >
           <span className="flex items-center gap-2.5">

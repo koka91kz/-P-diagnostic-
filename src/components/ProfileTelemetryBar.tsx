@@ -70,7 +70,16 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
               <div key={profile.id} className="inline-flex items-center">
                 <button
                   onClick={() => onSelectProfile(profile.id)}
-                  title={profile.subtitle}
+                  data-htip-title={`Режим «${profile.name}»`}
+                  data-htip-desc={
+                    profile.id === 'esports'
+                      ? 'Режим для соревновательной игры: даёт максимум плавности кадров и быстрый отклик.'
+                      : profile.id === 'gaming_oc'
+                        ? 'Усиленный игровой режим: дополнительно повышает скорость видеокарты.'
+                        : profile.id === 'quiet'
+                          ? 'Тихий режим: снижает нагрев и шум вентиляторов.'
+                          : `Ваш сохранённый набор настроек (${profile.subtitle}).`
+                  }
                   className={`px-3 py-1.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 border ${
                     profile.isCustom ? 'rounded-l-xl' : 'rounded-xl'
                   } ${
@@ -85,7 +94,8 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
                 {profile.isCustom && (
                   <button
                     onClick={() => onDeleteCustomProfile(profile.id)}
-                    title="Удалить профиль"
+                    data-htip-title="Удалить свой профиль"
+                    data-htip-desc="Убирает этот сохранённый вариант из списка. Текущие настройки компьютера сохраняются."
                     className={`px-2 py-1.5 rounded-r-xl border border-l-0 text-xs transition-colors cursor-pointer ${
                       isActive
                         ? 'bg-[#1D4ED8] text-blue-100 border-blue-400/50 hover:text-rose-200'
@@ -105,6 +115,7 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
           {!creatingProfile ? (
             <button
               onClick={() => setCreatingProfile(true)}
+              data-htip="profile_save"
               className="px-3 py-1.5 rounded-xl bg-[#0B0F19]/75 hover:bg-[#2563EB]/20 text-slate-200 border border-white/10 hover:border-[#2563EB]/60 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5 text-[#10B981]" />
@@ -145,7 +156,10 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
       {/* 4 Compact Live Telemetry Cards */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         {/* 1. GPU / CPU Temp */}
-        <div className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+        <div
+          data-htip="tile_temp"
+          className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2"
+        >
           <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
             <span>GPU / CPU Темп.</span>
             <Thermometer className="w-4 h-4 text-[#10B981]" />
@@ -170,7 +184,10 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
         </div>
 
         {/* 2. Power TDP */}
-        <div className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+        <div
+          data-htip="tile_watts"
+          className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2"
+        >
           <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
             <span>Потребление</span>
             <Zap className="w-4 h-4 text-[#2563EB]" />
@@ -189,7 +206,10 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
         </div>
 
         {/* 3. Core Clock */}
-        <div className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+        <div
+          data-htip="tile_clock"
+          className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2"
+        >
           <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
             <span>Частота ядра</span>
             <Cpu className="w-4 h-4 text-[#2563EB]" />
@@ -210,7 +230,10 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
         </div>
 
         {/* 4. Free RAM + Quick Clean */}
-        <div className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+        <div
+          data-htip="tile_ram"
+          className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2"
+        >
           <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
             <span>Свободная ОЗУ</span>
             <MemoryStick className="w-4 h-4 text-[#10B981]" />
@@ -222,6 +245,7 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
             </span>
             <button
               onClick={onQuickCleanTemp}
+              data-htip="tile_clean_ram_btn"
               className="px-2 py-1 rounded-lg bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/40 text-[10.5px] font-bold transition-colors cursor-pointer whitespace-nowrap"
             >
               Очистить ОЗУ

@@ -1833,6 +1833,12 @@ namespace CS2CompReady
                 g.Children.Add(badge);
 
                 row.Child = g;
+                HumanTooltipService.Attach(
+                    row,
+                    d.DeviceName,
+                    d.NeedsAttention
+                        ? "Для этого устройства нашлось обновление или есть предупреждение. Нажмите кнопку установки драйверов сверху, чтобы обновить."
+                        : "Устройство работает исправно, свежая версия уже установлена.");
                 DriversDrawerListPanel.Children.Add(row);
             }
         }
@@ -2086,7 +2092,6 @@ namespace CS2CompReady
                 var btn = new Button
                 {
                     Content = active ? $"✓  {profile.Name}" : profile.Name,
-                    ToolTip = profile.Subtitle,
                     Padding = new Thickness(11, 6, 11, 6),
                     FontSize = 11.5,
                     FontWeight = FontWeights.Bold,
@@ -2096,6 +2101,18 @@ namespace CS2CompReady
                     BorderThickness = new Thickness(1)
                 };
                 string profileId = profile.Id;
+                string profileExplain = profile.Id switch
+                {
+                    "esports" => "Режим для соревновательной игры: даёт максимум плавности кадров, стабильную работу видеокарты и быструю реакцию сети.",
+                    "gaming_oc" => "Усиленный игровой режим: дополнительно повышает скорость видеокарты для высокого FPS в тяжёлых сценах.",
+                    "quiet" => "Тихий и прохладный режим: снижает нагрев и шум вентиляторов — удобно, если просто смотрите видео или не хотите лишнего шума.",
+                    _ => $"Ваш сохранённый набор настроек ({profile.Subtitle})."
+                };
+                HumanTooltipService.Attach(
+                    btn,
+                    $"Режим «{profile.Name}»",
+                    profileExplain,
+                    "Нажмите, чтобы переключить мощность и настройки одним кликом.");
                 btn.Click += (_, _) => SelectBoostProfile(profileId);
                 container.Children.Add(btn);
 
@@ -2104,7 +2121,6 @@ namespace CS2CompReady
                     var delBtn = new Button
                     {
                         Content = "✕",
-                        ToolTip = "Удалить сохранённый профиль",
                         Padding = new Thickness(7, 6, 7, 6),
                         Margin = new Thickness(2, 0, 0, 0),
                         FontSize = 10.5,
@@ -2114,6 +2130,10 @@ namespace CS2CompReady
                         BorderBrush = new SolidColorBrush(Color.FromRgb(0x7F, 0x1D, 0x1D)),
                         BorderThickness = new Thickness(1)
                     };
+                    HumanTooltipService.Attach(
+                        delBtn,
+                        "Удалить свой профиль",
+                        "Убирает этот сохранённый вариант из списка сверху. Текущие настройки компьютера останутся прежними.");
                     delBtn.Click += (_, _) => DeleteCustomBoostProfile(profileId);
                     container.Children.Add(delBtn);
                 }
@@ -2971,10 +2991,19 @@ namespace CS2CompReady
                     _roadmapActiveIndex = capturedIdx;
                     await ExecuteRoadmapStepActionAsync(capturedAction, steps[capturedIdx].Id);
                 };
+                HumanTooltipService.Attach(
+                    quickBtn,
+                    st == RoadmapStepStatus.Done ? $"Повторить шаг {step.Number}" : $"Выполнить шаг {step.Number}",
+                    step.WhatToDo);
                 Grid.SetColumn(quickBtn, 2);
                 rowGrid.Children.Add(quickBtn);
 
                 rowBorder.Child = rowGrid;
+                HumanTooltipService.Attach(
+                    rowBorder,
+                    $"Шаг {step.Number} из {total}: {step.Title}",
+                    step.WhyNeeded,
+                    "Нажмите на строку, чтобы открыть подробную подсказку сверху.");
                 RoadmapStepsListPanel.Children.Add(rowBorder);
             }
         }

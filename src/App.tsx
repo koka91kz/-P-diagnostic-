@@ -50,6 +50,7 @@ import { Cs2FaceitPanel } from './components/panels/Cs2FaceitPanel';
 import { NetworkPingPanel } from './components/panels/NetworkPingPanel';
 import { PcOptimizePanel } from './components/panels/PcOptimizePanel';
 import { MatchRoadmapPanel } from './components/panels/MatchRoadmapPanel';
+import { HumanTooltipOverlay } from './components/HumanTooltipOverlay';
 import {
   PRE_MATCH_STEPS,
   PreMatchLiveContext,
@@ -1252,6 +1253,7 @@ jobs:
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               onClick={() => setShowImportModal(true)}
+              data-htip="hdr_wmi_bios"
               className="px-3 py-1.5 rounded-xl bg-[#131B2E]/85 hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Cpu className="w-3.5 h-3.5 text-[#3B82F6]" />
@@ -1259,6 +1261,7 @@ jobs:
             </button>
             <button
               onClick={() => setShowAIModal(true)}
+              data-htip="hdr_ai_audit"
               className="px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-sm"
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -1269,6 +1272,7 @@ jobs:
               download="CS2CompReady_Setup.cmd"
               target="_blank"
               rel="noopener noreferrer"
+              data-htip="hdr_download_exe"
               onClick={(e) => {
                 if (customAutoexecCfg) {
                   e.preventDefault();
@@ -1319,7 +1323,10 @@ jobs:
                 const pct = Math.round((roadmapDoneCount / totalSteps) * 100);
 
                 return (
-                  <div className="rounded-2xl bg-[#0D1E1B]/95 border border-[#10B981]/50 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div
+                    data-htip="hub_roadmap_banner"
+                    className="rounded-2xl bg-[#0D1E1B]/95 border border-[#10B981]/50 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  >
                     <div className="space-y-2 flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
                         <span className="font-extrabold text-[#10B981] tabular-nums">
@@ -1357,6 +1364,7 @@ jobs:
                             handleExecuteRoadmapAction(spotStep.actionKey, spotStep.id);
                           }
                         }}
+                        data-htip="hub_roadmap_action"
                         className="px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-slate-950 text-xs font-extrabold cursor-pointer transition-colors"
                       >
                         {allDone ? 'Запустить CS2' : spotStep.actionButtonText}
@@ -1365,6 +1373,7 @@ jobs:
                       {!allDone && (
                         <button
                           onClick={() => handleSkipRoadmapStep(spotStep.id)}
+                          data-htip="hub_roadmap_skip"
                           className="px-3 py-2 rounded-xl bg-[#162235] hover:bg-[#1E3A5F] text-blue-200 border border-blue-500/40 text-xs font-semibold cursor-pointer transition-colors"
                         >
                           Дальше
@@ -1373,6 +1382,7 @@ jobs:
 
                       <button
                         onClick={() => setActiveNav('roadmap')}
+                        data-htip="hub_roadmap_all"
                         className="px-3.5 py-2 rounded-xl bg-[#0B0F19] hover:bg-white/10 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                       >
                         <Compass className="w-3.5 h-3.5" />
@@ -1403,6 +1413,7 @@ jobs:
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <button
                   onClick={() => setActiveNav('cs2')}
+                  data-htip="card_cs2"
                   className="group text-left bg-[#1F0E13]/85 border border-[#DC2626]/55 hover:border-[#F87171] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -1434,6 +1445,7 @@ jobs:
 
                 <button
                   onClick={() => setActiveNav('games')}
+                  data-htip="card_games"
                   className="group text-left bg-[#1C1509]/85 border border-[#D97706]/55 hover:border-[#FBBF24] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -1465,6 +1477,7 @@ jobs:
 
                 <button
                   onClick={() => setActiveNav('network')}
+                  data-htip="card_network"
                   className="group text-left bg-[#0A1D24]/85 border border-[#0891B2]/55 hover:border-[#22D3EE] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -1498,6 +1511,7 @@ jobs:
 
                 <button
                   onClick={() => setActiveNav('pc')}
+                  data-htip="card_pc"
                   className="group text-left bg-[#17112B]/85 border border-[#7C3AED]/55 hover:border-[#A78BFA] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -1846,6 +1860,8 @@ jobs:
           </div>
         </div>
       )}
+
+      <HumanTooltipOverlay />
     </div>
   );
 }

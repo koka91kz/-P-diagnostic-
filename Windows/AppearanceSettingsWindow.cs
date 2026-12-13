@@ -58,6 +58,11 @@ namespace CS2CompReady.Windows
             buttons.Children.Add(cancelButton);
             buttons.Children.Add(applyButton);
             panel.Children.Add(buttons);
+
+            HumanTooltipService.Attach(_themeBox, "Цветовая тема окна", "Выберите цвет фона и панелей программы, чтобы глаза меньше уставали.");
+            HumanTooltipService.Attach(_styleBox, "Расположение меню", "Выберите, как показывать разделы: широким списком слева, узкой полоской с иконками или кнопками сверху.");
+            HumanTooltipService.Attach(applyButton, "Сохранить внешний вид", "Сразу применяет выбранные цвета и расположение меню и запоминает их на будущее.");
+
             Content = panel;
         }
 

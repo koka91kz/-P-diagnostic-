@@ -139,6 +139,7 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
         <div className="flex flex-wrap items-center gap-1.5 bg-[#0B0F19]/80 p-1 rounded-xl border border-white/10">
           <button
             onClick={() => setActiveChartTab('vf')}
+            data-htip="chart_tab_vf"
             className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
               activeChartTab === 'vf'
                 ? 'bg-[#2563EB] text-white shadow-sm'
@@ -150,6 +151,7 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
           </button>
           <button
             onClick={() => setActiveChartTab('fps')}
+            data-htip="chart_tab_fps"
             className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
               activeChartTab === 'fps'
                 ? 'bg-[#2563EB] text-white shadow-sm'
@@ -162,7 +164,10 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
         </div>
 
         <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
-          <span className="px-2.5 py-1 rounded-lg bg-[#10B981]/15 border border-[#10B981]/30 text-[#10B981] font-bold flex items-center gap-1.5">
+          <span
+            data-htip="chart_fps_gain"
+            className="px-2.5 py-1 rounded-lg bg-[#10B981]/15 border border-[#10B981]/30 text-[#10B981] font-bold flex items-center gap-1.5"
+          >
             <TrendingUp className="w-3.5 h-3.5" />
             <span>Прирост в CS2: +{fpsDelta} FPS (+{fpsGainPct}%)</span>
           </span>
@@ -182,7 +187,7 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
               </span>
             </div>
 
-            <div className="w-full overflow-hidden">
+            <div className="w-full overflow-hidden" data-htip="chart_vf_svg">
               <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-auto select-none">
                 <defs>
                   <linearGradient id="vfAreaGrad" x1="0" y1="0" x2="0" y2="1">
@@ -301,6 +306,7 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
                   max={3100}
                   step={15}
                   value={selectedPt.mhz}
+                  data-htip="slider_vf_point"
                   onChange={(e) =>
                     onUpdatePointMhz(selectedPointIdx, Number(e.target.value))
                   }
@@ -322,6 +328,7 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
                   max={210}
                   step={15}
                   value={coreOffsetMhz}
+                  data-htip="slider_core_offset"
                   onChange={(e) => onChangeCoreOffset(Number(e.target.value))}
                   className="w-full accent-[#2563EB] cursor-pointer"
                 />
@@ -341,6 +348,7 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
                   max={115}
                   step={1}
                   value={powerLimitPct}
+                  data-htip="slider_power_limit"
                   onChange={(e) => onChangePowerLimit(Number(e.target.value))}
                   className="w-full accent-[#2563EB] cursor-pointer"
                 />
@@ -350,13 +358,14 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
             <div className="flex items-center gap-2 pt-2 border-t border-white/10">
               <button
                 onClick={onResetVfCurve}
-                title="Сбросить кривую"
+                data-htip="btn_reset_vf"
                 className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
               <button
                 onClick={onApplyVfCurve}
+                data-htip="btn_apply_vf"
                 className="flex-1 py-2.5 px-3 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-[#10B981]/20"
               >
                 <Check className="w-4 h-4" />
@@ -393,6 +402,7 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
 
             <button
               onClick={() => onToggleFpsBoostPreview(!fpsBoostActive)}
+              data-htip="btn_toggle_fps_preview"
               className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
                 fpsBoostActive
                   ? 'bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981]'

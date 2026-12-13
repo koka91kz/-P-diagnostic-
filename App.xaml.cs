@@ -33,6 +33,15 @@ namespace CS2CompReady
             AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
+            EventManager.RegisterClassHandler(
+                typeof(Window),
+                FrameworkElement.LoadedEvent,
+                new RoutedEventHandler((s, _) =>
+                {
+                    if (s is Window win)
+                        CS2CompReady.Services.HumanTooltipService.ApplyToWindow(win);
+                }));
+
             if (CS2CompReady.Services.AppInstallService.HandleStartupInstallAndRelocate(e.Args))
             {
                 Shutdown(0);
