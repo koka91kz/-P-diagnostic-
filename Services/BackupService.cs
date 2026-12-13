@@ -19,6 +19,12 @@ namespace CS2CompReady.Services
         private static readonly string RestoreRegPriority = Path.Combine(BackupDir, "restore_priority.reg");
         private static readonly string RestoreMetaJson = Path.Combine(BackupDir, "restore_state.json");
 
+        public bool HasRestoreBackup() =>
+            File.Exists(RestoreRegSystem) ||
+            File.Exists(RestoreRegMouse) ||
+            File.Exists(RestoreRegPriority) ||
+            File.Exists(RestoreMetaJson);
+
         public void CreateFullBackup()
         {
             if (!Directory.Exists(BackupDir)) Directory.CreateDirectory(BackupDir);
