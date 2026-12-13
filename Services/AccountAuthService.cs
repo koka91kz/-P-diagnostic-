@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -334,82 +333,111 @@ namespace CS2CompReady.Services
             }
         }
 
-        // Windows native DPAPI (crypt32.dll) — шифрует сохранённый пароль под текущего пользователя Windows
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private struct DATA_BLOB
+        // Чисто управляемое шифрование .NET (AES-256 + HMAC-SHA256, привязанное к текущему пользователю и ПК Windows)
+        // Исключает любые нативные вызовы P/Invoke и ошибки памяти 0xc0000005
+        private const string ManagedPrefix = "M1:";
+
+        private static (byte[] EncKey, byte[] MacKey) DeriveMachineUserKeys()
         {
-            public int cbData;
-            public IntPtr pbData;
+            string identity = $"{Environment.UserDomainName}|{Environment.UserName}|{Environment.MachineName}|CS2CompReady_BoostLab_Vault_v1";
+            byte[] salt = SHA256.HashData(Encoding.UTF8.GetBytes($"SALT::{Environment.MachineName}::{Environment.UserName}"));
+            byte[] keyMaterial = Rfc2898DeriveBytes.Pbkdf2(
+                Encoding.UTF8.GetBytes(identity),
+                salt,
+                10_000,
+                HashAlgorithmName.SHA256,
+                64);
+
+            byte[] encKey = new byte[32];
+            byte[] macKey = new byte[32];
+            Buffer.BlockCopy(keyMaterial, 0, encKey, 0, 32);
+            Buffer.BlockCopy(keyMaterial, 32, macKey, 0, 32);
+            return (encKey, macKey);
         }
-
-        [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool CryptProtectData(
-            ref DATA_BLOB pDataIn,
-            string? szDataDescr,
-            IntPtr pOptionalEntropy,
-            IntPtr pvReserved,
-            IntPtr pPromptStruct,
-            int dwFlags,
-            out DATA_BLOB pDataOut);
-
-        [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool CryptUnprotectData(
-            ref DATA_BLOB pDataIn,
-            IntPtr ppszDataDescr,
-            IntPtr pOptionalEntropy,
-            IntPtr pvReserved,
-            IntPtr pPromptStruct,
-            int dwFlags,
-            out DATA_BLOB pDataOut);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern IntPtr LocalFree(IntPtr hMem);
 
         private static string ProtectTextDpapi(string plain)
         {
             if (string.IsNullOrEmpty(plain)) return "";
-            byte[] input = Encoding.UTF8.GetBytes(plain);
-            DATA_BLOB inBlob = new() { cbData = input.Length, pbData = Marshal.AllocHGlobal(input.Length) };
-            DATA_BLOB outBlob = new();
             try
             {
-                Marshal.Copy(input, 0, inBlob.pbData, input.Length);
-                if (!CryptProtectData(ref inBlob, "BoostLabAccount", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 1, out outBlob))
-                    return "";
+                var (encKey, macKey) = DeriveMachineUserKeys();
+                byte[] plainBytes = Encoding.UTF8.GetBytes(plain);
 
-                byte[] encrypted = new byte[outBlob.cbData];
-                Marshal.Copy(outBlob.pbData, encrypted, 0, outBlob.cbData);
-                return Convert.ToBase64String(encrypted);
+                using var aes = Aes.Create();
+                aes.KeySize = 256;
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+                aes.Key = encKey;
+                aes.GenerateIV();
+                byte[] iv = aes.IV;
+
+                using var enc = aes.CreateEncryptor();
+                byte[] cipher = enc.TransformFinalBlock(plainBytes, 0, plainBytes.Length);
+
+                byte[] payload = new byte[iv.Length + cipher.Length];
+                Buffer.BlockCopy(iv, 0, payload, 0, iv.Length);
+                Buffer.BlockCopy(cipher, 0, payload, iv.Length, cipher.Length);
+
+                using var hmac = new HMACSHA256(macKey);
+                byte[] tag = hmac.ComputeHash(payload);
+
+                byte[] full = new byte[payload.Length + tag.Length];
+                Buffer.BlockCopy(payload, 0, full, 0, payload.Length);
+                Buffer.BlockCopy(tag, 0, full, payload.Length, tag.Length);
+
+                return ManagedPrefix + Convert.ToBase64String(full);
             }
-            finally
+            catch
             {
-                if (inBlob.pbData != IntPtr.Zero) Marshal.FreeHGlobal(inBlob.pbData);
-                if (outBlob.pbData != IntPtr.Zero) LocalFree(outBlob.pbData);
+                return "";
             }
         }
 
         private static string? UnprotectTextDpapi(string encryptedB64)
         {
             if (string.IsNullOrWhiteSpace(encryptedB64)) return null;
-            byte[] input;
-            try { input = Convert.FromBase64String(encryptedB64); } catch { return null; }
+            if (!encryptedB64.StartsWith(ManagedPrefix, StringComparison.Ordinal))
+            {
+                // Старый формат нативного DPAPI пропускаем безопасно без вызова crypt32.dll
+                return null;
+            }
 
-            DATA_BLOB inBlob = new() { cbData = input.Length, pbData = Marshal.AllocHGlobal(input.Length) };
-            DATA_BLOB outBlob = new();
             try
             {
-                Marshal.Copy(input, 0, inBlob.pbData, input.Length);
-                if (!CryptUnprotectData(ref inBlob, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 1, out outBlob))
+                byte[] full = Convert.FromBase64String(encryptedB64.Substring(ManagedPrefix.Length));
+                if (full.Length < 16 + 16 + 32) return null;
+
+                int payloadLen = full.Length - 32;
+                byte[] payload = new byte[payloadLen];
+                byte[] tag = new byte[32];
+                Buffer.BlockCopy(full, 0, payload, 0, payloadLen);
+                Buffer.BlockCopy(full, payloadLen, tag, 0, 32);
+
+                var (encKey, macKey) = DeriveMachineUserKeys();
+                using var hmac = new HMACSHA256(macKey);
+                byte[] expectedTag = hmac.ComputeHash(payload);
+                if (!CryptographicOperations.FixedTimeEquals(tag, expectedTag))
                     return null;
 
-                byte[] plain = new byte[outBlob.cbData];
-                Marshal.Copy(outBlob.pbData, plain, 0, outBlob.cbData);
-                return Encoding.UTF8.GetString(plain);
+                byte[] iv = new byte[16];
+                byte[] cipher = new byte[payloadLen - 16];
+                Buffer.BlockCopy(payload, 0, iv, 0, 16);
+                Buffer.BlockCopy(payload, 16, cipher, 0, cipher.Length);
+
+                using var aes = Aes.Create();
+                aes.KeySize = 256;
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+                aes.Key = encKey;
+                aes.IV = iv;
+
+                using var dec = aes.CreateDecryptor();
+                byte[] plainBytes = dec.TransformFinalBlock(cipher, 0, cipher.Length);
+                return Encoding.UTF8.GetString(plainBytes);
             }
-            finally
+            catch
             {
-                if (inBlob.pbData != IntPtr.Zero) Marshal.FreeHGlobal(inBlob.pbData);
-                if (outBlob.pbData != IntPtr.Zero) LocalFree(outBlob.pbData);
+                return null;
             }
         }
     }

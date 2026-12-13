@@ -13,6 +13,8 @@ namespace CS2CompReady.Windows
         private readonly Action<SavedUserAccount> _onSignedIn;
 
         private bool _isRegisterMode;
+        private bool _suppressEmailAutoFill;
+        public SavedUserAccount? SignedInAccount { get; private set; }
         private readonly Button _tabLoginBtn;
         private readonly Button _tabRegisterBtn;
 
@@ -241,8 +243,31 @@ namespace CS2CompReady.Windows
             outer.Child = scroll;
             Content = outer;
 
+            AttachPlainTooltips();
+            Closed += (_, _) =>
+            {
+                if (SignedInAccount != null)
+                {
+                    _onSignedIn(SignedInAccount);
+                }
+            };
+
             SwitchMode(register: false);
             RefreshSavedAccounts();
+        }
+
+        private void AttachPlainTooltips()
+        {
+            HumanTooltipService.Attach(_tabLoginBtn, "Вход в свой профиль", "Переключает форму на вход в уже созданный аккаунт по почте и паролю. Настройки компьютера при этом не меняются.");
+            HumanTooltipService.Attach(_tabRegisterBtn, "Создать новый аккаунт", "Переключает форму на регистрацию нового профиля, чтобы программа запоминала настройки именно для вас.");
+            HumanTooltipService.Attach(_txtName, "Ваше имя или игровой ник", "Введите удобное имя (например, ваш ник в CS2). Оно будет отображаться в карточке профиля слева.");
+            HumanTooltipService.Attach(_txtEmail, "Электронная почта (Email)", "Укажите почту для входа или привязки профиля. Если пароль уже был сохранён, он подставится автоматически.");
+            HumanTooltipService.Attach(_pwdBox, "Пароль от профиля", "Пароль для защиты вашего локального профиля на этом компьютере. Хранится только у вас в зашифрованном виде.");
+            HumanTooltipService.Attach(_pwdConfirmBox, "Повтор пароля", "Введите тот же пароль ещё раз, чтобы убедиться, что не было опечатки.");
+            HumanTooltipService.Attach(_chkRememberMe, "Запомнить меня (автовход)", "Программа сразу откроет ваш профиль при следующем запуске без повторного ввода логина. Можно выключить в любой момент.");
+            HumanTooltipService.Attach(_chkRememberPassword, "Запомнить пароль (безопасное шифрование)", "Сохраняет пароль в зашифрованном виде на этом компьютере, чтобы потом заходить в профиль одним нажатием.");
+            HumanTooltipService.Attach(_btnPrimarySubmit, "Войти или создать профиль", "Выполняет вход в аккаунт (или создаёт новый) и сохраняет привязку вашего ПК без перезагрузки.");
+            HumanTooltipService.Attach(_btnGoogleQuick, "Быстрый вход через Google", "Позволяет войти по вашей Google-почте даже без ввода пароля и привязать настройки ПК к профилю.");
         }
 
         private void SwitchMode(bool register)
@@ -331,13 +356,33 @@ namespace CS2CompReady.Windows
                 selectBtn.Content = infoStack;
                 selectBtn.Click += (_, _) =>
                 {
-                    _txtName.Text = acc.DisplayName;
-                    _txtEmail.Text = acc.Email;
-                    string? restoredPwd = _authService.TryGetRememberedPassword(acc.Email);
-                    _pwdBox.Password = restoredPwd ?? "";
-                    _chkRememberPassword.IsChecked = acc.RememberPassword;
-                    _txtError.Visibility = Visibility.Collapsed;
+                    try
+                    {
+                        _suppressEmailAutoFill = true;
+                        _txtName.Text = acc.DisplayName;
+                        _txtEmail.Text = acc.Email;
+                        string? restoredPwd = _authService.TryGetRememberedPassword(acc.Email);
+                        _pwdBox.Password = restoredPwd ?? "";
+                        _chkRememberPassword.IsChecked = acc.RememberPassword;
+                        if (acc.RememberPassword && string.IsNullOrEmpty(restoredPwd))
+                        {
+                            ShowNotice("Введите пароль один раз (или нажмите «Войти / Привязать через Google»), чтобы обновить его защищённое сохранение.");
+                        }
+                        else
+                        {
+                            _txtError.Visibility = Visibility.Collapsed;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        ShowError($"Не удалось подставить профиль: {ex.Message}");
+                    }
+                    finally
+                    {
+                        _suppressEmailAutoFill = false;
+                    }
                 };
+                HumanTooltipService.Attach(selectBtn, $"Подставить профиль «{acc.DisplayName}»", "Нажмите на карточку, чтобы сразу заполнить почту и сохранённый пароль для быстрого входа.");
 
                 var delBtn = new Button
                 {
@@ -354,6 +399,7 @@ namespace CS2CompReady.Windows
                     _authService.DeleteSavedAccount(acc.Email);
                     RefreshSavedAccounts();
                 };
+                HumanTooltipService.Attach(delBtn, "Удалить сохранённый логин", "Убирает этот аккаунт из списка быстрого входа на этом ПК.");
                 Grid.SetColumn(delBtn, 1);
 
                 g.Children.Add(selectBtn);
@@ -365,68 +411,93 @@ namespace CS2CompReady.Windows
 
         private void TxtEmail_TextChanged(object sender, TextChangedEventArgs e)
         {
-            string email = _txtEmail.Text.Trim();
-            if (!email.Contains('@')) return;
-            string? restored = _authService.TryGetRememberedPassword(email);
-            if (!string.IsNullOrEmpty(restored) && string.IsNullOrEmpty(_pwdBox.Password))
+            if (_suppressEmailAutoFill) return;
+            try
             {
-                _pwdBox.Password = restored;
-                _chkRememberPassword.IsChecked = true;
+                string email = _txtEmail.Text.Trim();
+                if (!email.Contains('@')) return;
+                string? restored = _authService.TryGetRememberedPassword(email);
+                if (!string.IsNullOrEmpty(restored) && string.IsNullOrEmpty(_pwdBox.Password))
+                {
+                    _pwdBox.Password = restored;
+                    _chkRememberPassword.IsChecked = true;
+                }
             }
+            catch { }
         }
 
         private void BtnPrimarySubmit_Click(object sender, RoutedEventArgs e)
         {
-            bool remMe = _chkRememberMe.IsChecked == true;
-            bool remPwd = _chkRememberPassword.IsChecked == true;
-
-            AuthActionResult res;
-            if (_isRegisterMode)
+            try
             {
-                if (_pwdBox.Password != _pwdConfirmBox.Password)
+                bool remMe = _chkRememberMe.IsChecked == true;
+                bool remPwd = _chkRememberPassword.IsChecked == true;
+
+                AuthActionResult res;
+                if (_isRegisterMode)
                 {
-                    ShowError("Пароли не совпадают.");
+                    if (_pwdBox.Password != _pwdConfirmBox.Password)
+                    {
+                        ShowError("Пароли не совпадают.");
+                        return;
+                    }
+                    res = _authService.RegisterAccount(_txtName.Text, _txtEmail.Text, _pwdBox.Password, remMe, remPwd, "BoostLab");
+                }
+                else
+                {
+                    res = _authService.SignInWithPassword(_txtEmail.Text, _pwdBox.Password, remMe, remPwd);
+                }
+
+                if (!res.Success || res.Account == null)
+                {
+                    ShowError(res.ErrorMessage);
                     return;
                 }
-                res = _authService.RegisterAccount(_txtName.Text, _txtEmail.Text, _pwdBox.Password, remMe, remPwd, "BoostLab");
-            }
-            else
-            {
-                res = _authService.SignInWithPassword(_txtEmail.Text, _pwdBox.Password, remMe, remPwd);
-            }
 
-            if (!res.Success || res.Account == null)
-            {
-                ShowError(res.ErrorMessage);
-                return;
+                SignedInAccount = res.Account;
+                DialogResult = true;
             }
-
-            _onSignedIn(res.Account);
-            DialogResult = true;
-            Close();
+            catch (Exception ex)
+            {
+                ShowError($"Ошибка входа: {ex.Message}");
+            }
         }
 
         private void BtnGoogleQuick_Click(object sender, RoutedEventArgs e)
         {
-            bool remMe = _chkRememberMe.IsChecked == true;
-            bool remPwd = _chkRememberPassword.IsChecked == true;
-            string? pwd = string.IsNullOrEmpty(_pwdBox.Password) ? null : _pwdBox.Password;
-
-            var res = _authService.SignInOrLinkGoogle(_txtName.Text, _txtEmail.Text, pwd, remMe, remPwd);
-            if (!res.Success || res.Account == null)
+            try
             {
-                ShowError(res.ErrorMessage);
-                return;
-            }
+                bool remMe = _chkRememberMe.IsChecked == true;
+                bool remPwd = _chkRememberPassword.IsChecked == true;
+                string? pwd = string.IsNullOrEmpty(_pwdBox.Password) ? null : _pwdBox.Password;
 
-            _onSignedIn(res.Account);
-            DialogResult = true;
-            Close();
+                var res = _authService.SignInOrLinkGoogle(_txtName.Text, _txtEmail.Text, pwd, remMe, remPwd);
+                if (!res.Success || res.Account == null)
+                {
+                    ShowError(res.ErrorMessage);
+                    return;
+                }
+
+                SignedInAccount = res.Account;
+                DialogResult = true;
+            }
+            catch (Exception ex)
+            {
+                ShowError($"Ошибка входа через Google: {ex.Message}");
+            }
         }
 
         private void ShowError(string msg)
         {
+            _txtError.Foreground = new SolidColorBrush(Color.FromRgb(0xFC, 0xA5, 0xA5));
             _txtError.Text = "⚠ " + msg;
+            _txtError.Visibility = Visibility.Visible;
+        }
+
+        private void ShowNotice(string msg)
+        {
+            _txtError.Foreground = new SolidColorBrush(Color.FromRgb(0x93, 0xC5, 0xFD));
+            _txtError.Text = "ℹ " + msg;
             _txtError.Visibility = Visibility.Visible;
         }
 

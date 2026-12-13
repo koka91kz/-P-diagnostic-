@@ -186,57 +186,14 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
   };
 
   const handleSmartAutoBoostAndLaunch = () => {
-    // 1. Save backup of previous config before overwriting
-    try {
-      if (!localStorage.getItem(BACKUP_AUTOEXEC_KEY)) {
-        localStorage.setItem(BACKUP_AUTOEXEC_KEY, editorText);
-      }
-      if (!localStorage.getItem(BACKUP_VIDEO_KEY)) {
-        localStorage.setItem(BACKUP_VIDEO_KEY, videoText);
-      }
-      setHasBackup(true);
-    } catch {
-      // ignore storage quota errors
-    }
-
-    // 2. Auto-detect tier & build tailored autoexec.cfg + cs2_video.txt
-    const targetPreset: AutoexecPresetId =
-      specs.networkType === 'Wi-Fi'
-        ? 'wifi_buffer'
-        : hardwareTier === 'Low-End'
-          ? 'max_fps'
-          : 'faceit_lan';
-
-    let nextAutoexec = buildCs2AutoexecPreset(targetPreset, {
-      cpuCores: specs.cpuCores,
-      measuredHz: specs.refreshRateHz,
-    }).cfgContent;
-
-    if (selectedProCrosshair) {
-      nextAutoexec = insertProCrosshairIntoAutoexec(
-        nextAutoexec,
-        selectedProCrosshair as ProCrosshairPreset['key']
-      );
-    }
-
-    const nextVideo = buildCs2VideoTxt(specs);
-    setSelectedPreset(targetPreset);
-    setEditorText(nextAutoexec);
-    setVideoText(nextVideo.content);
-    onSaveAutoexecText(nextAutoexec);
     onBoostCs2();
 
     setAutoBoostStatus(
-      `Профиль [${nextVideo.tier}] применён (autoexec.cfg + cs2_video.txt + High-Perf GPU, без IFEO/AppCompat и без удаления шейдеров). Запуск CS2...`
+      'Высокая производительность GPU для cs2.exe активна. Запуск CS2...'
     );
 
-    onLog(
-      `[АВТО-БУСТ CS2] Определён класс железа: ${nextVideo.tier} (${specs.cpu} / ${specs.gpu}).`
-    );
-    onLog(
-      '[АВТО-БУСТ CS2] Сгенерированы autoexec.cfg и cs2_video.txt (сохранён бэкап). Шейдеры GPU и кэш Steam не удаляются — стабильный старт CS2.'
-    );
-    onLog('[АВТО-БУСТ CS2] Проверка готовности Steam и запуск Counter-Strike 2 (steam://rungameid/730)...');
+    onLog('[АВТО-БУСТ CS2] Применены параметры High-Perf GPU. Конфиг игры не перезаписывался — используются ваши личные файлы.');
+    onLog('[АВТО-БУСТ CS2] Запуск Counter-Strike 2 (steam://rungameid/730)...');
 
     try {
       window.location.href = 'steam://rungameid/730';

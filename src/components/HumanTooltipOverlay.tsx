@@ -46,7 +46,7 @@ export const HumanTooltipOverlay: React.FC = () => {
       if (!raw) return;
 
       const candidate = raw.closest(
-        '[data-htip], [data-htip-title], button, a, select, input[type="range"]'
+        '[data-htip], [data-htip-title], button, a, select, label, input[type="range"], input[type="checkbox"], [role="switch"], [role="button"]'
       ) as HTMLElement | null;
 
       if (!candidate) {
@@ -70,7 +70,7 @@ export const HumanTooltipOverlay: React.FC = () => {
         const rect = candidate.getBoundingClientRect();
         setCoords((prev) => ({ ...prev, ready: false }));
         setTooltip({ entry, anchorRect: rect });
-      }, 130);
+      }, 340);
     };
 
     const handleMouseOut = (e: MouseEvent) => {
@@ -103,7 +103,7 @@ export const HumanTooltipOverlay: React.FC = () => {
     if (!tooltip || !cardRef.current) return;
     const cardRect = cardRef.current.getBoundingClientRect();
     const { anchorRect } = tooltip;
-    const margin = 10;
+    const margin = 12;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
 
@@ -137,17 +137,17 @@ export const HumanTooltipOverlay: React.FC = () => {
         left: `${coords.left}px`,
         top: `${coords.top}px`,
       }}
-      className={`fixed z-[9999] pointer-events-none max-w-[310px] rounded-xl bg-[#0F172A]/95 backdrop-blur-md border border-[#38BDF8]/45 px-3.5 py-2.5 shadow-2xl shadow-black/70 transition-opacity duration-150 ${
+      className={`fixed z-[9999] pointer-events-none max-w-[335px] rounded-xl bg-[#0B1325]/95 backdrop-blur-md border border-[#3B82F6]/70 px-3.5 py-2.5 shadow-2xl shadow-black/75 transition-opacity duration-200 ${
         coords.ready ? 'opacity-100' : 'opacity-0'
       }`}
     >
       <div className="flex items-start gap-2">
-        <HelpCircle className="w-3.5 h-3.5 text-[#38BDF8] shrink-0 mt-0.5" />
+        <HelpCircle className="w-3.5 h-3.5 text-[#60A5FA] shrink-0 mt-0.5" />
         <div className="space-y-1 min-w-0">
-          <div className="text-xs font-bold text-[#38BDF8] leading-snug">
+          <div className="text-xs font-bold text-[#60A5FA] leading-snug">
             {tooltip.entry.title}
           </div>
-          <p className="text-[11.5px] text-slate-200 leading-relaxed">
+          <p className="text-[11.5px] text-white/95 leading-relaxed whitespace-normal break-words">
             {tooltip.entry.desc}
           </p>
           {tooltip.entry.result && (

@@ -343,7 +343,10 @@ namespace CS2CompReady
             {
                 AccountSignedOutPanel.Visibility = Visibility.Visible;
                 AccountSignedInPanel.Visibility = Visibility.Collapsed;
-                SidebarAccountCard.ToolTip = "Профиль BoostLab (войти или зарегистрироваться)";
+                HumanTooltipService.Attach(
+                    SidebarAccountCard,
+                    "Ваш профиль и вход",
+                    "Войдите в свой профиль, чтобы программа запомнила настройки именно для вас и вашего компьютера.");
             }
             else
             {
@@ -352,7 +355,10 @@ namespace CS2CompReady
                 TxtAccountInitials.Text = string.IsNullOrWhiteSpace(acc.AvatarInitials) ? "BL" : acc.AvatarInitials;
                 TxtAccountName.Text = $"{acc.DisplayName} · {acc.Provider}";
                 TxtAccountEmail.Text = acc.Email;
-                SidebarAccountCard.ToolTip = $"{acc.DisplayName} ({acc.Email}) · {acc.Provider}";
+                HumanTooltipService.Attach(
+                    SidebarAccountCard,
+                    $"Профиль: {acc.DisplayName}",
+                    $"Вы вошли через {acc.Provider} ({acc.Email}). Все настройки и профили сохраняются для этого компьютера.");
             }
         }
 
