@@ -18,7 +18,8 @@ namespace CS2CompReady.Services
     public enum MenuStyle
     {
         Sidebar,
-        CompactSidebar
+        CompactSidebar,
+        TopBar
     }
 
     public sealed class AppearanceSettings

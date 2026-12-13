@@ -29,10 +29,15 @@ namespace CS2CompReady.Windows
             _themeBox.ItemsSource = hasCustomTheme
                 ? new[] { "Тёмная", "Ночная чёрная", "Синяя", $"ИИ: {current.CustomPalette!.Name}" }
                 : new[] { "Тёмная", "Ночная чёрная", "Синяя" };
-            _styleBox.ItemsSource = new[] { "Боковое меню", "Узкое боковое меню" };
+            _styleBox.ItemsSource = new[] { "Боковое меню", "Узкое боковое меню (иконки)", "Верхнее меню" };
+
+            _themeBox.Margin = new Thickness(0, 0, 0, 14);
+            _styleBox.Margin = new Thickness(0, 0, 0, 4);
+            _themeBox.Height = 36;
+            _styleBox.Height = 36;
 
             _themeBox.SelectedIndex = Math.Min((int)current.Theme, _themeBox.Items.Count - 1);
-            _styleBox.SelectedIndex = (int)current.MenuStyle;
+            _styleBox.SelectedIndex = Math.Clamp((int)current.MenuStyle, 0, _styleBox.Items.Count - 1);
 
             var panel = new StackPanel { Margin = new Thickness(24) };
             panel.Children.Add(CreateLabel("Тема приложения"));
@@ -44,7 +49,7 @@ namespace CS2CompReady.Windows
             {
                 Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(0, 24, 0, 0)
+                Margin = new Thickness(0, 20, 0, 0)
             };
             var applyButton = CreateButton("Применить", "#2563EB", "#FFFFFF");
             applyButton.Click += (_, _) => ApplyAndClose();

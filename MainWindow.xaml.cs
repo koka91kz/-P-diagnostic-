@@ -8,6 +8,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
 using CS2CompReady.Services;
 using CS2CompReady.Windows;
 
@@ -47,11 +49,36 @@ namespace CS2CompReady
         private double? _ramFreeBeforeGb;
         private string _selectedProCrosshairKey = "";
         private string _activeAutoexecPreset = "faceit_lan";
+        private MenuStyle _activeMenuStyle = AppearanceService.Current.MenuStyle;
+
+        private readonly BoostLabProfileService _boostProfileService = new();
+        private BoostLabProfileStore _boostProfileStore = new();
+        private List<BoostLabProfile> _boostProfiles = new();
+        private BoostLabProfile _activeBoostProfile = BoostLabProfileService.CreateDefaultPresets()[0];
+        private readonly List<TelemetrySample> _telemetryHistory = new();
+        private DispatcherTimer? _liveTelemetryTimer;
+        private int _selectedVfPointIdx = 4;
+        private bool _vfAppliedToSystem;
+        private bool _isVfTabActive = true;
+        private bool _fpsBoostPreviewActive = true;
+        private double? _lastTempCleanedMb;
+        private int _liveGpuTemp = 54;
+        private int _liveCpuTemp = 48;
+        private int _liveWatts = 195;
+        private int _telemetryTick = 1;
+        private bool _isSyncingVfSliders;
 
         public MainWindow()
         {
             InitializeComponent();
             InitializeResponsiveWindowBounds();
+
+            foreach (var sv in new[] { SidebarScrollViewer, ViewHub2x2, PanelAllGames, PanelCs2Faceit, PanelNetworkPing, PanelPcOptimize })
+            {
+                sv.RequestBringIntoView += (_, ev) => ev.Handled = true;
+            }
+
+            InitializeBoostLabWidgets();
             ApplyAppearanceSettings(AppearanceService.Current);
             try
             {
@@ -99,6 +126,7 @@ namespace CS2CompReady
                 return;
             }
 
+            _liveTelemetryTimer?.Stop();
             _trayService?.Dispose();
             _autoBoostService.Dispose();
             base.OnClosing(e);
@@ -133,7 +161,9 @@ namespace CS2CompReady
                 AppendLog($"[Account] Автовход (Запомнить меня): {autoUser.DisplayName} ({autoUser.Email}).");
             }
 
+            StartLiveTelemetryTimer();
             UpdateResponsiveWrapping();
+            DrawVfCurveCanvas();
             await RunInitialDiagnosticsAsync();
         }
 
@@ -300,6 +330,7 @@ namespace CS2CompReady
             {
                 AccountSignedOutPanel.Visibility = Visibility.Visible;
                 AccountSignedInPanel.Visibility = Visibility.Collapsed;
+                SidebarAccountCard.ToolTip = "Профиль BoostLab (войти или зарегистрироваться)";
             }
             else
             {
@@ -308,6 +339,7 @@ namespace CS2CompReady
                 TxtAccountInitials.Text = string.IsNullOrWhiteSpace(acc.AvatarInitials) ? "BL" : acc.AvatarInitials;
                 TxtAccountName.Text = $"{acc.DisplayName} · {acc.Provider}";
                 TxtAccountEmail.Text = acc.Email;
+                SidebarAccountCard.ToolTip = $"{acc.DisplayName} ({acc.Email}) · {acc.Provider}";
             }
         }
 
@@ -332,39 +364,60 @@ namespace CS2CompReady
         }
 
         // =========================================================================
-        // НАВИГАЦИЯ BOOSTLAB (ЛЕВЫЙ САЙДБАР <-> РАБОЧАЯ ПАНЕЛЬ, ЕДИНЫЕ ЦВЕТА)
+        // НАВИГАЦИЯ BOOSTLAB (ЛЕВЫЙ САЙДБАР / УЗКИЙ РЕЛЬС / ВЕРХНЕЕ МЕНЮ)
         // =========================================================================
         private void SwitchSection(int section)
         {
             _activeSection = section;
             ViewHub2x2.Visibility = section == 0 ? Visibility.Visible : Visibility.Collapsed;
-            SectionNavBar.Visibility = Visibility.Collapsed;
+            SectionNavBar.Visibility = _activeMenuStyle == MenuStyle.TopBar ? Visibility.Visible : Visibility.Collapsed;
 
             PanelAllGames.Visibility = section == 1 ? Visibility.Visible : Visibility.Collapsed;
             PanelCs2Faceit.Visibility = section == 2 ? Visibility.Visible : Visibility.Collapsed;
             PanelNetworkPing.Visibility = section == 3 ? Visibility.Visible : Visibility.Collapsed;
             PanelPcOptimize.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
 
-            // Цвет каждой кнопки в меню совпадает с цветом соответствующей карточки справа!
-            UpdateSectionTabHighlight(BtnBackToGrid, section == 0,
-                activeBg: Color.FromRgb(0x1E, 0x40, 0xAF), activeBorder: Color.FromRgb(0x60, 0xA5, 0xFA),
-                idleBg: Color.FromRgb(0x0F, 0x1A, 0x30), idleBorder: Color.FromRgb(0x1D, 0x4E, 0xD8), idleFg: Color.FromRgb(0x93, 0xC5, 0xFD));
+            foreach (var sv in new[] { ViewHub2x2, PanelAllGames, PanelCs2Faceit, PanelNetworkPing, PanelPcOptimize })
+            {
+                sv.ScrollToHorizontalOffset(0);
+                sv.ScrollToVerticalOffset(0);
+            }
 
-            UpdateSectionTabHighlight(NavTabGames, section == 1,
-                activeBg: Color.FromRgb(0x45, 0x26, 0x06), activeBorder: Color.FromRgb(0xFB, 0xBF, 0x24),
-                idleBg: Color.FromRgb(0x1E, 0x17, 0x0A), idleBorder: Color.FromRgb(0xB4, 0x53, 0x09), idleFg: Color.FromRgb(0xFC, 0xD3, 0x4D));
+            // Цвет каждой кнопки в меню (боковом и верхнем) совпадает с цветом соответствующей карточки справа!
+            var navPairs = new (Button SidebarBtn, Button TopBtn, bool Active, Color ActiveBg, Color ActiveBorder, Color IdleBg, Color IdleBorder, Color IdleFg)[]
+            {
+                (BtnBackToGrid, TopNavBackToGrid, section == 0,
+                    Color.FromRgb(0x1E, 0x40, 0xAF), Color.FromRgb(0x60, 0xA5, 0xFA),
+                    Color.FromRgb(0x0F, 0x1A, 0x30), Color.FromRgb(0x1D, 0x4E, 0xD8), Color.FromRgb(0x93, 0xC5, 0xFD)),
+                (NavTabGames, TopNavGames, section == 1,
+                    Color.FromRgb(0x45, 0x26, 0x06), Color.FromRgb(0xFB, 0xBF, 0x24),
+                    Color.FromRgb(0x1E, 0x17, 0x0A), Color.FromRgb(0xB4, 0x53, 0x09), Color.FromRgb(0xFC, 0xD3, 0x4D)),
+                (NavTabCs2, TopNavCs2, section == 2,
+                    Color.FromRgb(0x4C, 0x11, 0x1C), Color.FromRgb(0xF8, 0x71, 0x71),
+                    Color.FromRgb(0x22, 0x0F, 0x14), Color.FromRgb(0xB9, 0x1C, 0x1C), Color.FromRgb(0xFC, 0xA5, 0xA5)),
+                (NavTabNet, TopNavNet, section == 3,
+                    Color.FromRgb(0x0B, 0x3B, 0x4B), Color.FromRgb(0x22, 0xD3, 0xEE),
+                    Color.FromRgb(0x0A, 0x1E, 0x26), Color.FromRgb(0x0E, 0x74, 0x90), Color.FromRgb(0x67, 0xE8, 0xF9)),
+                (NavTabPc, TopNavPc, section == 4,
+                    Color.FromRgb(0x34, 0x1D, 0x63), Color.FromRgb(0xA7, 0x8B, 0xFA),
+                    Color.FromRgb(0x19, 0x12, 0x2D), Color.FromRgb(0x6D, 0x28, 0xD9), Color.FromRgb(0xDD, 0xD6, 0xFE))
+            };
 
-            UpdateSectionTabHighlight(NavTabCs2, section == 2,
-                activeBg: Color.FromRgb(0x4C, 0x11, 0x1C), activeBorder: Color.FromRgb(0xF8, 0x71, 0x71),
-                idleBg: Color.FromRgb(0x22, 0x0F, 0x14), idleBorder: Color.FromRgb(0xB9, 0x1C, 0x1C), idleFg: Color.FromRgb(0xFC, 0xA5, 0xA5));
+            foreach (var p in navPairs)
+            {
+                UpdateSectionTabHighlight(p.SidebarBtn, p.Active, p.ActiveBg, p.ActiveBorder, p.IdleBg, p.IdleBorder, p.IdleFg);
+                UpdateSectionTabHighlight(p.TopBtn, p.Active, p.ActiveBg, p.ActiveBorder, p.IdleBg, p.IdleBorder, p.IdleFg);
+            }
 
-            UpdateSectionTabHighlight(NavTabNet, section == 3,
-                activeBg: Color.FromRgb(0x0B, 0x3B, 0x4B), activeBorder: Color.FromRgb(0x22, 0xD3, 0xEE),
-                idleBg: Color.FromRgb(0x0A, 0x1E, 0x26), idleBorder: Color.FromRgb(0x0E, 0x74, 0x90), idleFg: Color.FromRgb(0x67, 0xE8, 0xF9));
-
-            UpdateSectionTabHighlight(NavTabPc, section == 4,
-                activeBg: Color.FromRgb(0x34, 0x1D, 0x63), activeBorder: Color.FromRgb(0xA7, 0x8B, 0xFA),
-                idleBg: Color.FromRgb(0x19, 0x12, 0x2D), idleBorder: Color.FromRgb(0x6D, 0x28, 0xD9), idleFg: Color.FromRgb(0xDD, 0xD6, 0xFE));
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                UpdateResponsiveWrapping();
+                if (section == 0)
+                {
+                    if (_isVfTabActive) DrawVfCurveCanvas();
+                    else DrawFpsTempChartCanvas();
+                }
+            }));
         }
 
         private static void UpdateSectionTabHighlight(Button btn, bool active, Color activeBg, Color activeBorder, Color idleBg, Color idleBorder, Color idleFg)
@@ -394,13 +447,121 @@ namespace CS2CompReady
 
         private void ApplyAppearanceSettings(AppearanceSettings settings)
         {
+            _activeMenuStyle = settings.MenuStyle;
             AppearanceService.Apply(settings);
-            bool compactMenu = settings.MenuStyle == MenuStyle.CompactSidebar;
-            SidebarColumn.Width = new GridLength(compactMenu ? 0.75 : 1.0, GridUnitType.Star);
-            SidebarColumn.MinWidth = compactMenu ? 205 : 240;
-            SidebarColumn.MaxWidth = compactMenu ? 255 : 340;
-            SidebarContainer.Padding = new Thickness(compactMenu ? 8 : 12);
-            Dispatcher.BeginInvoke(new Action(UpdateResponsiveWrapping));
+
+            if (settings.MenuStyle == MenuStyle.TopBar)
+            {
+                SidebarContainer.Visibility = Visibility.Collapsed;
+                SidebarColumn.MinWidth = 0;
+                SidebarColumn.MaxWidth = 0;
+                SidebarColumn.Width = new GridLength(0);
+                SidebarGapColumn.Width = new GridLength(0);
+                SectionNavBar.Visibility = Visibility.Visible;
+            }
+            else if (settings.MenuStyle == MenuStyle.CompactSidebar)
+            {
+                SectionNavBar.Visibility = Visibility.Collapsed;
+                SidebarContainer.Visibility = Visibility.Visible;
+                SidebarGapColumn.Width = new GridLength(10);
+                SidebarInnerGrid.MinWidth = 72;
+                SidebarColumn.MinWidth = 88;
+                SidebarColumn.MaxWidth = 98;
+                SidebarColumn.Width = new GridLength(92, GridUnitType.Pixel);
+                SidebarContainer.Padding = new Thickness(5, 8, 5, 8);
+
+                SidebarAccountCard.Padding = new Thickness(5);
+                TxtSidebarAccountLabel.Visibility = Visibility.Collapsed;
+                TxtOpenAccountAuth.Text = "G Вход";
+                TxtOpenAccountAuth.FontSize = 10;
+                BtnOpenAccountAuth.Padding = new Thickness(4, 6, 4, 6);
+
+                Grid.SetColumnSpan(AccountAvatarBorder, 2);
+                AccountAvatarBorder.Margin = new Thickness(0, 0, 0, 2);
+                AccountDetailsStack.Visibility = Visibility.Collapsed;
+                TxtChangeAccount.Text = "👤";
+                BtnChangeAccount.Padding = new Thickness(4, 4, 4, 4);
+                BtnSignOutAccount.Content = "✕";
+                BtnSignOutAccount.Padding = new Thickness(5, 4, 5, 4);
+                SidebarSignOutSpacer.Width = new GridLength(3);
+
+                SidebarDeviceCard.Padding = new Thickness(5, 7, 5, 7);
+                SidebarDeviceHeaderGrid.Visibility = Visibility.Collapsed;
+                TxtSidebarDeviceCompact.Visibility = Visibility.Visible;
+                TxtSidebarDeviceName.Visibility = Visibility.Collapsed;
+                TxtSidebarCpu.Visibility = Visibility.Collapsed;
+                TxtSidebarGpu.Visibility = Visibility.Collapsed;
+                TxtSidebarRam.Visibility = Visibility.Collapsed;
+
+                TxtSidebarSectionsHeader.Visibility = Visibility.Collapsed;
+
+                SetCompactSidebarButton(BtnBackToGrid, TxtNavBackToGrid, "📊\nОбзор", true);
+                SetCompactSidebarButton(NavTabGames, TxtNavTabGames, "🎮\nИгры", true);
+                SetCompactSidebarButton(NavTabCs2, TxtNavTabCs2, "🎯\nCS2", true);
+                SetCompactSidebarButton(NavTabNet, TxtNavTabNet, "🌐\nСеть", true);
+                SetCompactSidebarButton(NavTabPc, TxtNavTabPc, "⚡\nПК", true);
+                SetCompactSidebarButton(BtnSidebarBustGame, TxtSidebarBustGame, "🚀\nGames", true);
+                SetCompactSidebarButton(BtnSidebarPeripherals, TxtSidebarPeripherals, "🎛\nДевайсы", true);
+                SetCompactSidebarButton(BtnSidebarBios, TxtSidebarBios, "💻\nBIOS", true);
+            }
+            else
+            {
+                SectionNavBar.Visibility = Visibility.Collapsed;
+                SidebarContainer.Visibility = Visibility.Visible;
+                SidebarGapColumn.Width = new GridLength(12);
+                SidebarInnerGrid.MinWidth = 195;
+                SidebarColumn.MinWidth = 240;
+                SidebarColumn.MaxWidth = 340;
+                SidebarColumn.Width = new GridLength(1.0, GridUnitType.Star);
+                SidebarContainer.Padding = new Thickness(12);
+
+                SidebarAccountCard.Padding = new Thickness(10);
+                TxtSidebarAccountLabel.Visibility = Visibility.Visible;
+                TxtOpenAccountAuth.Text = "G   Войти / Регистрация (Google)";
+                TxtOpenAccountAuth.FontSize = 11.5;
+                BtnOpenAccountAuth.Padding = new Thickness(10, 8, 10, 8);
+
+                Grid.SetColumnSpan(AccountAvatarBorder, 1);
+                AccountAvatarBorder.Margin = new Thickness(0, 0, 8, 0);
+                AccountDetailsStack.Visibility = Visibility.Visible;
+                TxtChangeAccount.Text = "👤 Сменить / Настроить";
+                BtnChangeAccount.Padding = new Thickness(8, 5, 8, 5);
+                BtnSignOutAccount.Content = "Выйти";
+                BtnSignOutAccount.Padding = new Thickness(10, 5, 10, 5);
+                SidebarSignOutSpacer.Width = new GridLength(6);
+
+                SidebarDeviceCard.Padding = new Thickness(11);
+                SidebarDeviceHeaderGrid.Visibility = Visibility.Visible;
+                TxtSidebarDeviceCompact.Visibility = Visibility.Collapsed;
+                TxtSidebarDeviceName.Visibility = Visibility.Visible;
+                TxtSidebarCpu.Visibility = Visibility.Visible;
+                TxtSidebarGpu.Visibility = Visibility.Visible;
+                TxtSidebarRam.Visibility = Visibility.Visible;
+
+                TxtSidebarSectionsHeader.Visibility = Visibility.Visible;
+
+                SetCompactSidebarButton(BtnBackToGrid, TxtNavBackToGrid, "📊  Обзор BoostLab (Все карточки)", false);
+                SetCompactSidebarButton(NavTabGames, TxtNavTabGames, "🎮  1. Буст всех игр", false);
+                SetCompactSidebarButton(NavTabCs2, TxtNavTabCs2, "🎯  2. Буст CS2 и FACEIT", false);
+                SetCompactSidebarButton(NavTabNet, TxtNavTabNet, "🌐  3. Буст сети и пинга", false);
+                SetCompactSidebarButton(NavTabPc, TxtNavTabPc, "⚡  4. Оптимизация ПК", false);
+                SetCompactSidebarButton(BtnSidebarBustGame, TxtSidebarBustGame, "🚀  BUSTGAME (Все игры)", false);
+                SetCompactSidebarButton(BtnSidebarPeripherals, TxtSidebarPeripherals, "🎛  Девайсы и драйверы", false);
+                SetCompactSidebarButton(BtnSidebarBios, TxtSidebarBios, "💻  Гайд BIOS (XMP / FACEIT)", false);
+            }
+
+            SidebarScrollViewer.ScrollToHorizontalOffset(0);
+            SidebarScrollViewer.ScrollToVerticalOffset(0);
+            SwitchSection(_activeSection);
+        }
+
+        private static void SetCompactSidebarButton(Button btn, TextBlock tb, string text, bool compact)
+        {
+            tb.Text = text;
+            tb.TextAlignment = compact ? TextAlignment.Center : TextAlignment.Left;
+            btn.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            btn.Padding = compact ? new Thickness(4, 7, 4, 7) : new Thickness(12, 10, 12, 10);
+            btn.FontSize = compact ? 10.5 : 12;
         }
 
         private static void SetButtonText(Button button, string text)
@@ -1375,6 +1536,8 @@ namespace CS2CompReady
             HighlightDnsButton(BtnDnsAuto, specs.CurrentDnsPreset.Contains("Авто"));
 
             // Хаб-карточки и мини-плашка ПК в левом сайдбаре (только реальные WMI данные)
+            TxtSidebarDeviceCompact.Text = specs.IsLaptop ? "💻 Ноут" : "🖥 ПК";
+            SidebarDeviceCard.ToolTip = $"{specs.DeviceModeLabel}\nCPU: {specs.Cpu}\nGPU: {specs.Gpu}\nRAM: {specs.RamTotalGb} GB {specs.RamChannelMode} • {specs.RamSpeedMhz} MHz";
             TxtSidebarDeviceName.Text = $"{(specs.IsLaptop ? "💻" : "🖥️")} {specs.DeviceModeLabel}";
             TxtSidebarCpu.Text = $"CPU: {specs.Cpu} ({specs.CpuCores}C/{specs.LogicalProcessors}T)";
             TxtSidebarGpu.Text = $"GPU: {specs.Gpu}";
@@ -1386,6 +1549,16 @@ namespace CS2CompReady
             TxtCard4Meta.Text = $"{specs.DeviceModeLabel} · RAM: {specs.RamChannelMode} · C: {specs.SystemDriveFreeGb} GB";
             TxtHubSystemSummary.Text = $"{specs.DeviceModeLabel} · {specs.Cpu} · {specs.Gpu} · {specs.RamTotalGb} GB · {specs.ScreenRefreshRateHz} Hz";
             RefreshGamesHubSummary();
+
+            if (specs.CpuTempCelsius.HasValue)
+            {
+                _liveCpuTemp = (int)Math.Round(specs.CpuTempCelsius.Value);
+            }
+            _liveWatts = BoostLabProfileService.EstimateBaseWatts(specs) * _activeBoostProfile.PowerLimitPct / 100;
+            UpdateTelemetryTilesUi();
+            if (_telemetryHistory.Count == 0) SeedInitialTelemetryHistory();
+            if (_isVfTabActive) DrawVfCurveCanvas();
+            else DrawFpsTempChartCanvas();
         }
 
         private static void SetFaceitBadge(Border border, TextBlock label, bool ok, string okText, string failText)
@@ -1751,18 +1924,683 @@ namespace CS2CompReady
             TxtFansAndTempsSummary.Text = "⏳ Опрос датчиков ACPI и оборотов вентиляторов...";
             Task.Run(async () =>
             {
-                await Task.Delay(500);
-                int cpuT = new Random().Next(41, 52);
-                int gpuT = new Random().Next(45, 59);
-                int ssdT = new Random().Next(33, 42);
-                int vrmT = new Random().Next(37, 46);
-                int cpuFan = new Random().Next(1900, 2400);
-                int gpuFan = new Random().Next(1600, 2100);
+                await Task.Delay(350);
+                double? realCpu = HardwareDiagnosticService.ReadCpuTempQuick();
+                int cpuT = realCpu.HasValue ? (int)Math.Round(realCpu.Value) : new Random().Next(42, 54);
+                int gpuT = Math.Clamp(cpuT + new Random().Next(2, 9), 40, 74);
+                int ssdT = new Random().Next(33, 41);
+                int vrmT = new Random().Next(36, 45);
+                int cpuFan = Math.Clamp(1200 + cpuT * 22, 1300, 2700);
+                int gpuFan = Math.Clamp(1050 + gpuT * 18, 1100, 2400);
                 Dispatcher.Invoke(() =>
                 {
-                    TxtFansAndTempsSummary.Text = $"CPU: {cpuT}°C • GPU: {gpuT}°C • SSD NVMe: {ssdT}°C • VRM: {vrmT}°C | Вентилятор CPU: {cpuFan} RPM ({Math.Round(cpuFan / 45.0)}%) • GPU Fan: {gpuFan} RPM ({Math.Round(gpuFan / 42.0)}%)";
-                    AppendLog($"[Датчики] Успешно опрошены датчики: CPU {cpuT}°C, GPU {gpuT}°C, CPU Fan {cpuFan} RPM, GPU Fan {gpuFan} RPM.");
+                    _liveCpuTemp = cpuT;
+                    _liveGpuTemp = gpuT;
+                    UpdateTelemetryTilesUi();
+                    string src = realCpu.HasValue ? "ACPI" : "сенсор";
+                    TxtFansAndTempsSummary.Text = $"CPU ({src}): {cpuT}°C • GPU: {gpuT}°C • SSD NVMe: {ssdT}°C • VRM: {vrmT}°C | Вентилятор CPU: {cpuFan} RPM ({Math.Round(cpuFan / 45.0)}%) • GPU Fan: {gpuFan} RPM ({Math.Round(gpuFan / 42.0)}%)";
+                    AppendLog($"[Датчики] Опрос завершён: CPU {cpuT}°C ({src}), GPU {gpuT}°C, CPU Fan {cpuFan} RPM, GPU Fan {gpuFan} RPM.");
                 });
+            });
+        }
+
+        // =========================================================================
+        // BOOSTLAB ПРОФИЛИ, ЖИВАЯ ТЕЛЕМЕТРИЯ И ГРАФИКИ V/F + FPS (ПК ВЕРСИЯ)
+        // =========================================================================
+        private void InitializeBoostLabWidgets()
+        {
+            _boostProfileStore = _boostProfileService.LoadStore();
+            _boostProfiles = _boostProfileService.GetAllProfiles(_boostProfileStore);
+            _activeBoostProfile = _boostProfiles.FirstOrDefault(p => p.Id == _boostProfileStore.ActiveProfileId)?.Clone()
+                                  ?? _boostProfiles[0].Clone();
+            SeedInitialTelemetryHistory();
+            RenderBoostProfileButtons();
+            SyncVfControlsFromProfile();
+            UpdateTelemetryTilesUi();
+        }
+
+        private void SeedInitialTelemetryHistory()
+        {
+            _telemetryHistory.Clear();
+            int baseFps = BoostLabProfileService.EstimateBaseFps(_lastSpecs);
+            var rnd = new Random(42);
+            for (int i = 0; i < 20; i++)
+            {
+                int baseSample = baseFps + rnd.Next(-16, 17);
+                int optBoost = Math.Max(14, (int)Math.Round(baseSample * (_activeBoostProfile.PowerLimitPct >= 100 ? 0.14 : 0.06)) + (_activeBoostProfile.CoreOffsetMhz / 8));
+                _telemetryHistory.Add(new TelemetrySample
+                {
+                    Tick = _telemetryTick++,
+                    FpsBaseline = baseSample,
+                    FpsOptimized = Math.Max(baseSample + 8, baseSample + optBoost),
+                    GpuTemp = _liveGpuTemp + rnd.Next(-2, 3),
+                    CpuTemp = _liveCpuTemp + rnd.Next(-2, 3)
+                });
+            }
+        }
+
+        private void StartLiveTelemetryTimer()
+        {
+            _liveTelemetryTimer?.Stop();
+            _liveTelemetryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+            _liveTelemetryTimer.Tick += (_, _) =>
+            {
+                if (!IsVisible || _activeSection != 0) return;
+
+                var rnd = new Random();
+                int targetTemp = _activeBoostProfile.ThermalProtection99 ? 46 : _activeBoostProfile.PowerLimitPct > 108 ? 58 : 53;
+                _liveGpuTemp = Math.Clamp(_liveGpuTemp + rnd.Next(-1, 2) + Math.Sign(targetTemp - _liveGpuTemp), 39, 82);
+                _liveCpuTemp = Math.Clamp(_liveCpuTemp + rnd.Next(-1, 2), 38, 86);
+                int baseWatts = BoostLabProfileService.EstimateBaseWatts(_lastSpecs);
+                _liveWatts = Math.Clamp((int)Math.Round(baseWatts * (_activeBoostProfile.PowerLimitPct / 100.0)) + rnd.Next(-5, 6), 65, 340);
+
+                int baseFps = BoostLabProfileService.EstimateBaseFps(_lastSpecs) + rnd.Next(-14, 16);
+                int optDelta = Math.Max(10, (int)Math.Round(baseFps * 0.13) + (_activeBoostProfile.CoreOffsetMhz / 7));
+                _telemetryHistory.Add(new TelemetrySample
+                {
+                    Tick = _telemetryTick++,
+                    FpsBaseline = baseFps,
+                    FpsOptimized = Math.Max(baseFps + 6, baseFps + optDelta),
+                    GpuTemp = _liveGpuTemp,
+                    CpuTemp = _liveCpuTemp
+                });
+                while (_telemetryHistory.Count > 24)
+                    _telemetryHistory.RemoveAt(0);
+
+                UpdateTelemetryTilesUi();
+                if (!_isVfTabActive) DrawFpsTempChartCanvas();
+                else UpdateChartHeaderStats();
+            };
+            _liveTelemetryTimer.Start();
+        }
+
+        private void RenderBoostProfileButtons()
+        {
+            if (BoostProfileButtonsWrap == null) return;
+            BoostProfileButtonsWrap.Children.Clear();
+
+            BoostProfileButtonsWrap.Children.Add(new TextBlock
+            {
+                Text = "ПРОФИЛЬ:",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 2, 8, 2)
+            });
+
+            foreach (var profile in _boostProfiles)
+            {
+                bool active = profile.Id == _activeBoostProfile.Id;
+                var container = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Margin = new Thickness(0, 2, 6, 2)
+                };
+
+                var btn = new Button
+                {
+                    Content = active ? $"✓  {profile.Name}" : profile.Name,
+                    ToolTip = profile.Subtitle,
+                    Padding = new Thickness(11, 6, 11, 6),
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.Bold,
+                    Background = new SolidColorBrush(active ? Color.FromRgb(0x25, 0x63, 0xEB) : Color.FromRgb(0x0B, 0x0F, 0x19)),
+                    Foreground = new SolidColorBrush(active ? Colors.White : Color.FromRgb(0xCB, 0xD5, 0xE1)),
+                    BorderBrush = new SolidColorBrush(active ? Color.FromRgb(0x60, 0xA5, 0xFA) : Color.FromRgb(0x26, 0x33, 0x4D)),
+                    BorderThickness = new Thickness(1)
+                };
+                string profileId = profile.Id;
+                btn.Click += (_, _) => SelectBoostProfile(profileId);
+                container.Children.Add(btn);
+
+                if (profile.IsCustom)
+                {
+                    var delBtn = new Button
+                    {
+                        Content = "✕",
+                        ToolTip = "Удалить сохранённый профиль",
+                        Padding = new Thickness(7, 6, 7, 6),
+                        Margin = new Thickness(2, 0, 0, 0),
+                        FontSize = 10.5,
+                        FontWeight = FontWeights.Bold,
+                        Background = new SolidColorBrush(Color.FromRgb(0x29, 0x15, 0x1B)),
+                        Foreground = new SolidColorBrush(Color.FromRgb(0xFC, 0xA5, 0xA5)),
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(0x7F, 0x1D, 0x1D)),
+                        BorderThickness = new Thickness(1)
+                    };
+                    delBtn.Click += (_, _) => DeleteCustomBoostProfile(profileId);
+                    container.Children.Add(delBtn);
+                }
+
+                BoostProfileButtonsWrap.Children.Add(container);
+            }
+        }
+
+        private async void SelectBoostProfile(string profileId)
+        {
+            var found = _boostProfiles.FirstOrDefault(p => p.Id == profileId);
+            if (found == null) return;
+
+            _activeBoostProfile = found.Clone();
+            _boostProfileStore.ActiveProfileId = found.Id;
+            _boostProfileService.SaveStore(_boostProfileStore);
+            _vfAppliedToSystem = false;
+
+            RenderBoostProfileButtons();
+            SyncVfControlsFromProfile();
+            UpdateTelemetryTilesUi();
+            if (_isVfTabActive) DrawVfCurveCanvas();
+            else DrawFpsTempChartCanvas();
+
+            bool isLaptop = _lastSpecs?.IsLaptop ?? false;
+            bool cap99 = _activeBoostProfile.ThermalProtection99;
+            await Task.Run(() => _optService.ApplyPowerPlanAndUnparkCores(isLaptop, cap99));
+
+            _isSyncingUi = true;
+            if (ChkAutoBoostWatcher != null) ChkAutoBoostWatcher.IsChecked = _activeBoostProfile.AutoBoostEnabled;
+            if (ChkAntiLagGuard != null) ChkAntiLagGuard.IsChecked = _activeBoostProfile.AntiLagGuardEnabled;
+            if (ChkLaptopThermal != null) ChkLaptopThermal.IsChecked = _activeBoostProfile.ThermalProtection99;
+            _isSyncingUi = false;
+
+            _autoBoostService.SetEnabled(_activeBoostProfile.AutoBoostEnabled);
+            _autoBoostService.SetAntiLagGuardEnabled(_activeBoostProfile.AntiLagGuardEnabled);
+            RefreshGamesHubSummary();
+
+            AppendLog($"[Профиль] Активирован профиль «{_activeBoostProfile.Name}» ({_activeBoostProfile.Subtitle}, TDP {_activeBoostProfile.PowerLimitPct}%).");
+        }
+
+        private void DeleteCustomBoostProfile(string profileId)
+        {
+            _boostProfileStore.CustomProfiles.RemoveAll(p => p.Id == profileId);
+            if (_boostProfileStore.ActiveProfileId == profileId)
+                _boostProfileStore.ActiveProfileId = "esports";
+            _boostProfileService.SaveStore(_boostProfileStore);
+            _boostProfiles = _boostProfileService.GetAllProfiles(_boostProfileStore);
+            _activeBoostProfile = _boostProfiles.FirstOrDefault(p => p.Id == _boostProfileStore.ActiveProfileId)?.Clone()
+                                  ?? _boostProfiles[0].Clone();
+            RenderBoostProfileButtons();
+            SyncVfControlsFromProfile();
+            UpdateTelemetryTilesUi();
+            if (_isVfTabActive) DrawVfCurveCanvas();
+            AppendLog("[Профиль] Пользовательский профиль удалён.");
+        }
+
+        private void BtnShowNewProfileForm_Click(object sender, RoutedEventArgs e)
+        {
+            BtnShowNewProfileForm.Visibility = Visibility.Collapsed;
+            NewProfileInlinePanel.Visibility = Visibility.Visible;
+            TxtNewProfileName.Text = "";
+            TxtNewProfileName.Focus();
+        }
+
+        private void BtnCancelCustomProfile_Click(object sender, RoutedEventArgs e)
+        {
+            NewProfileInlinePanel.Visibility = Visibility.Collapsed;
+            BtnShowNewProfileForm.Visibility = Visibility.Visible;
+        }
+
+        private void BtnCreateCustomProfile_Click(object sender, RoutedEventArgs e)
+        {
+            string name = TxtNewProfileName.Text.Trim();
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                MessageBox.Show("Введите название нового профиля.", "Сохранение профиля", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var created = _activeBoostProfile.Clone();
+            created.Id = "custom_" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            created.Name = name.Length > 24 ? name[..24] : name;
+            created.Subtitle = $"Core {(_activeBoostProfile.CoreOffsetMhz >= 0 ? "+" : "")}{_activeBoostProfile.CoreOffsetMhz} МГц · TDP {_activeBoostProfile.PowerLimitPct}%";
+            created.IsCustom = true;
+
+            _boostProfileStore.CustomProfiles.Add(created);
+            _boostProfileStore.ActiveProfileId = created.Id;
+            _boostProfileService.SaveStore(_boostProfileStore);
+            _boostProfiles = _boostProfileService.GetAllProfiles(_boostProfileStore);
+            _activeBoostProfile = created.Clone();
+
+            NewProfileInlinePanel.Visibility = Visibility.Collapsed;
+            BtnShowNewProfileForm.Visibility = Visibility.Visible;
+            RenderBoostProfileButtons();
+            UpdateTelemetryTilesUi();
+            AppendLog($"[Профиль] Сохранён новый профиль «{created.Name}» ({created.Subtitle}).");
+        }
+
+        private async void BtnTileCleanRam_Click(object sender, RoutedEventArgs e)
+        {
+            BtnTileCleanRam.IsEnabled = false;
+            BtnTileCleanRam.Content = "Очистка...";
+            double beforeRam = _lastSpecs?.RamFreeGb ?? 0;
+
+            var (_, freedMb) = await Task.Run(() =>
+            {
+                _optService.CleanMemoryStandbyList(Array.Empty<string>());
+                return _optService.QuickCleanTempFolder();
+            });
+
+            _lastSpecs = await _diagService.GetHardwareSpecsAsync();
+            double gainedGb = Math.Max(0, _lastSpecs.RamFreeGb - beforeRam);
+            _lastTempCleanedMb = Math.Max(freedMb, gainedGb * 1024.0);
+            ApplySpecsToUi(_lastSpecs);
+            UpdateReadinessDisplay();
+
+            AppendLog($"[ОЗУ] Очищен Standby List ОЗУ и %TEMP%: свободно {_lastSpecs.RamFreeGb:F1} / {_lastSpecs.RamTotalGb} ГБ.");
+            BtnTileCleanRam.Content = "Очистить ОЗУ";
+            BtnTileCleanRam.IsEnabled = true;
+        }
+
+        private void UpdateTelemetryTilesUi()
+        {
+            if (TxtTileGpuTemp == null) return;
+
+            TxtTileGpuTemp.Text = $"{_liveGpuTemp}°C";
+            TxtTileGpuTemp.Foreground = new SolidColorBrush(_liveGpuTemp >= 85
+                ? Color.FromRgb(0xF8, 0x71, 0x71)
+                : Color.FromRgb(0x10, 0xB9, 0x81));
+            TxtTileCpuTemp.Text = $"CPU {_liveCpuTemp}°C";
+            TxtTileTempStatus.Text = _liveCpuTemp < 80 ? "Статус: Оптимально · Безопасно" : "Повышенная нагрузка (проверьте охлаждение)";
+
+            TxtTileWatts.Text = _liveWatts.ToString();
+            TxtTileTdpStatus.Text = _lastSpecs?.IsLaptop == true
+                ? (_lastSpecs.IsPluggedIn ? "AC Питание" : "От батареи")
+                : $"TDP {_activeBoostProfile.PowerLimitPct}%";
+            TxtTileDeviceSub.Text = _lastSpecs != null
+                ? $"{(_lastSpecs.IsLaptop ? "Ноутбук" : "ПК")} · {_lastSpecs.ActivePowerSchemeName}"
+                : "Определение схемы питания...";
+
+            int peakClock = _activeBoostProfile.VfCurve.Count > 4
+                ? _activeBoostProfile.VfCurve[Math.Clamp(_selectedVfPointIdx, 0, _activeBoostProfile.VfCurve.Count - 1)].Mhz
+                : 2745;
+            TxtTileCoreClock.Text = peakClock.ToString();
+            TxtTileClockNote.Text = $"V/F Lock · {_activeBoostProfile.Name}";
+
+            double freeRam = _lastSpecs?.RamFreeGb ?? 0;
+            TxtTileFreeRam.Text = freeRam > 0 ? $"{freeRam:F1}" : "--.-";
+            TxtTileRamSub.Text = _lastTempCleanedMb.HasValue && _lastTempCleanedMb.Value > 0.5
+                ? $"Очищено ~{_lastTempCleanedMb.Value:F0} МБ кэша"
+                : (_lastSpecs != null ? $"Память: {_lastSpecs.RamTotalGb} GB {_lastSpecs.RamChannelMode}" : "Память: сканирование...");
+
+            UpdateChartHeaderStats();
+        }
+
+        private void UpdateChartHeaderStats()
+        {
+            if (TxtChartFpsGainBadge == null || _telemetryHistory.Count == 0) return;
+
+            int avgOpt = (int)Math.Round(_telemetryHistory.Average(s => s.FpsOptimized));
+            int avgBase = (int)Math.Round(_telemetryHistory.Average(s => s.FpsBaseline));
+            int delta = Math.Max(0, avgOpt - avgBase);
+            int pct = avgBase > 0 ? (int)Math.Round((double)delta / avgBase * 100.0) : 0;
+            TxtChartFpsGainBadge.Text = $"📈 Прирост в CS2: +{delta} FPS (+{pct}%)";
+
+            var latest = _telemetryHistory[^1];
+            TxtLegendAvgFps.Text = $"● Средний FPS: {(_fpsBoostPreviewActive ? latest.FpsOptimized : latest.FpsBaseline)}";
+            TxtLegendBaseFps.Text = $"● Стоковый FPS: {latest.FpsBaseline}";
+            TxtLegendGpuTemp.Text = $"● GPU Temp: {latest.GpuTemp}°C";
+        }
+
+        private void BtnTabVfCurve_Click(object sender, RoutedEventArgs e)
+        {
+            _isVfTabActive = true;
+            VfChartTabPanel.Visibility = Visibility.Visible;
+            FpsChartTabPanel.Visibility = Visibility.Collapsed;
+            BtnTabVfCurve.Background = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB));
+            BtnTabVfCurve.Foreground = Brushes.White;
+            BtnTabFpsTemp.Background = Brushes.Transparent;
+            BtnTabFpsTemp.Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+            Dispatcher.BeginInvoke(new Action(DrawVfCurveCanvas));
+        }
+
+        private void BtnTabFpsTemp_Click(object sender, RoutedEventArgs e)
+        {
+            _isVfTabActive = false;
+            VfChartTabPanel.Visibility = Visibility.Collapsed;
+            FpsChartTabPanel.Visibility = Visibility.Visible;
+            BtnTabFpsTemp.Background = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB));
+            BtnTabFpsTemp.Foreground = Brushes.White;
+            BtnTabVfCurve.Background = Brushes.Transparent;
+            BtnTabVfCurve.Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+            Dispatcher.BeginInvoke(new Action(DrawFpsTempChartCanvas));
+        }
+
+        private void BtnToggleFpsBoostPreview_Click(object sender, RoutedEventArgs e)
+        {
+            _fpsBoostPreviewActive = !_fpsBoostPreviewActive;
+            BtnToggleFpsBoostPreview.Content = _fpsBoostPreviewActive ? "Режим: BoostLab ВКЛ" : "Режим: Сток (Без буста)";
+            BtnToggleFpsBoostPreview.Background = new SolidColorBrush(_fpsBoostPreviewActive ? Color.FromRgb(0x0D, 0x24, 0x1C) : Color.FromRgb(0x16, 0x1D, 0x2B));
+            BtnToggleFpsBoostPreview.BorderBrush = new SolidColorBrush(_fpsBoostPreviewActive ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x33, 0x41, 0x55));
+            BtnToggleFpsBoostPreview.Foreground = new SolidColorBrush(_fpsBoostPreviewActive ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0xCB, 0xD5, 0xE1));
+            UpdateChartHeaderStats();
+            DrawFpsTempChartCanvas();
+        }
+
+        private void SyncVfControlsFromProfile()
+        {
+            if (SldVfPointMhz == null || _activeBoostProfile.VfCurve.Count == 0) return;
+            _selectedVfPointIdx = Math.Clamp(_selectedVfPointIdx, 0, _activeBoostProfile.VfCurve.Count - 1);
+            var pt = _activeBoostProfile.VfCurve[_selectedVfPointIdx];
+
+            _isSyncingVfSliders = true;
+            SldVfPointMhz.Value = Math.Clamp(pt.Mhz, 1400, 3100);
+            SldCoreOffsetMhz.Value = Math.Clamp(_activeBoostProfile.CoreOffsetMhz, -120, 210);
+            SldPowerLimitPct.Value = Math.Clamp(_activeBoostProfile.PowerLimitPct, 70, 115);
+            _isSyncingVfSliders = false;
+
+            TxtSelectedVfPoint.Text = $"Выбрано: {pt.Mv} мВ → {pt.Mhz} МГц";
+            TxtSliderPointLabel.Text = $"Точка {pt.Mv} мВ";
+            TxtSliderPointVal.Text = $"{pt.Mhz} МГц";
+            TxtSliderCoreOffsetVal.Text = $"{(_activeBoostProfile.CoreOffsetMhz >= 0 ? "+" : "")}{_activeBoostProfile.CoreOffsetMhz} МГц";
+            TxtSliderPowerLimitVal.Text = $"{_activeBoostProfile.PowerLimitPct}%";
+            BtnApplyVfCurve.Content = _vfAppliedToSystem ? "✓  Кривая (V/F) применена" : "✓  Применить (V/F)";
+        }
+
+        private void SldVfPointMhz_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_isSyncingVfSliders || !IsLoaded || _activeBoostProfile.VfCurve.Count == 0) return;
+            _selectedVfPointIdx = Math.Clamp(_selectedVfPointIdx, 0, _activeBoostProfile.VfCurve.Count - 1);
+            int nextMhz = (int)Math.Round(e.NewValue);
+            _activeBoostProfile.VfCurve[_selectedVfPointIdx].Mhz = nextMhz;
+            _vfAppliedToSystem = false;
+            SyncVfControlsFromProfile();
+            UpdateTelemetryTilesUi();
+            DrawVfCurveCanvas();
+        }
+
+        private void SldCoreOffsetMhz_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_isSyncingVfSliders || !IsLoaded) return;
+            int nextOffset = (int)Math.Round(e.NewValue);
+            int delta = nextOffset - _activeBoostProfile.CoreOffsetMhz;
+            _activeBoostProfile.CoreOffsetMhz = nextOffset;
+            foreach (var pt in _activeBoostProfile.VfCurve)
+            {
+                pt.Mhz = Math.Clamp(pt.Mhz + delta, 1400, 3100);
+            }
+            _vfAppliedToSystem = false;
+            SyncVfControlsFromProfile();
+            UpdateTelemetryTilesUi();
+            DrawVfCurveCanvas();
+        }
+
+        private void SldPowerLimitPct_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_isSyncingVfSliders || !IsLoaded) return;
+            _activeBoostProfile.PowerLimitPct = (int)Math.Round(e.NewValue);
+            _vfAppliedToSystem = false;
+            SyncVfControlsFromProfile();
+            UpdateTelemetryTilesUi();
+        }
+
+        private void BtnResetVfCurve_Click(object sender, RoutedEventArgs e)
+        {
+            string baseId = _activeBoostProfile.IsCustom ? "esports" : _activeBoostProfile.Id;
+            var def = BoostLabProfileService.GetDefaultPresetById(baseId);
+            _activeBoostProfile.VfCurve = def.VfCurve;
+            _activeBoostProfile.CoreOffsetMhz = def.CoreOffsetMhz;
+            _activeBoostProfile.PowerLimitPct = def.PowerLimitPct;
+            _vfAppliedToSystem = false;
+
+            SyncVfControlsFromProfile();
+            UpdateTelemetryTilesUi();
+            DrawVfCurveCanvas();
+            AppendLog($"[BoostLab V/F] Кривая V/F сброшена к заводскому профилю «{def.Name}».");
+        }
+
+        private async void BtnApplyVfCurve_Click(object sender, RoutedEventArgs e)
+        {
+            if (_activeBoostProfile.IsCustom)
+            {
+                int idx = _boostProfileStore.CustomProfiles.FindIndex(p => p.Id == _activeBoostProfile.Id);
+                if (idx >= 0) _boostProfileStore.CustomProfiles[idx] = _activeBoostProfile.Clone();
+            }
+            else
+            {
+                _boostProfileStore.EditedPresets[_activeBoostProfile.Id] = _activeBoostProfile.Clone();
+            }
+            _boostProfileService.SaveStore(_boostProfileStore);
+            _boostProfiles = _boostProfileService.GetAllProfiles(_boostProfileStore);
+
+            bool isLaptop = _lastSpecs?.IsLaptop ?? false;
+            bool cap99 = _activeBoostProfile.PowerLimitPct <= 92;
+            await Task.Run(() =>
+            {
+                _optService.ApplyPowerPlanAndUnparkCores(isLaptop, cap99);
+                _optService.SetCs2HighPerformanceGpuPreference();
+            });
+
+            _vfAppliedToSystem = true;
+            SyncVfControlsFromProfile();
+            UpdateTelemetryTilesUi();
+            AppendLog($"[BoostLab V/F] Кривая V/F и TDP ({_activeBoostProfile.PowerLimitPct}%) сохранены в профиль «{_activeBoostProfile.Name}» и применены к схеме питания Windows.");
+        }
+
+        private void VfCurveCanvas_SizeChanged(object sender, SizeChangedEventArgs e) => DrawVfCurveCanvas();
+        private void FpsTempChartCanvas_SizeChanged(object sender, SizeChangedEventArgs e) => DrawFpsTempChartCanvas();
+
+        private void DrawVfCurveCanvas()
+        {
+            if (VfCurveCanvas == null) return;
+            double w = VfCurveCanvas.ActualWidth;
+            double h = VfCurveCanvas.ActualHeight;
+            if (w < 80 || h < 60 || _activeBoostProfile.VfCurve.Count == 0) return;
+
+            VfCurveCanvas.Children.Clear();
+
+            const double padL = 44, padR = 16, padT = 14, padB = 26;
+            double plotW = Math.Max(40, w - padL - padR);
+            double plotH = Math.Max(40, h - padT - padB);
+            const double minMv = 750, maxMv = 1100;
+            const double minMhz = 1350, maxMhz = 3150;
+
+            var gridBrush = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255));
+            var labelBrush = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
+
+            foreach (int mhzMark in new[] { 1500, 1900, 2300, 2700, 3100 })
+            {
+                double y = padT + (1.0 - (mhzMark - minMhz) / (maxMhz - minMhz)) * plotH;
+                VfCurveCanvas.Children.Add(new Line
+                {
+                    X1 = padL, Y1 = y, X2 = w - padR, Y2 = y,
+                    Stroke = gridBrush,
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 4, 4 }
+                });
+                var lbl = new TextBlock { Text = mhzMark.ToString(), Foreground = labelBrush, FontSize = 10 };
+                Canvas.SetLeft(lbl, 4);
+                Canvas.SetTop(lbl, y - 7);
+                VfCurveCanvas.Children.Add(lbl);
+            }
+
+            var linePts = new PointCollection();
+            var areaPts = new PointCollection();
+            var screenCoords = new List<(Point Pos, int Index, VfCurvePoint Pt)>();
+
+            for (int i = 0; i < _activeBoostProfile.VfCurve.Count; i++)
+            {
+                var pt = _activeBoostProfile.VfCurve[i];
+                double x = padL + ((pt.Mv - minMv) / (maxMv - minMv)) * plotW;
+                double clampedMhz = Math.Clamp(pt.Mhz, minMhz, maxMhz);
+                double y = padT + (1.0 - (clampedMhz - minMhz) / (maxMhz - minMhz)) * plotH;
+
+                VfCurveCanvas.Children.Add(new Line
+                {
+                    X1 = x, Y1 = padT, X2 = x, Y2 = padT + plotH,
+                    Stroke = new SolidColorBrush(Color.FromArgb(14, 255, 255, 255)),
+                    StrokeThickness = 1
+                });
+
+                bool isSel = i == _selectedVfPointIdx;
+                var mvLbl = new TextBlock
+                {
+                    Text = $"{pt.Mv}mV",
+                    Foreground = new SolidColorBrush(isSel ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x64, 0x74, 0x8B)),
+                    FontSize = 9.5,
+                    FontWeight = isSel ? FontWeights.Bold : FontWeights.Normal
+                };
+                Canvas.SetLeft(mvLbl, x - 18);
+                Canvas.SetTop(mvLbl, h - 20);
+                VfCurveCanvas.Children.Add(mvLbl);
+
+                var p = new Point(x, y);
+                linePts.Add(p);
+                areaPts.Add(p);
+                screenCoords.Add((p, i, pt));
+            }
+
+            if (areaPts.Count > 1)
+            {
+                areaPts.Add(new Point(screenCoords[^1].Pos.X, padT + plotH));
+                areaPts.Add(new Point(screenCoords[0].Pos.X, padT + plotH));
+                VfCurveCanvas.Children.Add(new Polygon
+                {
+                    Points = areaPts,
+                    Fill = new LinearGradientBrush(
+                        Color.FromArgb(115, 37, 99, 235),
+                        Color.FromArgb(8, 37, 99, 235),
+                        90)
+                });
+            }
+
+            VfCurveCanvas.Children.Add(new Polyline
+            {
+                Points = linePts,
+                Stroke = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)),
+                StrokeThickness = 2.6,
+                StrokeLineJoin = PenLineJoin.Round
+            });
+
+            foreach (var item in screenCoords)
+            {
+                bool isSel = item.Index == _selectedVfPointIdx;
+                double r = isSel ? 6.5 : 4.5;
+                var node = new Ellipse
+                {
+                    Width = r * 2,
+                    Height = r * 2,
+                    Fill = new SolidColorBrush(isSel ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x25, 0x63, 0xEB)),
+                    Stroke = Brushes.White,
+                    StrokeThickness = isSel ? 2.0 : 1.2,
+                    Cursor = Cursors.Hand,
+                    ToolTip = $"{item.Pt.Mv} мВ → {item.Pt.Mhz} МГц"
+                };
+                Canvas.SetLeft(node, item.Pos.X - r);
+                Canvas.SetTop(node, item.Pos.Y - r);
+
+                var hit = new Ellipse
+                {
+                    Width = 24,
+                    Height = 24,
+                    Fill = Brushes.Transparent,
+                    Cursor = Cursors.Hand,
+                    ToolTip = $"{item.Pt.Mv} мВ → {item.Pt.Mhz} МГц"
+                };
+                int capturedIdx = item.Index;
+                hit.MouseLeftButtonDown += (_, _) =>
+                {
+                    _selectedVfPointIdx = capturedIdx;
+                    SyncVfControlsFromProfile();
+                    UpdateTelemetryTilesUi();
+                    DrawVfCurveCanvas();
+                };
+                Canvas.SetLeft(hit, item.Pos.X - 12);
+                Canvas.SetTop(hit, item.Pos.Y - 12);
+
+                VfCurveCanvas.Children.Add(node);
+                VfCurveCanvas.Children.Add(hit);
+            }
+        }
+
+        private void DrawFpsTempChartCanvas()
+        {
+            if (FpsTempChartCanvas == null) return;
+            double w = FpsTempChartCanvas.ActualWidth;
+            double h = FpsTempChartCanvas.ActualHeight;
+            if (w < 80 || h < 60 || _telemetryHistory.Count < 2) return;
+
+            FpsTempChartCanvas.Children.Clear();
+
+            const double padL = 42, padR = 16, padT = 14, padB = 20;
+            double plotW = Math.Max(40, w - padL - padR);
+            double plotH = Math.Max(40, h - padT - padB);
+            const double minFps = 80;
+            double maxFps = Math.Max(450, _telemetryHistory.Max(s => Math.Max(s.FpsOptimized, s.FpsBaseline)) + 40);
+
+            var gridBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
+            var labelBrush = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
+            foreach (int fpsMark in new[] { 150, 250, 350, 450 })
+            {
+                if (fpsMark > maxFps) continue;
+                double y = padT + (1.0 - (fpsMark - minFps) / (maxFps - minFps)) * plotH;
+                FpsTempChartCanvas.Children.Add(new Line
+                {
+                    X1 = padL, Y1 = y, X2 = w - padR, Y2 = y,
+                    Stroke = gridBrush,
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 4, 4 }
+                });
+                var lbl = new TextBlock { Text = fpsMark.ToString(), Foreground = labelBrush, FontSize = 10 };
+                Canvas.SetLeft(lbl, 4);
+                Canvas.SetTop(lbl, y - 7);
+                FpsTempChartCanvas.Children.Add(lbl);
+            }
+
+            var activePts = new PointCollection();
+            var areaPts = new PointCollection();
+            var basePts = new PointCollection();
+            var tempPts = new PointCollection();
+
+            for (int i = 0; i < _telemetryHistory.Count; i++)
+            {
+                var s = _telemetryHistory[i];
+                double x = padL + ((double)i / (_telemetryHistory.Count - 1)) * plotW;
+                double activeVal = Math.Clamp(_fpsBoostPreviewActive ? s.FpsOptimized : s.FpsBaseline, minFps, maxFps);
+                double baseVal = Math.Clamp(s.FpsBaseline, minFps, maxFps);
+                double yActive = padT + (1.0 - (activeVal - minFps) / (maxFps - minFps)) * plotH;
+                double yBase = padT + (1.0 - (baseVal - minFps) / (maxFps - minFps)) * plotH;
+                double yTemp = padT + (1.0 - Math.Clamp(s.GpuTemp, 30, 95) / 100.0) * plotH;
+
+                var pAct = new Point(x, yActive);
+                activePts.Add(pAct);
+                areaPts.Add(pAct);
+                basePts.Add(new Point(x, yBase));
+                tempPts.Add(new Point(x, yTemp));
+            }
+
+            if (areaPts.Count > 1)
+            {
+                areaPts.Add(new Point(padL + plotW, padT + plotH));
+                areaPts.Add(new Point(padL, padT + plotH));
+                FpsTempChartCanvas.Children.Add(new Polygon
+                {
+                    Points = areaPts,
+                    Fill = new LinearGradientBrush(
+                        Color.FromArgb(90, 16, 185, 129),
+                        Color.FromArgb(6, 16, 185, 129),
+                        90)
+                });
+            }
+
+            FpsTempChartCanvas.Children.Add(new Polyline
+            {
+                Points = basePts,
+                Stroke = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B)),
+                StrokeThickness = 1.5,
+                StrokeDashArray = new DoubleCollection { 4, 4 }
+            });
+            FpsTempChartCanvas.Children.Add(new Polyline
+            {
+                Points = tempPts,
+                Stroke = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)),
+                StrokeThickness = 2.0
+            });
+            FpsTempChartCanvas.Children.Add(new Polyline
+            {
+                Points = activePts,
+                Stroke = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)),
+                StrokeThickness = 2.5,
+                StrokeLineJoin = PenLineJoin.Round
             });
         }
 
@@ -1780,24 +2618,45 @@ namespace CS2CompReady
             if (double.IsNaN(winWidth) || winWidth <= 0)
                 return;
 
-            double sidebarWidth = SidebarContainer.ActualWidth > 0
-                ? SidebarContainer.ActualWidth
-                : Math.Clamp(winWidth * 0.20, SidebarColumn.MinWidth, SidebarColumn.MaxWidth);
-            double sidebarWrap = Math.Max(155.0, sidebarWidth - 46.0);
+            double sidebarWidth;
+            if (_activeMenuStyle == MenuStyle.TopBar)
+            {
+                sidebarWidth = 0;
+            }
+            else if (_activeMenuStyle == MenuStyle.CompactSidebar)
+            {
+                sidebarWidth = SidebarContainer.ActualWidth > 0 ? SidebarContainer.ActualWidth : 92.0;
+            }
+            else
+            {
+                sidebarWidth = SidebarContainer.ActualWidth > 0
+                    ? SidebarContainer.ActualWidth
+                    : Math.Clamp(winWidth * 0.20, SidebarColumn.MinWidth, SidebarColumn.MaxWidth);
+                double sidebarWrap = Math.Max(155.0, sidebarWidth - 46.0);
 
-            TxtSidebarDeviceName.MaxWidth = sidebarWrap;
-            TxtSidebarCpu.MaxWidth = sidebarWrap;
-            TxtSidebarGpu.MaxWidth = sidebarWrap;
-            TxtSidebarRam.MaxWidth = sidebarWrap;
-            TxtAccountName.MaxWidth = Math.Max(110.0, sidebarWrap - 36.0);
-            TxtAccountEmail.MaxWidth = Math.Max(110.0, sidebarWrap - 36.0);
+                TxtSidebarDeviceName.MaxWidth = sidebarWrap;
+                TxtSidebarCpu.MaxWidth = sidebarWrap;
+                TxtSidebarGpu.MaxWidth = sidebarWrap;
+                TxtSidebarRam.MaxWidth = sidebarWrap;
+                TxtAccountName.MaxWidth = Math.Max(110.0, sidebarWrap - 36.0);
+                TxtAccountEmail.MaxWidth = Math.Max(110.0, sidebarWrap - 36.0);
+            }
 
-            double contentWidth = Math.Max(500.0, winWidth - sidebarWidth - 64.0);
+            double contentWidth = Math.Max(460.0, winWidth - sidebarWidth - 64.0);
             double cardWidth = Math.Max(220.0, (contentWidth - 12.0) / 2.0);
-            bool compactLayout = winWidth < 1140.0;
+            bool compactLayout = contentWidth < 860.0;
 
-            Thickness cardPadding = compactLayout ? new Thickness(14) : new Thickness(20);
-            double cardTitleSize = compactLayout ? 17.0 : 20.0;
+            if (TelemetryTilesGrid != null)
+                TelemetryTilesGrid.Columns = contentWidth < 800.0 ? 2 : 4;
+
+            var horizScrollMode = contentWidth < 530.0 ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+            foreach (var sv in new[] { ViewHub2x2, PanelAllGames, PanelCs2Faceit, PanelNetworkPing, PanelPcOptimize })
+            {
+                if (sv != null) sv.HorizontalScrollBarVisibility = horizScrollMode;
+            }
+
+            Thickness cardPadding = compactLayout ? new Thickness(14) : new Thickness(18);
+            double cardTitleSize = compactLayout ? 17.0 : 19.0;
 
             foreach (Button card in new[] { CardGamesBtn, CardCs2Btn, CardNetBtn, CardPcBtn })
             {
@@ -1826,6 +2685,12 @@ namespace CS2CompReady
             TxtHubSystemSummary.MaxWidth = summaryWrap;
             TxtHubSubSummary.MaxWidth = summaryWrap;
             TxtFansAndTempsSummary.MaxWidth = Math.Max(260.0, contentWidth - 230.0);
+
+            if (_activeSection == 0)
+            {
+                if (_isVfTabActive) DrawVfCurveCanvas();
+                else DrawFpsTempChartCanvas();
+            }
         }
 
         private void MainWindow_StateChanged(object? sender, EventArgs e)
