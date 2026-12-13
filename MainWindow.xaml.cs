@@ -51,6 +51,7 @@ namespace CS2CompReady
         public MainWindow()
         {
             InitializeComponent();
+            InitializeResponsiveWindowBounds();
             ApplyAppearanceSettings(AppearanceService.Current);
             try
             {
@@ -63,7 +64,29 @@ namespace CS2CompReady
             _autoBoostService.StateChanged += () => Dispatcher.Invoke(RefreshGamesHubSummary);
 
             StateChanged += MainWindow_StateChanged;
+            SizeChanged += MainWindow_SizeChanged;
             Loaded += MainWindow_Loaded;
+        }
+
+        private void InitializeResponsiveWindowBounds()
+        {
+            Rect work = SystemParameters.WorkArea;
+            if (work.Width <= 0 || work.Height <= 0)
+                return;
+
+            // SystemParameters.WorkArea в WPF уже учитывает системное масштабирование DPI (Windows Scaling).
+            double targetMinW = Math.Min(900.0, Math.Max(640.0, Math.Floor(work.Width * 0.92)));
+            double targetMinH = Math.Min(600.0, Math.Max(460.0, Math.Floor(work.Height * 0.90)));
+            MinWidth = targetMinW;
+            MinHeight = targetMinH;
+
+            double targetW = Math.Clamp(Math.Round(work.Width * 0.80), targetMinW, work.Width);
+            double targetH = Math.Clamp(Math.Round(work.Height * 0.85), targetMinH, work.Height);
+
+            Width = targetW;
+            Height = targetH;
+            Left = Math.Max(0.0, Math.Max(work.Left, Math.Round(work.Left + (work.Width - targetW) / 2.0)));
+            Top = Math.Max(0.0, Math.Max(work.Top, Math.Round(work.Top + (work.Height - targetH) / 2.0)));
         }
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
@@ -110,6 +133,7 @@ namespace CS2CompReady
                 AppendLog($"[Account] Автовход (Запомнить меня): {autoUser.DisplayName} ({autoUser.Email}).");
             }
 
+            UpdateResponsiveWrapping();
             await RunInitialDiagnosticsAsync();
         }
 
@@ -372,8 +396,28 @@ namespace CS2CompReady
         {
             AppearanceService.Apply(settings);
             bool compactMenu = settings.MenuStyle == MenuStyle.CompactSidebar;
-            SidebarColumn.Width = new GridLength(compactMenu ? 230 : 290);
+            SidebarColumn.Width = new GridLength(compactMenu ? 0.75 : 1.0, GridUnitType.Star);
+            SidebarColumn.MinWidth = compactMenu ? 205 : 240;
+            SidebarColumn.MaxWidth = compactMenu ? 255 : 340;
             SidebarContainer.Padding = new Thickness(compactMenu ? 8 : 12);
+            Dispatcher.BeginInvoke(new Action(UpdateResponsiveWrapping));
+        }
+
+        private static void SetButtonText(Button button, string text)
+        {
+            if (button.Content is TextBlock tb)
+            {
+                tb.Text = text;
+            }
+            else
+            {
+                button.Content = new TextBlock
+                {
+                    Text = text,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center
+                };
+            }
         }
 
         // =========================================================================
@@ -712,7 +756,7 @@ namespace CS2CompReady
         private async void BtnBoostCs2Direct_Click(object sender, RoutedEventArgs e)
         {
             BtnBoostCs2Direct.IsEnabled = false;
-            BtnBoostCs2Direct.Content = "⏳ Сканирование железа и настройка CS2...";
+            SetButtonText(BtnBoostCs2Direct, "⏳ Сканирование железа и настройка CS2...");
 
             try
             {
@@ -758,7 +802,7 @@ namespace CS2CompReady
                 foreach (var l in logs) AppendLog(l);
                 LoadCs2EditorDefaults();
 
-                BtnBoostCs2Direct.Content = "✓ Запуск Counter-Strike 2...";
+                SetButtonText(BtnBoostCs2Direct, "✓ Запуск Counter-Strike 2...");
                 _optService.LaunchSteamAppNonElevated("730", msg => AppendLog($"[Smart Auto-Boost] {msg}"));
 
                 // Обновляем телеметрию в фоне уже после передачи запуска в Steam
@@ -784,7 +828,7 @@ namespace CS2CompReady
             finally
             {
                 BtnBoostCs2Direct.IsEnabled = true;
-                BtnBoostCs2Direct.Content = "🔥 АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)";
+                SetButtonText(BtnBoostCs2Direct, "🔥 АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)");
             }
         }
 
@@ -792,7 +836,7 @@ namespace CS2CompReady
         {
             BtnCleanSteamCache.IsEnabled = false;
             BtnBoostCs2Direct.IsEnabled = false;
-            BtnCleanSteamCache.Content = "⏳ Очистка Steam...";
+            SetButtonText(BtnCleanSteamCache, "⏳ Очистка Steam...");
             TxtCs2BoostStatus.Text = "Выполняется штатное закрытие Steam (-shutdown) и очистка веб-кэша (шейдеры и userdata сохраняются)...";
             AppendLog("[Steam Cache] Запуск безопасной очистки кэша Steam (без удаления shadercache и userdata)...");
 
@@ -818,7 +862,7 @@ namespace CS2CompReady
             {
                 BtnCleanSteamCache.IsEnabled = true;
                 BtnBoostCs2Direct.IsEnabled = true;
-                BtnCleanSteamCache.Content = "🧹 Очистить кэш Steam";
+                SetButtonText(BtnCleanSteamCache, "🧹 Очистить кэш Steam");
             }
         }
 
@@ -942,7 +986,7 @@ namespace CS2CompReady
             bool flush = ChkNetDnsFlush.IsChecked == true;
 
             BtnApplyNetworkTweaks.IsEnabled = false;
-            BtnApplyNetworkTweaks.Content = "⏳ Применение сетевых твиков...";
+            SetButtonText(BtnApplyNetworkTweaks, "⏳ Применение сетевых твиков...");
 
             var logs = await Task.Run(() => _optService.ApplySelectedNetworkTweaks(nagle, nicPower, flush, qos));
             foreach (var l in logs) AppendLog(l);
@@ -953,7 +997,7 @@ namespace CS2CompReady
             UpdateReadinessDisplay();
 
             BtnApplyNetworkTweaks.IsEnabled = true;
-            BtnApplyNetworkTweaks.Content = "🌐 Применить сетевые твики и замерить ПОСЛЕ";
+            SetButtonText(BtnApplyNetworkTweaks, "🌐 Применить сетевые твики и замерить ПОСЛЕ");
             MessageBox.Show(
                 string.Join("\n", logs),
                 "Сеть оптимизирована",
@@ -1725,22 +1769,83 @@ namespace CS2CompReady
         private void BtnMinimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
         private void BtnMaximize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
+        private void MainWindow_SizeChanged(object? sender, SizeChangedEventArgs e)
+        {
+            UpdateResponsiveWrapping();
+        }
+
+        private void UpdateResponsiveWrapping()
+        {
+            double winWidth = ActualWidth > 0 ? ActualWidth : Width;
+            if (double.IsNaN(winWidth) || winWidth <= 0)
+                return;
+
+            double sidebarWidth = SidebarContainer.ActualWidth > 0
+                ? SidebarContainer.ActualWidth
+                : Math.Clamp(winWidth * 0.20, SidebarColumn.MinWidth, SidebarColumn.MaxWidth);
+            double sidebarWrap = Math.Max(155.0, sidebarWidth - 46.0);
+
+            TxtSidebarDeviceName.MaxWidth = sidebarWrap;
+            TxtSidebarCpu.MaxWidth = sidebarWrap;
+            TxtSidebarGpu.MaxWidth = sidebarWrap;
+            TxtSidebarRam.MaxWidth = sidebarWrap;
+            TxtAccountName.MaxWidth = Math.Max(110.0, sidebarWrap - 36.0);
+            TxtAccountEmail.MaxWidth = Math.Max(110.0, sidebarWrap - 36.0);
+
+            double contentWidth = Math.Max(500.0, winWidth - sidebarWidth - 64.0);
+            double cardWidth = Math.Max(220.0, (contentWidth - 12.0) / 2.0);
+            bool compactLayout = winWidth < 1140.0;
+
+            Thickness cardPadding = compactLayout ? new Thickness(14) : new Thickness(20);
+            double cardTitleSize = compactLayout ? 17.0 : 20.0;
+
+            foreach (Button card in new[] { CardGamesBtn, CardCs2Btn, CardNetBtn, CardPcBtn })
+            {
+                card.Padding = cardPadding;
+            }
+
+            foreach (TextBlock title in new[] { TxtCard1Title, TxtCard2Title, TxtCard3Title, TxtCard4Title })
+            {
+                title.FontSize = cardTitleSize;
+                title.MaxWidth = Math.Max(140.0, cardWidth - 78.0);
+            }
+
+            double cardBodyWrap = Math.Max(180.0, cardWidth - (compactLayout ? 34.0 : 48.0));
+            foreach (TextBlock desc in new[] { TxtCard1Desc, TxtCard2Desc, TxtCard3Desc, TxtCard4Desc })
+            {
+                desc.MaxWidth = cardBodyWrap;
+            }
+
+            double cardMetaWrap = Math.Max(115.0, cardBodyWrap - 88.0);
+            foreach (TextBlock meta in new[] { TxtCard1Meta, TxtCard2Meta, TxtCard3Meta, TxtCard4Meta })
+            {
+                meta.MaxWidth = cardMetaWrap;
+            }
+
+            double summaryWrap = Math.Max(260.0, contentWidth - 360.0);
+            TxtHubSystemSummary.MaxWidth = summaryWrap;
+            TxtHubSubSummary.MaxWidth = summaryWrap;
+            TxtFansAndTempsSummary.MaxWidth = Math.Max(260.0, contentWidth - 230.0);
+        }
+
         private void MainWindow_StateChanged(object? sender, EventArgs e)
         {
             if (WindowState == WindowState.Maximized)
             {
                 MaxHeight = SystemParameters.WorkArea.Height + 14;
                 MaxWidth = SystemParameters.WorkArea.Width + 14;
-                RootGrid.Margin = new Thickness(24);
+                RootGrid.Margin = new Thickness(22);
                 BtnMaximize.Content = "❐";
             }
             else
             {
                 MaxHeight = double.PositiveInfinity;
                 MaxWidth = double.PositiveInfinity;
-                RootGrid.Margin = new Thickness(18);
+                RootGrid.Margin = new Thickness(16);
                 BtnMaximize.Content = "□";
             }
+
+            Dispatcher.BeginInvoke(new Action(UpdateResponsiveWrapping));
         }
 
         private void BtnClose_Click(object sender, RoutedEventArgs e)

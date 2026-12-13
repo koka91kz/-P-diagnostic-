@@ -114,33 +114,6 @@ $sc.Save()
             catch { }
         }
 
-        private static void CleanupPassedDesktopInstaller(string[] args)
-        {
-            try
-            {
-                if (args == null || args.Length == 0) return;
-                for (int i = 0; i < args.Length - 1; i++)
-                {
-                    if (!string.Equals(args[i], "--cleanup-desktop-exe", StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    string candidate = args[i + 1].Trim().Trim('"');
-                    if (string.IsNullOrWhiteSpace(candidate) || !File.Exists(candidate)) continue;
-
-                    string desktopDir = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)).TrimEnd('\\');
-                    string candDir = Path.GetFullPath(Path.GetDirectoryName(candidate) ?? "").TrimEnd('\\');
-                    if (string.Equals(candDir, desktopDir, StringComparison.OrdinalIgnoreCase) &&
-                        candidate.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(Path.GetFullPath(candidate), Path.GetFullPath(InstalledExePath), StringComparison.OrdinalIgnoreCase))
-                    {
-                        Thread.Sleep(350);
-                        try { File.Delete(candidate); } catch { }
-                    }
-                }
-            }
-            catch { }
-        }
-
         private static void CleanupTempUpdateLeftovers()
         {
             try
@@ -160,54 +133,6 @@ $sc.Save()
                             try { File.Delete(p); } catch { }
                         }
                     }
-                }
-            }
-            catch { }
-        }
-
-        private static void MigrateLegacyFilesToInstallDir(string oldDir)
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(oldDir) || !Directory.Exists(oldDir)) return;
-                if (string.Equals(Path.GetFullPath(oldDir).TrimEnd('\\'), Path.GetFullPath(InstallDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-                    return;
-
-                foreach (var fileName in new[] { "github_repo.txt", "update_state.txt", "update_history.txt" })
-                {
-                    string src = Path.Combine(oldDir, fileName);
-                    string dst = Path.Combine(InstallDir, fileName);
-                    if (File.Exists(src))
-                    {
-                        try
-                        {
-                            if (!File.Exists(dst)) File.Copy(src, dst, false);
-                            File.Delete(src);
-                        }
-                        catch { }
-                    }
-                }
-
-                string oldBackups = Path.Combine(oldDir, "Backups");
-                if (Directory.Exists(oldBackups))
-                {
-                    foreach (var f in Directory.EnumerateFiles(oldBackups))
-                    {
-                        try
-                        {
-                            string dst = Path.Combine(BackupsDir, Path.GetFileName(f));
-                            if (!File.Exists(dst)) File.Copy(f, dst, false);
-                            File.Delete(f);
-                        }
-                        catch { }
-                    }
-
-                    try
-                    {
-                        if (!Directory.EnumerateFileSystemEntries(oldBackups).Any())
-                            Directory.Delete(oldBackups, false);
-                    }
-                    catch { }
                 }
             }
             catch { }

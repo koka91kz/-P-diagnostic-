@@ -30,6 +30,11 @@
                                 Padding="{TemplateBinding Padding}"
                                 CornerRadius="8"
                                 SnapsToDevicePixels="True">
+                            <Border.Resources>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="TextWrapping" Value="Wrap"/>
+                                </Style>
+                            </Border.Resources>
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                               RecognizesAccessKey="True"/>

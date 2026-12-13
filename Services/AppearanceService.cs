@@ -142,6 +142,9 @@ namespace CS2CompReady.Services
 
         public static void Apply(AppearanceSettings settings)
         {
+            if (Application.Current == null)
+                return;
+
             var resources = Application.Current.Resources;
 
             switch (settings.Theme)

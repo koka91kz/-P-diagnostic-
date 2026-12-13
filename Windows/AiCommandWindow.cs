@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -123,8 +124,8 @@ namespace CS2CompReady.Windows
                 Width = 190,
                 Margin = new Thickness(0, 0, 8, 6),
                 Padding = new Thickness(6, 4, 6, 4),
-                Background = new SolidColorBrush(Color.FromRgb(0x13, 0x1B, 0x2E)),
-                Foreground = Brushes.White,
+                Background = Brushes.White,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x0B, 0x0F, 0x19)),
                 BorderBrush = new SolidColorBrush(Color.FromRgb(0x33, 0x44, 0x5C)),
                 ItemsSource = new[] { "Встроенный чат", "Claude (Anthropic)" },
                 SelectedIndex = (int)_providerSettings.AssistantMode,
@@ -864,11 +865,17 @@ namespace CS2CompReady.Windows
         private static bool IsThemeCreationRequest(string question)
         {
             string lower = question.ToLowerInvariant();
-            return lower.Contains("тем") &&
-                   (lower.Contains("придум") ||
-                    lower.Contains("созд") ||
-                    lower.Contains("сделай") ||
-                    lower.Contains("разработ"));
+            bool mentionsTheme = Regex.IsMatch(
+                lower,
+                @"\b(тем[ауыеой]?|оформлени[еяюй]?|палитр[ауыеой]?|дизайн[ауе]?|стил[ьяюе]?|цветов(ую|ой|ая)?)\b");
+            bool wantsCreation =
+                lower.Contains("придум") ||
+                lower.Contains("созд") ||
+                lower.Contains("сделай") ||
+                lower.Contains("разработ") ||
+                lower.Contains("сгенер") ||
+                lower.Contains("подбер");
+            return mentionsTheme && wantsCreation;
         }
 
         private void AppendChat(string text)

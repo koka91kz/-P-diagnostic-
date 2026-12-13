@@ -397,9 +397,9 @@ namespace CS2CompReady.Services
 
             bool requestsBestCs2Settings =
                 (lower.Contains("cs2") ||
-                 lower.Contains("кс") ||
-                 lower.Contains("игр") ||
-                 lower.Contains("конфиг")) &&
+                 lower.Contains("конфиг") ||
+                 lower.Contains("autoexec") ||
+                 Regex.IsMatch(lower, @"\b(кс2?|игр[ауые]?)\b")) &&
                 (lower.Contains("настрой") ||
                  lower.Contains("конфиг") ||
                  lower.Contains("оптим") ||

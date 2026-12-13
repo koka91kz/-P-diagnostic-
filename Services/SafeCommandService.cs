@@ -490,7 +490,7 @@ namespace CS2CompReady.Services
                                     return (false, "ИИ создал некорректную палитру. Попросите создать тему ещё раз.");
 
                                 AppearanceService.Save(themeSettings);
-                                Application.Current.Dispatcher.Invoke(
+                                Application.Current?.Dispatcher.Invoke(
                                     () => AppearanceService.Apply(themeSettings));
                                 return (true, $"Тема «{themeSettings.CustomPalette!.Name}» сохранена и применена.");
                         }
