@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using CS2CompReady.Services;
 
 namespace CS2CompReady.Windows
@@ -17,12 +19,21 @@ namespace CS2CompReady.Windows
         private readonly NetworkJitterResult? _net;
         private readonly List<DetectedDeviceInfo> _devices;
         private readonly Func<Task> _onSystemChanged;
+        private readonly Func<Task<string>> _runSelfTest;
+        private AiProviderSettings _providerSettings;
 
         private readonly TextBox _chatHistory;
         private readonly TextBox _inputBox;
+        private readonly Button _sendButton;
+        private readonly ComboBox _providerModeSelector;
+        private readonly TextBlock _thinkingIndicator;
+        private readonly DispatcherTimer _thinkingTimer;
         private readonly Border _proposalCard;
         private readonly TextBlock _proposalTitle;
         private readonly TextBlock _proposalCmd;
+        private string _thinkingStatus = "Агент думает";
+        private bool _isBusy;
+        private int _thinkingFrame;
         private SafeCommandProposal? _activeProposal;
 
         public AiCommandWindow(
@@ -32,7 +43,8 @@ namespace CS2CompReady.Windows
             HardwareSpecsResult? specs,
             NetworkJitterResult? net,
             List<DetectedDeviceInfo> devices,
-            Func<Task> onSystemChanged)
+            Func<Task> onSystemChanged,
+            Func<Task<string>> runSelfTest)
         {
             _aiService = aiService;
             _cmdService = cmdService;
@@ -40,8 +52,10 @@ namespace CS2CompReady.Windows
             _net = net;
             _devices = devices;
             _onSystemChanged = onSystemChanged;
+            _runSelfTest = runSelfTest;
+            _providerSettings = AiAnalysisService.LoadProviderSettings();
 
-            Title = "CS2 CompReady // Помощник ИИ и Команды (Safe-by-Design)";
+            Title = "CS2 CompReady // ИИ-агент (Safe-by-Design)";
             Width = 820;
             Height = 620;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -72,6 +86,11 @@ namespace CS2CompReady.Windows
                 Height = GridLength.Auto
             });
 
+            root.RowDefinitions.Add(new RowDefinition
+            {
+                Height = GridLength.Auto
+            });
+
             var quickPanel = new WrapPanel
             {
                 Margin = new Thickness(0, 0, 0, 10)
@@ -87,6 +106,32 @@ namespace CS2CompReady.Windows
             AddQuickButton(quickPanel, "Откл. GameDVR", "отключи gamedvr");
             AddQuickButton(quickPanel, "Очистить ОЗУ", "очисти озу");
             AddQuickButton(quickPanel, "Разбор BIOS", "покажи bios");
+            AddQuickButton(quickPanel, "🩺 Самотест приложения", "проведи самотест приложения");
+            AddQuickButton(quickPanel, "🎯 Лучшие настройки CS2", "настрой лучшие параметры CS2 под мой ПК");
+
+            quickPanel.Children.Add(new TextBlock
+            {
+                Text = "ИИ:",
+                Foreground = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1)),
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 5, 6)
+            });
+
+            _providerModeSelector = new ComboBox
+            {
+                Width = 190,
+                Margin = new Thickness(0, 0, 8, 6),
+                Padding = new Thickness(6, 4, 6, 4),
+                Background = new SolidColorBrush(Color.FromRgb(0x13, 0x1B, 0x2E)),
+                Foreground = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x33, 0x44, 0x5C)),
+                ItemsSource = new[] { "Встроенный чат", "Claude (Anthropic)" },
+                SelectedIndex = (int)_providerSettings.AssistantMode,
+                ToolTip = "Выбери модель для чата агента"
+            };
+            _providerModeSelector.SelectionChanged += ProviderModeSelector_SelectionChanged;
+            quickPanel.Children.Add(_providerModeSelector);
 
             var btnProviderSettings = new Button
             {
@@ -120,6 +165,29 @@ namespace CS2CompReady.Windows
 
             Grid.SetRow(_chatHistory, 1);
             root.Children.Add(_chatHistory);
+
+            _thinkingIndicator = new TextBlock
+            {
+                Text = "● Агент думает",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)),
+                FontWeight = FontWeights.Bold,
+                FontSize = 11,
+                Margin = new Thickness(2, 8, 0, 0),
+                Visibility = Visibility.Collapsed
+            };
+            Grid.SetRow(_thinkingIndicator, 2);
+            root.Children.Add(_thinkingIndicator);
+
+            _thinkingTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(350)
+            };
+            _thinkingTimer.Tick += (_, _) =>
+            {
+                _thinkingFrame = (_thinkingFrame + 1) % 4;
+                _thinkingIndicator.Text = $"● {_thinkingStatus}{new string('.', _thinkingFrame)}";
+            };
+            Closed += (_, _) => _thinkingTimer.Stop();
 
             _proposalCard = new Border
             {
@@ -188,7 +256,7 @@ namespace CS2CompReady.Windows
 
             _proposalCard.Child = cardGrid;
 
-            Grid.SetRow(_proposalCard, 2);
+            Grid.SetRow(_proposalCard, 3);
             root.Children.Add(_proposalCard);
 
             var inputGrid = new Grid
@@ -229,7 +297,7 @@ namespace CS2CompReady.Windows
             Grid.SetColumn(_inputBox, 0);
             inputGrid.Children.Add(_inputBox);
 
-            var btnSend = new Button
+            _sendButton = new Button
             {
                 Content = "Спросить / Дать команду",
                 Margin = new Thickness(8, 0, 0, 0),
@@ -240,12 +308,12 @@ namespace CS2CompReady.Windows
                 BorderThickness = new Thickness(0)
             };
 
-            btnSend.Click += async (_, _) => await SendPromptAsync(_inputBox.Text);
+            _sendButton.Click += async (_, _) => await SendPromptAsync(_inputBox.Text);
 
-            Grid.SetColumn(btnSend, 1);
-            inputGrid.Children.Add(btnSend);
+            Grid.SetColumn(_sendButton, 1);
+            inputGrid.Children.Add(_sendButton);
 
-            Grid.SetRow(inputGrid, 3);
+            Grid.SetRow(inputGrid, 4);
             root.Children.Add(inputGrid);
 
             Content = root;
@@ -313,12 +381,40 @@ namespace CS2CompReady.Windows
             form.Children.Add(new TextBlock
             {
                 Text =
-                    "Основной ИИ: Google Gemini (с авто-переключением моделей при лимите токенов).\n" +
-                    "Резервные (по желанию): OpenAI-совместимый API → локальный Ollama.",
+                    "Выберите «Встроенный чат» или Claude в списке ИИ в окне агента. " +
+                    "Для Claude нужен отдельный Anthropic API-ключ; подписка Claude.ai его не заменяет. " +
+                    "В выбранный облачный сервис отправляется текст запроса и диагностический контекст ПК.",
                 Foreground = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1)),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 12)
             });
+
+            var claudeKey = AddPasswordField(
+                form,
+                "Anthropic API key",
+                settings.ClaudeApiKey);
+
+            var claudeModel = AddTextField(
+                form,
+                "Модель Claude",
+                settings.ClaudeModel,
+                "claude-sonnet-4-5");
+
+            var btnGetClaudeKey = new Button
+            {
+                Content = "🔑 Открыть Anthropic Console для создания API-ключа",
+                Background = new SolidColorBrush(Color.FromRgb(0x16, 0x26, 0x3B)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0xC4, 0xB5, 0xFD)),
+                Padding = new Thickness(10, 5, 10, 5),
+                BorderThickness = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, -4, 0, 10),
+                FontSize = 11
+            };
+            btnGetClaudeKey.Click += (_, _) => OpenExternalUrl("https://console.anthropic.com/settings/keys");
+            form.Children.Add(btnGetClaudeKey);
+
+            AddSeparator(form);
 
             var geminiEnabled = new CheckBox
             {
@@ -434,6 +530,10 @@ namespace CS2CompReady.Windows
                 {
                     var updatedSettings = new AiProviderSettings
                     {
+                        AssistantMode = _providerSettings.AssistantMode,
+                        ClaudeApiKey = claudeKey.Password.Trim(),
+                        ClaudeModel = claudeModel.Text.Trim(),
+
                         GeminiEnabled = geminiEnabled.IsChecked == true,
                         GeminiApiKey = geminiKey.Password.Trim(),
                         GeminiModel = geminiModel.Text.Trim(),
@@ -449,6 +549,8 @@ namespace CS2CompReady.Windows
                     };
 
                     AiAnalysisService.SaveProviderSettings(updatedSettings);
+                    _providerSettings = updatedSettings;
+                    _providerModeSelector.SelectedIndex = (int)updatedSettings.AssistantMode;
 
                     MessageBox.Show(
                         dialog,
@@ -480,6 +582,56 @@ namespace CS2CompReady.Windows
 
             dialog.Content = root;
             dialog.ShowDialog();
+        }
+
+        private void ProviderModeSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_providerModeSelector.SelectedIndex < 0 || _isBusy)
+                return;
+
+            AiAssistantMode selectedMode = (AiAssistantMode)_providerModeSelector.SelectedIndex;
+            if (_providerSettings.AssistantMode == selectedMode)
+                return;
+
+            AiAssistantMode previousMode = _providerSettings.AssistantMode;
+            _providerSettings.AssistantMode = selectedMode;
+            try
+            {
+                AiAnalysisService.SaveProviderSettings(_providerSettings);
+                AppendChat(
+                    selectedMode == AiAssistantMode.Claude
+                        ? "[ИИ] Выбран Claude. Для запросов понадобится Anthropic API-ключ."
+                        : "[ИИ] Выбран встроенный чат.");
+            }
+            catch (Exception ex)
+            {
+                _providerSettings.AssistantMode = previousMode;
+                _providerModeSelector.SelectedIndex = (int)previousMode;
+                MessageBox.Show(
+                    this,
+                    $"Не удалось сохранить выбор модели: {ex.Message}",
+                    "Настройка ИИ",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        private void OpenExternalUrl(string url)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(
+                    new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    this,
+                    $"Не удалось открыть ссылку: {ex.Message}",
+                    "Настройка ИИ",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
         }
 
         private static PasswordBox AddPasswordField(
@@ -566,6 +718,9 @@ namespace CS2CompReady.Windows
 
         private async Task SendPromptAsync(string text)
         {
+            if (_isBusy)
+                return;
+
             string question = text.Trim();
 
             if (string.IsNullOrWhiteSpace(question))
@@ -575,9 +730,53 @@ namespace CS2CompReady.Windows
 
             _inputBox.Text = "";
             AppendChat($"\n> Вы: {question}");
+            bool isSelfTest = question.Contains("самотест", StringComparison.OrdinalIgnoreCase) ||
+                              question.Contains("самодиагност", StringComparison.OrdinalIgnoreCase) ||
+                              question.Contains("проверь приложение", StringComparison.OrdinalIgnoreCase) ||
+                              question.Contains("тест приложения", StringComparison.OrdinalIgnoreCase);
+            SetBusy(true, isSelfTest ? "Агент проверяет приложение и систему" : "Агент анализирует запрос");
 
             try
             {
+                if (isSelfTest)
+                {
+                    _activeProposal = null;
+                    _proposalCard.Visibility = Visibility.Collapsed;
+                    AppendChat("[Самотест] Запускаю диагностику приложения, ПК, сети и устройств...");
+                    string report = await _runSelfTest();
+                    AppendChat($"[Самотест приложения]\n{report}");
+                    return;
+                }
+
+                if (IsThemeCreationRequest(question))
+                {
+                    AppearanceThemePalette palette =
+                        await _aiService.GenerateAppearanceThemeAsync(question);
+                    var themeSettings = new AppearanceSettings
+                    {
+                        Theme = AppearanceTheme.Custom,
+                        MenuStyle = AppearanceService.Current.MenuStyle,
+                        CustomPalette = palette
+                    };
+                    _activeProposal = new SafeCommandProposal
+                    {
+                        Title = $"Применить тему «{palette.Name}»",
+                        Description = palette.Description +
+                                      "\nТема будет сохранена и применена только после вашего подтверждения.",
+                        CommandPreview =
+                            $"Фон {palette.Background} · Акцент {palette.Accent} · Текст {palette.Text}",
+                        BuiltInAction = "apply_custom_theme",
+                        ActionPayload = JsonSerializer.Serialize(themeSettings)
+                    };
+                    _proposalTitle.Text = _activeProposal.Title;
+                    _proposalCmd.Text = _activeProposal.CommandPreview;
+                    _proposalCard.Visibility = Visibility.Visible;
+                    AppendChat(
+                        $"[ИИ-агент] Подготовлена тема «{palette.Name}».\n" +
+                        $"{palette.Description}\nПодтвердите её применение кнопкой ниже.");
+                    return;
+                }
+
                 var (reply, suggested) =
                     await _aiService.AskInteractiveAsync(
                         question,
@@ -607,29 +806,69 @@ namespace CS2CompReady.Windows
                 _proposalCard.Visibility = Visibility.Collapsed;
                 AppendChat($"[Ошибка ИИ]: {ex.Message}");
             }
+            finally
+            {
+                SetBusy(false);
+            }
         }
 
         private async Task ExecuteActiveProposalAsync()
         {
-            if (_activeProposal == null)
+            if (_activeProposal == null || _isBusy)
             {
                 return;
             }
 
             AppendChat("[Выполнение] Подождите...");
+            SetBusy(true, "Агент применяет подтверждённое действие");
+            try
+            {
+                var (success, output) =
+                    await _cmdService.ExecuteProposalAsync(_activeProposal);
 
-            var (success, output) =
-                await _cmdService.ExecuteProposalAsync(_activeProposal);
+                AppendChat(
+                    success
+                        ? $"[Выполнено ✓]:\n{output}"
+                        : $"[Ошибка ✕]:\n{output}");
 
-            AppendChat(
-                success
-                    ? $"[Выполнено ✓]:\n{output}"
-                    : $"[Ошибка ✕]:\n{output}");
+                _activeProposal = null;
+                _proposalCard.Visibility = Visibility.Collapsed;
+                await _onSystemChanged();
+            }
+            catch (Exception ex)
+            {
+                AppendChat($"[Ошибка выполнения]: {ex.Message}");
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
 
-            _activeProposal = null;
-            _proposalCard.Visibility = Visibility.Collapsed;
+        private void SetBusy(bool isBusy, string status = "")
+        {
+            _isBusy = isBusy;
+            _inputBox.IsEnabled = !isBusy;
+            _sendButton.IsEnabled = !isBusy;
+            _thinkingTimer.Stop();
+            _thinkingIndicator.Visibility = isBusy ? Visibility.Visible : Visibility.Collapsed;
+            if (isBusy)
+            {
+                _thinkingFrame = 0;
+                _thinkingStatus = status;
+                _thinkingIndicator.Text = $"● {_thinkingStatus}…";
+                _thinkingTimer.Start();
+            }
+        }
 
-            await _onSystemChanged();
+        private static bool IsThemeCreationRequest(string question)
+        {
+            string lower = question.ToLowerInvariant();
+            return lower.Contains("тем") &&
+                   (lower.Contains("придум") ||
+                    lower.Contains("созд") ||
+                    lower.Contains("сделай") ||
+                    lower.Contains("разработ"));
         }
 
         private void AppendChat(string text)

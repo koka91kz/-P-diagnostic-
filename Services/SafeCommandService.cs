@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Json;
 using System.Threading.Tasks;
+using System.Windows;
 
 namespace CS2CompReady.Services
 {
@@ -16,6 +18,7 @@ namespace CS2CompReady.Services
         public string CommandPreview { get; set; } = "";
         public string? PowerShellCommand { get; set; }
         public string? BuiltInAction { get; set; }
+        public string? ActionPayload { get; set; }
         public bool IsBlocked { get; set; }
         public bool IsInfoOnly { get; set; }
     }
@@ -460,6 +463,36 @@ namespace CS2CompReady.Services
                             case "revert_backup":
                                 new BackupService().RevertFullBackup();
                                 return (true, "Исходные настройки восстановлены из Backups.");
+                            case "save_best_cs2_settings":
+                                if (string.IsNullOrWhiteSpace(proposal.ActionPayload))
+                                    return (false, "Не удалось создать содержимое CS2 autoexec.cfg.");
+
+                                var configService = new Cs2ConfigService();
+                                string? configDirectory = configService.DetectCs2CfgDirectory();
+                                if (string.IsNullOrWhiteSpace(configDirectory))
+                                    return (false, "Папка cfg CS2 больше не найдена. Повторите диагностику.");
+
+                                string savedPath = configService.SaveAutoexecWithBackup(
+                                    configDirectory,
+                                    proposal.ActionPayload);
+                                return (true, $"Персональный CS2 autoexec.cfg сохранён с резервной копией:\n{savedPath}");
+                            case "apply_custom_theme":
+                                if (string.IsNullOrWhiteSpace(proposal.ActionPayload) ||
+                                    proposal.ActionPayload.Length > 8000)
+                                    return (false, "Данные темы отсутствуют или превышают допустимый размер.");
+
+                                AppearanceSettings? themeSettings =
+                                    JsonSerializer.Deserialize<AppearanceSettings>(
+                                        proposal.ActionPayload,
+                                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                                if (themeSettings?.Theme != AppearanceTheme.Custom ||
+                                    !AppearanceService.IsValid(themeSettings))
+                                    return (false, "ИИ создал некорректную палитру. Попросите создать тему ещё раз.");
+
+                                AppearanceService.Save(themeSettings);
+                                Application.Current.Dispatcher.Invoke(
+                                    () => AppearanceService.Apply(themeSettings));
+                                return (true, $"Тема «{themeSettings.CustomPalette!.Name}» сохранена и применена.");
                         }
                     }
 

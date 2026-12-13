@@ -51,6 +51,7 @@ namespace CS2CompReady
         public MainWindow()
         {
             InitializeComponent();
+            ApplyAppearanceSettings(AppearanceService.Current);
             try
             {
                 Icon = System.Windows.Media.Imaging.BitmapFrame.Create(
@@ -357,6 +358,23 @@ namespace CS2CompReady
         private void NavTabNet_Click(object sender, RoutedEventArgs e) => SwitchSection(3);
         private void NavTabPc_Click(object sender, RoutedEventArgs e) => SwitchSection(4);
         private void BtnOpenPcPanelDirect_Click(object sender, RoutedEventArgs e) => SwitchSection(4);
+
+        private void BtnAppearanceSettings_Click(object sender, RoutedEventArgs e)
+        {
+            var window = new AppearanceSettingsWindow(AppearanceService.Current, ApplyAppearanceSettings)
+            {
+                Owner = this
+            };
+            window.ShowDialog();
+        }
+
+        private void ApplyAppearanceSettings(AppearanceSettings settings)
+        {
+            AppearanceService.Apply(settings);
+            bool compactMenu = settings.MenuStyle == MenuStyle.CompactSidebar;
+            SidebarColumn.Width = new GridLength(compactMenu ? 230 : 290);
+            SidebarContainer.Padding = new Thickness(compactMenu ? 8 : 12);
+        }
 
         // =========================================================================
         // РАЗДЕЛ 1: БУСТ ВСЕХ ИГР
@@ -1405,8 +1423,19 @@ namespace CS2CompReady
                 _lastDevices = await _driverService.ScanAllDevicesAsync();
                 ApplySpecsToUi(_lastSpecs);
                 UpdateReadinessDisplay();
-            }) { Owner = this };
+            }, RunAgentSelfTestAsync) { Owner = this };
             win.ShowDialog();
+        }
+
+        private async Task<string> RunAgentSelfTestAsync()
+        {
+            AppendLog("[ИИ-агент] Запрошен самотест приложения, оборудования, сети и устройств.");
+            _lastSpecs = await _diagService.GetHardwareSpecsAsync();
+            await RunNetworkTestAsync(saveAsBeforeIfNull: false);
+            _lastDevices = await _driverService.ScanAllDevicesAsync();
+            ApplySpecsToUi(_lastSpecs);
+            UpdateReadinessDisplay();
+            return new AgentSelfTestService().Run(_lastSpecs, _lastNetwork, _lastDevices);
         }
 
         private void BtnAllDrivers_Click(object sender, RoutedEventArgs e)

@@ -11,11 +11,22 @@ using System.Threading.Tasks;
 
 namespace CS2CompReady.Services
 {
+    public enum AiAssistantMode
+    {
+        BuiltIn,
+        Claude
+    }
+
     public sealed class AiProviderSettings
     {
+        public AiAssistantMode AssistantMode { get; set; } = AiAssistantMode.BuiltIn;
+
         public bool GeminiEnabled { get; set; } = true;
         public string GeminiApiKey { get; set; } = "";
         public string GeminiModel { get; set; } = "gemini-2.5-flash";
+
+        public string ClaudeApiKey { get; set; } = "";
+        public string ClaudeModel { get; set; } = "claude-sonnet-4-5";
 
         public bool OpenAiEnabled { get; set; } = false;
         public string OpenAiApiKey { get; set; } = "";
@@ -118,6 +129,14 @@ namespace CS2CompReady.Services
                 settings.GeminiModel = "gemini-4-hydrogen";
             }
 
+            if (!Enum.IsDefined(settings.AssistantMode))
+                settings.AssistantMode = AiAssistantMode.BuiltIn;
+
+            settings.ClaudeApiKey = FirstNonEmpty(
+                settings.ClaudeApiKey,
+                Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY"));
+            settings.ClaudeModel = FirstNonEmpty(settings.ClaudeModel, "claude-sonnet-4-5");
+
             return settings;
         }
 
@@ -129,6 +148,154 @@ namespace CS2CompReady.Services
                    m.StartsWith("gemini-2.0") ||
                    m.StartsWith("gemini-2.5") ||
                    m == "gemini-pro";
+        }
+
+        public async Task<AppearanceThemePalette> GenerateAppearanceThemeAsync(string description)
+        {
+            string request = description.Trim();
+            if (request.Length == 0)
+                throw new ArgumentException("Опишите желаемый стиль темы.", nameof(description));
+            if (request.Length > 500)
+                request = request[..500];
+
+            AiProviderSettings settings = LoadProviderSettings();
+            string systemPrompt =
+                "Создай контрастную палитру для тёмного игрового приложения Windows. " +
+                "Верни только один JSON-объект без Markdown и пояснений с полями: " +
+                "name, description, background, surface, border, text, muted, accent, " +
+                "success, warning, danger. Все цвета строго в формате #RRGGBB. " +
+                "Текст должен быть хорошо читаемым на background и surface. " +
+                "name — короткое имя на русском, description — краткое описание на русском.";
+
+            var errors = new List<string>();
+            if (settings.AssistantMode == AiAssistantMode.Claude)
+            {
+                if (string.IsNullOrWhiteSpace(settings.ClaudeApiKey))
+                {
+                    errors.Add("Claude выбран, но не указан Anthropic API-ключ.");
+                }
+                else
+                {
+                    try
+                    {
+                        string? response = await AskClaudeAsync(
+                            settings.ClaudeApiKey,
+                            settings.ClaudeModel,
+                            systemPrompt,
+                            $"Создай тему по этому описанию: {request}");
+                        if (!string.IsNullOrWhiteSpace(response))
+                            return ParseAppearanceTheme(response);
+                        errors.Add("Claude: пустой ответ");
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add($"Claude: {GetShortError(ex)}");
+                    }
+                }
+            }
+
+            if (settings.AssistantMode == AiAssistantMode.BuiltIn &&
+                settings.GeminiEnabled &&
+                !string.IsNullOrWhiteSpace(settings.GeminiApiKey))
+            {
+                var models = new[]
+                {
+                    FirstNonEmpty(settings.GeminiModel, "gemini-4-hydrogen"),
+                    "gemini-4-hydrogen",
+                    "gemini-3.8-flash",
+                    "gemini-3.5-flash-lite",
+                    "gemini-flash-latest"
+                }.Distinct(StringComparer.OrdinalIgnoreCase);
+
+                foreach (string model in models)
+                {
+                    try
+                    {
+                        string? response = await AskGeminiAsync(
+                            settings.GeminiApiKey,
+                            model,
+                            systemPrompt,
+                            $"Создай тему по этому описанию: {request}");
+                        if (!string.IsNullOrWhiteSpace(response))
+                            return ParseAppearanceTheme(response);
+                        errors.Add($"Gemini ({model}): пустой ответ");
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add($"Gemini ({model}): {GetShortError(ex)}");
+                    }
+                }
+            }
+
+            if (settings.AssistantMode == AiAssistantMode.BuiltIn &&
+                settings.OpenAiEnabled &&
+                !string.IsNullOrWhiteSpace(settings.OpenAiApiKey))
+            {
+                try
+                {
+                    string? response = await AskOpenAiCompatibleAsync(
+                        settings.OpenAiBaseUrl,
+                        settings.OpenAiApiKey,
+                        settings.OpenAiModel,
+                        systemPrompt,
+                        $"Создай тему по этому описанию: {request}");
+                    if (!string.IsNullOrWhiteSpace(response))
+                        return ParseAppearanceTheme(response);
+                    errors.Add("OpenAI-совместимый API: пустой ответ");
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"OpenAI-совместимый API: {GetShortError(ex)}");
+                }
+            }
+
+            if (settings.AssistantMode == AiAssistantMode.BuiltIn && settings.OllamaEnabled)
+            {
+                try
+                {
+                    string? response = await AskOpenAiCompatibleAsync(
+                        settings.OllamaBaseUrl,
+                        "",
+                        settings.OllamaModel,
+                        systemPrompt,
+                        $"Создай тему по этому описанию: {request}");
+                    if (!string.IsNullOrWhiteSpace(response))
+                        return ParseAppearanceTheme(response);
+                    errors.Add("Ollama: пустой ответ");
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"Ollama: {GetShortError(ex)}");
+                }
+            }
+
+            string details = errors.Count == 0
+                ? "Не настроен ни один ИИ-провайдер. Добавьте API-ключ в настройках ИИ."
+                : string.Join("; ", errors);
+            throw new InvalidOperationException($"Не удалось создать тему: {details}");
+        }
+
+        private static AppearanceThemePalette ParseAppearanceTheme(string response)
+        {
+            int start = response.IndexOf('{');
+            int end = response.LastIndexOf('}');
+            if (start < 0 || end <= start)
+                throw new InvalidDataException("ИИ вернул не JSON-палитру.");
+
+            AppearanceThemePalette? palette =
+                JsonSerializer.Deserialize<AppearanceThemePalette>(
+                    response[start..(end + 1)],
+                    JsonOptions);
+
+            if (palette == null ||
+                !palette.IsValid() ||
+                string.IsNullOrWhiteSpace(palette.Name) ||
+                string.IsNullOrWhiteSpace(palette.Description))
+                throw new InvalidDataException("ИИ вернул неполную или некорректную палитру.");
+
+            palette.Name = LimitText(palette.Name.Trim(), 60);
+            palette.Description = LimitText(palette.Description.Trim(), 240);
+            return palette;
         }
 
         public static void SaveProviderSettings(AiProviderSettings settings)
@@ -228,6 +395,42 @@ namespace CS2CompReady.Services
             SafeCommandProposal? proposal = null;
             string driverDetails = "";
 
+            bool requestsBestCs2Settings =
+                (lower.Contains("cs2") ||
+                 lower.Contains("кс") ||
+                 lower.Contains("игр") ||
+                 lower.Contains("конфиг")) &&
+                (lower.Contains("настрой") ||
+                 lower.Contains("конфиг") ||
+                 lower.Contains("оптим") ||
+                 lower.Contains("луч"));
+
+            if (requestsBestCs2Settings)
+            {
+                var configService = new Cs2ConfigService();
+                string? configDirectory = configService.DetectCs2CfgDirectory();
+                if (string.IsNullOrWhiteSpace(configDirectory))
+                {
+                    proposal = new SafeCommandProposal
+                    {
+                        IsInfoOnly = true,
+                        Title = "Папка настроек CS2 не найдена",
+                        Description = "Не удалось определить папку cfg CS2. Запустите игру один раз через Steam и повторите запрос."
+                    };
+                }
+                else
+                {
+                    proposal = new SafeCommandProposal
+                    {
+                        Title = "Применить персональный autoexec.cfg для этого ПК",
+                        Description = "Создаёт резервную копию существующего autoexec.cfg и сохраняет новый соревновательный пресет с учётом оборудования и сети. Изменится только файл конфигурации CS2.",
+                        CommandPreview = Path.Combine(configDirectory, "autoexec.cfg"),
+                        BuiltInAction = "save_best_cs2_settings",
+                        ActionPayload = configService.BuildBestForPcAutoexec(specs, net)
+                    };
+                }
+            }
+
             bool isDriverHelp =
                 lower.Contains("драйвер") ||
                 lower.Contains("не могу найти") ||
@@ -236,7 +439,7 @@ namespace CS2CompReady.Services
                 lower.Contains("монитор") ||
                 lower.Contains("видео");
 
-            if (isDriverHelp &&
+            if (proposal == null && isDriverHelp &&
                 !lower.StartsWith("установ", StringComparison.Ordinal) &&
                 !lower.StartsWith("удал", StringComparison.Ordinal) &&
                 !lower.Contains("настройк"))
@@ -295,7 +498,7 @@ namespace CS2CompReady.Services
                     };
                 }
             }
-            else
+            else if (proposal == null)
             {
                 proposal = cmdService.InterpretUserPrompt(question, specs, net);
             }
@@ -319,7 +522,34 @@ namespace CS2CompReady.Services
 
             var providerErrors = new List<string>();
 
-            if (settings.GeminiEnabled)
+            if (settings.AssistantMode == AiAssistantMode.Claude)
+            {
+                if (string.IsNullOrWhiteSpace(settings.ClaudeApiKey))
+                {
+                    providerErrors.Add("Claude выбран, но не указан Anthropic API-ключ. Откройте «ИИ-провайдеры».");
+                }
+                else
+                {
+                    try
+                    {
+                        string? response = await AskClaudeAsync(
+                            settings.ClaudeApiKey,
+                            settings.ClaudeModel,
+                            systemPrompt,
+                            question);
+                        if (!string.IsNullOrWhiteSpace(response))
+                            return ProcessAiResponse(response, proposal, cmdService);
+
+                        providerErrors.Add("Claude: пустой ответ");
+                    }
+                    catch (Exception ex)
+                    {
+                        providerErrors.Add($"Claude: {GetShortError(ex)}");
+                    }
+                }
+            }
+
+            if (settings.AssistantMode == AiAssistantMode.BuiltIn && settings.GeminiEnabled)
             {
                 if (string.IsNullOrWhiteSpace(settings.GeminiApiKey))
                 {
@@ -371,7 +601,8 @@ namespace CS2CompReady.Services
                 }
             }
 
-            if (settings.OpenAiEnabled &&
+            if (settings.AssistantMode == AiAssistantMode.BuiltIn &&
+                settings.OpenAiEnabled &&
                 !string.IsNullOrWhiteSpace(settings.OpenAiApiKey))
             {
                 try
@@ -396,7 +627,7 @@ namespace CS2CompReady.Services
                 }
             }
 
-            if (settings.OllamaEnabled)
+            if (settings.AssistantMode == AiAssistantMode.BuiltIn && settings.OllamaEnabled)
             {
                 try
                 {
@@ -530,6 +761,69 @@ namespace CS2CompReady.Services
                 {
                     text.AppendLine(textElement.GetString());
                 }
+            }
+
+            string result = text.ToString().Trim();
+            return string.IsNullOrWhiteSpace(result) ? null : result;
+        }
+
+        private static async Task<string?> AskClaudeAsync(
+            string apiKey,
+            string model,
+            string systemPrompt,
+            string question)
+        {
+            if (string.IsNullOrWhiteSpace(apiKey))
+                throw new ArgumentException("Для Claude нужен Anthropic API-ключ.", nameof(apiKey));
+
+            var payload = new
+            {
+                model = FirstNonEmpty(model, "claude-sonnet-4-5"),
+                max_tokens = 1600,
+                system = systemPrompt,
+                messages = new[]
+                {
+                    new
+                    {
+                        role = "user",
+                        content = question
+                    }
+                }
+            };
+
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                "https://api.anthropic.com/v1/messages")
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(payload),
+                    Encoding.UTF8,
+                    "application/json")
+            };
+            request.Headers.Add("x-api-key", apiKey.Trim());
+            request.Headers.Add("anthropic-version", "2023-06-01");
+
+            using HttpResponseMessage response = await Http.SendAsync(request);
+            string responseText = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new HttpRequestException(
+                    $"Anthropic API вернул HTTP {(int)response.StatusCode}: {LimitText(responseText, 240)}");
+            }
+
+            using JsonDocument document = JsonDocument.Parse(responseText);
+            if (!document.RootElement.TryGetProperty("content", out JsonElement content) ||
+                content.ValueKind != JsonValueKind.Array)
+                throw new InvalidOperationException("Claude не вернул content.");
+
+            var text = new StringBuilder();
+            foreach (JsonElement block in content.EnumerateArray())
+            {
+                if (block.TryGetProperty("type", out JsonElement type) &&
+                    type.GetString() == "text" &&
+                    block.TryGetProperty("text", out JsonElement textElement) &&
+                    textElement.ValueKind == JsonValueKind.String)
+                    text.AppendLine(textElement.GetString());
             }
 
             string result = text.ToString().Trim();
@@ -679,17 +973,21 @@ namespace CS2CompReady.Services
             if (match.Success)
             {
                 string rawCommand = match.Groups[1].Value.Trim();
-
-                SafeCommandProposal? checkedProposal =
-                    cmdService.ValidateExternalCommand(
-                        "Команда, предложенная ИИ-помощником",
-                        rawCommand);
-
                 string cleanText = Regex.Replace(
                     aiText,
                     @"\[CMD\].*?\[/CMD\]",
                     "",
                     RegexOptions.Singleline | RegexOptions.IgnoreCase).Trim();
+
+                if (existingProposal?.BuiltInAction != null)
+                {
+                    return (cleanText, existingProposal);
+                }
+
+                SafeCommandProposal? checkedProposal =
+                    cmdService.ValidateExternalCommand(
+                        "Команда, предложенная ИИ-помощником",
+                        rawCommand);
 
                 if (checkedProposal != null && checkedProposal.IsBlocked)
                 {
