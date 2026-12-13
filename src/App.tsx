@@ -49,6 +49,12 @@ import { AllGamesPanel } from './components/panels/AllGamesPanel';
 import { Cs2FaceitPanel } from './components/panels/Cs2FaceitPanel';
 import { NetworkPingPanel } from './components/panels/NetworkPingPanel';
 import { PcOptimizePanel } from './components/panels/PcOptimizePanel';
+import { MatchRoadmapPanel } from './components/panels/MatchRoadmapPanel';
+import {
+  PRE_MATCH_STEPS,
+  PreMatchLiveContext,
+  evaluateRoadmapStatus,
+} from './data/preMatchRoadmap';
 import {
   Play,
   Sparkles,
@@ -63,6 +69,7 @@ import {
   ArrowRight,
   Menu,
   ShieldCheck,
+  Compass,
 } from 'lucide-react';
 
 const WMI_CACHE_KEY = 'cs2_compready_wmi_cache_v1';
@@ -70,6 +77,7 @@ const GITHUB_REPO_CACHE_KEY = 'cs2_compready_github_repo_v1';
 const GOOGLE_AUTH_CACHE_KEY = 'boostlab_google_user_v1';
 const CUSTOM_PROFILES_CACHE_KEY = 'boostlab_custom_profiles_v1';
 const SELECTED_PC_CACHE_KEY = 'boostlab_selected_pc_v1';
+const ROADMAP_PROGRESS_CACHE_KEY = 'boostlab_prematch_roadmap_v1';
 
 const INITIAL_STEPS: OptimizationStep[] = [
   {
@@ -230,6 +238,29 @@ export default function App() {
   const [mouseAccelDisabled, setMouseAccelDisabled] = useState(true);
   const [restorePointCreated, setRestorePointCreated] = useState(false);
   const [isCreatingRestorePoint, setIsCreatingRestorePoint] = useState(false);
+  const [roadmapDriversChecked, setRoadmapDriversChecked] = useState(false);
+  const [roadmapSteamLaunchApplied, setRoadmapSteamLaunchApplied] = useState(false);
+  const [roadmapActiveStepIndex, setRoadmapActiveStepIndex] = useState(0);
+  const [roadmapManualDone, setRoadmapManualDone] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(ROADMAP_PROGRESS_CACHE_KEY);
+      if (!saved) return [];
+      const parsed = JSON.parse(saved) as { manualDone?: string[] };
+      return Array.isArray(parsed.manualDone) ? parsed.manualDone : [];
+    } catch {
+      return [];
+    }
+  });
+  const [roadmapSkipped, setRoadmapSkipped] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(ROADMAP_PROGRESS_CACHE_KEY);
+      if (!saved) return [];
+      const parsed = JSON.parse(saved) as { skipped?: string[] };
+      return Array.isArray(parsed.skipped) ? parsed.skipped : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [driverState, setDriverState] = useState<DriverCenterState>({
     status: 'needs_local_scan',
@@ -956,10 +987,194 @@ jobs:
     );
   };
 
+  const persistRoadmapStore = useCallback((manualDone: string[], skipped: string[]) => {
+    try {
+      localStorage.setItem(ROADMAP_PROGRESS_CACHE_KEY, JSON.stringify({ manualDone, skipped }));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const roadmapContext: PreMatchLiveContext = useMemo(
+    () => ({
+      restorePointDone: restorePointCreated,
+      hardwareScanned: Boolean(specs.cpu && !specs.cpu.includes('Сканирование')),
+      faceitReady: Boolean(specs.bios.secureBootEnabled && specs.bios.tpmEnabled),
+      powerProfileApplied: vfApplied || optimizationState.status === 'completed',
+      driversChecked: roadmapDriversChecked || driverState.status !== 'needs_local_scan',
+      autoBoostAndAntiLagOn: autoBoostEnabled && antiLagGuardEnabled,
+      gameDvrOff: disableGameDvr,
+      steamDiscordDeprioritized: steamDiscordPriorityApplied,
+      pingAndDnsDone: network.statusRating !== 'untested' && activeDnsPreset !== 'auto',
+      networkTweaksApplied,
+      mouseAccelOff: mouseAccelDisabled,
+      autoexecSaved: Boolean(customAutoexecCfg || cs2Boosted),
+      steamLaunchApplied: roadmapSteamLaunchApplied || cs2Boosted,
+      preMatchCleaned: Boolean(preMatchResult),
+    }),
+    [
+      restorePointCreated,
+      specs.cpu,
+      specs.bios.secureBootEnabled,
+      specs.bios.tpmEnabled,
+      vfApplied,
+      optimizationState.status,
+      roadmapDriversChecked,
+      driverState.status,
+      autoBoostEnabled,
+      antiLagGuardEnabled,
+      disableGameDvr,
+      steamDiscordPriorityApplied,
+      network.statusRating,
+      activeDnsPreset,
+      networkTweaksApplied,
+      mouseAccelDisabled,
+      customAutoexecCfg,
+      cs2Boosted,
+      roadmapSteamLaunchApplied,
+      preMatchResult,
+    ]
+  );
+
+  const roadmapStatuses = useMemo(
+    () =>
+      PRE_MATCH_STEPS.map((step) =>
+        evaluateRoadmapStatus(step, roadmapManualDone, roadmapSkipped, roadmapContext)
+      ),
+    [roadmapManualDone, roadmapSkipped, roadmapContext]
+  );
+
+  const roadmapDoneCount = useMemo(
+    () => roadmapStatuses.filter((st) => st === 'done').length,
+    [roadmapStatuses]
+  );
+
+  const firstPendingStepIdx = useMemo(
+    () => roadmapStatuses.findIndex((st) => st === 'pending'),
+    [roadmapStatuses]
+  );
+
+  const handleToggleRoadmapDone = useCallback(
+    (stepId: string) => {
+      const idx = PRE_MATCH_STEPS.findIndex((s) => s.id === stepId);
+      const isCurrentlyDone = idx >= 0 && roadmapStatuses[idx] === 'done';
+      let nextManual = roadmapManualDone;
+      let nextSkipped = roadmapSkipped;
+
+      if (isCurrentlyDone) {
+        nextManual = roadmapManualDone.filter((id) => id !== stepId);
+        nextSkipped = roadmapSkipped.filter((id) => id !== stepId);
+      } else {
+        nextSkipped = roadmapSkipped.filter((id) => id !== stepId);
+        nextManual = roadmapManualDone.includes(stepId)
+          ? roadmapManualDone
+          : [...roadmapManualDone, stepId];
+        if (idx >= 0 && idx < PRE_MATCH_STEPS.length - 1) {
+          setRoadmapActiveStepIndex(idx + 1);
+        }
+      }
+      setRoadmapManualDone(nextManual);
+      setRoadmapSkipped(nextSkipped);
+      persistRoadmapStore(nextManual, nextSkipped);
+    },
+    [roadmapManualDone, roadmapSkipped, roadmapStatuses, persistRoadmapStore]
+  );
+
+  const handleSkipRoadmapStep = useCallback(
+    (stepId: string) => {
+      const idx = PRE_MATCH_STEPS.findIndex((s) => s.id === stepId);
+      const nextManual = roadmapManualDone.filter((id) => id !== stepId);
+      const nextSkipped = roadmapSkipped.includes(stepId)
+        ? roadmapSkipped
+        : [...roadmapSkipped, stepId];
+      setRoadmapManualDone(nextManual);
+      setRoadmapSkipped(nextSkipped);
+      persistRoadmapStore(nextManual, nextSkipped);
+      if (idx >= 0 && idx < PRE_MATCH_STEPS.length - 1) {
+        setRoadmapActiveStepIndex(idx + 1);
+      }
+    },
+    [roadmapManualDone, roadmapSkipped, persistRoadmapStore]
+  );
+
+  const handleResetRoadmap = useCallback(() => {
+    setRoadmapManualDone([]);
+    setRoadmapSkipped([]);
+    setRoadmapActiveStepIndex(0);
+    persistRoadmapStore([], []);
+    appendLog('[Шаги] Отметки прогресса подготовки к матчу сброшены.');
+  }, [persistRoadmapStore, appendLog]);
+
+  const handleExecuteRoadmapAction = async (actionKey: string, stepId: string) => {
+    switch (actionKey) {
+      case 'create_restore':
+        await handleCreateRestorePoint();
+        break;
+      case 'open_ai_audit':
+        setShowAIModal(true);
+        break;
+      case 'open_faceit_bios':
+        setActiveNav('cs2');
+        if (!roadmapManualDone.includes(stepId)) {
+          const nextManual = [...roadmapManualDone, stepId];
+          setRoadmapManualDone(nextManual);
+          persistRoadmapStore(nextManual, roadmapSkipped);
+        }
+        break;
+      case 'apply_power_vf':
+        handleApplyVfCurve();
+        break;
+      case 'open_drivers_center':
+        setRoadmapDriversChecked(true);
+        setActiveNav('pc');
+        break;
+      case 'enable_autoboost_antilag':
+        handleToggleAutoBoost(true);
+        handleToggleAntiLagGuard(true);
+        break;
+      case 'disable_gamedvr':
+        handleToggleGameDvr(true);
+        break;
+      case 'apply_steam_discord_priority':
+        handleApplySteamDiscordPriority();
+        break;
+      case 'measure_and_dns':
+        handleSwitchDns('cloudflare');
+        await handleRetestNetwork();
+        break;
+      case 'apply_network_tweaks':
+        await handleApplyNetworkTweaks({
+          nagle: true,
+          nicPower: true,
+          qos46: true,
+          flushDns: true,
+        });
+        break;
+      case 'disable_mouse_accel':
+        if (!mouseAccelDisabled) handleToggleMouseAccel();
+        else appendLog('[Мышь] Акселерация мыши уже отключена (Raw Input 1:1).');
+        break;
+      case 'open_best_autoexec':
+        setActiveNav('cs2');
+        break;
+      case 'open_steam_launch':
+        setRoadmapSteamLaunchApplied(true);
+        setActiveNav('cs2');
+        break;
+      case 'run_prematch_clean':
+        handleRunPreMatchClean();
+        break;
+      default:
+        setActiveNav('overview');
+        break;
+    }
+  };
+
   const isOptimized = optimizationState.status === 'completed';
 
   const navPageTitles: Record<SidebarNavKey, string> = {
     overview: 'Панель управления BoostLab',
+    roadmap: 'Пошаговая подготовка к матчу (14 шагов)',
     games: '01. Буст всех игр и Anti-Lag Guard',
     cs2: '02. Буст CS2, FACEIT и Авто-настройка',
     network: '03. Буст сети, DNS и пинга',
@@ -989,6 +1204,7 @@ jobs:
         onOpenSettings={() => setShowSettingsModal(true)}
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
+        roadmapProgressLabel={`${roadmapDoneCount}/${PRE_MATCH_STEPS.length}`}
       />
 
       {/* Right Workspace Column */}
@@ -1093,6 +1309,80 @@ jobs:
 
           {activeNav === 'overview' && (
             <div className="space-y-5">
+              {/* Spotlight Pre-Match Step Card (Шаг X / 14) */}
+              {(() => {
+                const totalSteps = PRE_MATCH_STEPS.length;
+                const allDone = firstPendingStepIdx < 0;
+                const spotStep = allDone
+                  ? PRE_MATCH_STEPS[totalSteps - 1]
+                  : PRE_MATCH_STEPS[firstPendingStepIdx];
+                const pct = Math.round((roadmapDoneCount / totalSteps) * 100);
+
+                return (
+                  <div className="rounded-2xl bg-[#0D1E1B]/95 border border-[#10B981]/50 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="space-y-2 flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                        <span className="font-extrabold text-[#10B981] tabular-nums">
+                          {allDone
+                            ? `ГОТОВО ${totalSteps} / ${totalSteps}`
+                            : `СЕЙЧАС: ШАГ ${spotStep.number} / ${totalSteps}`}
+                        </span>
+                        <span className="text-slate-500" aria-hidden="true">·</span>
+                        <span className="text-slate-300 tabular-nums">
+                          Выполнено {roadmapDoneCount} из {totalSteps} ({pct}%)
+                        </span>
+                      </div>
+                      <h3 className="text-sm sm:text-base font-extrabold text-white leading-snug">
+                        {allDone ? 'Все шаги подготовки к матчу выполнены!' : spotStep.title}
+                      </h3>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {allDone
+                          ? 'ПК готов к игре. Нажмите «Запустить CS2» или скачайте Windows .EXE.'
+                          : spotStep.whatToDo}
+                      </p>
+                      <div className="h-1.5 w-full rounded-full bg-[#132A24] overflow-hidden">
+                        <div
+                          className="h-full bg-[#10B981] transition-all duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => {
+                          if (allDone) handleLaunchCS2AndExit();
+                          else {
+                            setRoadmapActiveStepIndex(firstPendingStepIdx);
+                            handleExecuteRoadmapAction(spotStep.actionKey, spotStep.id);
+                          }
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-slate-950 text-xs font-extrabold cursor-pointer transition-colors"
+                      >
+                        {allDone ? 'Запустить CS2' : spotStep.actionButtonText}
+                      </button>
+
+                      {!allDone && (
+                        <button
+                          onClick={() => handleSkipRoadmapStep(spotStep.id)}
+                          className="px-3 py-2 rounded-xl bg-[#162235] hover:bg-[#1E3A5F] text-blue-200 border border-blue-500/40 text-xs font-semibold cursor-pointer transition-colors"
+                        >
+                          Дальше
+                        </button>
+                      )}
+
+                      <button
+                        onClick={() => setActiveNav('roadmap')}
+                        className="px-3.5 py-2 rounded-xl bg-[#0B0F19] hover:bg-white/10 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Compass className="w-3.5 h-3.5" />
+                        <span>Все {totalSteps} шагов</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Interactive V/F Curve & Live FPS/Temp Monitoring */}
               <BoostLabChartsCard
                 vfCurve={vfCurve}
@@ -1238,6 +1528,21 @@ jobs:
                 </button>
               </div>
             </div>
+          )}
+
+          {activeNav === 'roadmap' && (
+            <MatchRoadmapPanel
+              liveContext={roadmapContext}
+              manualDoneIds={roadmapManualDone}
+              skippedIds={roadmapSkipped}
+              activeStepIndex={roadmapActiveStepIndex}
+              onSelectStepIndex={setRoadmapActiveStepIndex}
+              onToggleManualDone={handleToggleRoadmapDone}
+              onSkipStep={handleSkipRoadmapStep}
+              onResetAll={handleResetRoadmap}
+              onExecuteStepAction={handleExecuteRoadmapAction}
+              onOpenSection={setActiveNav}
+            />
           )}
 
           {activeNav === 'games' && (

@@ -15,10 +15,12 @@ import {
   Laptop,
   ChevronDown,
   X,
+  Compass,
 } from 'lucide-react';
 
 export type SidebarNavKey =
   | 'overview'
+  | 'roadmap'
   | 'games'
   | 'cs2'
   | 'network'
@@ -38,6 +40,7 @@ interface SidebarProps {
   onOpenSettings: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  roadmapProgressLabel?: string;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -52,6 +55,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSettings,
   mobileOpen,
   onCloseMobile,
+  roadmapProgressLabel,
 }) => {
   const selectedPc = boundPcs.find((p) => p.id === selectedPcId) || boundPcs[0];
 
@@ -72,6 +76,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       idleClass: 'bg-[#0F1A30]/90 text-blue-200 border-[#1D4ED8]/50 hover:border-blue-400/70',
       activeClass: 'bg-[#1E40AF] text-white border-[#60A5FA] shadow-md shadow-blue-950/60',
       iconIdleClass: 'text-[#60A5FA]',
+    },
+    {
+      key: 'roadmap',
+      label: 'Шаги перед матчем',
+      icon: Compass,
+      badge: roadmapProgressLabel || '14',
+      idleClass: 'bg-[#0D241C]/90 text-emerald-200 border-[#10B981]/50 hover:border-emerald-400/75',
+      activeClass: 'bg-[#047857] text-white border-[#34D399] shadow-md shadow-emerald-950/60',
+      iconIdleClass: 'text-[#34D399]',
     },
     {
       key: 'games',

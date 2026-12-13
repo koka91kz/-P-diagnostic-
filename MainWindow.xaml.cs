@@ -52,6 +52,18 @@ namespace CS2CompReady
         private MenuStyle _activeMenuStyle = AppearanceService.Current.MenuStyle;
 
         private readonly BoostLabProfileService _boostProfileService = new();
+        private readonly PreMatchRoadmapService _roadmapService = new();
+        private PreMatchRoadmapStore _roadmapStore = new();
+        private int _roadmapActiveIndex;
+        private bool _roadmapFilterPendingOnly;
+        private bool _roadmapRestoreCreated;
+        private bool _roadmapDriversChecked;
+        private bool _roadmapSteamDiscordApplied;
+        private bool _roadmapNetTweaksApplied;
+        private bool _roadmapAutoexecSaved;
+        private bool _roadmapSteamLaunchApplied;
+        private bool _roadmapPreMatchCleaned;
+
         private BoostLabProfileStore _boostProfileStore = new();
         private List<BoostLabProfile> _boostProfiles = new();
         private BoostLabProfile _activeBoostProfile = BoostLabProfileService.CreateDefaultPresets()[0];
@@ -73,12 +85,13 @@ namespace CS2CompReady
             InitializeComponent();
             InitializeResponsiveWindowBounds();
 
-            foreach (var sv in new[] { SidebarScrollViewer, ViewHub2x2, PanelAllGames, PanelCs2Faceit, PanelNetworkPing, PanelPcOptimize })
+            foreach (var sv in new[] { SidebarScrollViewer, ViewHub2x2, PanelAllGames, PanelCs2Faceit, PanelNetworkPing, PanelPcOptimize, PanelRoadmap })
             {
                 sv.RequestBringIntoView += (_, ev) => ev.Handled = true;
             }
 
             InitializeBoostLabWidgets();
+            InitializeRoadmap();
             ApplyAppearanceSettings(AppearanceService.Current);
             try
             {
@@ -376,8 +389,9 @@ namespace CS2CompReady
             PanelCs2Faceit.Visibility = section == 2 ? Visibility.Visible : Visibility.Collapsed;
             PanelNetworkPing.Visibility = section == 3 ? Visibility.Visible : Visibility.Collapsed;
             PanelPcOptimize.Visibility = section == 4 ? Visibility.Visible : Visibility.Collapsed;
+            PanelRoadmap.Visibility = section == 5 ? Visibility.Visible : Visibility.Collapsed;
 
-            foreach (var sv in new[] { ViewHub2x2, PanelAllGames, PanelCs2Faceit, PanelNetworkPing, PanelPcOptimize })
+            foreach (var sv in new[] { ViewHub2x2, PanelAllGames, PanelCs2Faceit, PanelNetworkPing, PanelPcOptimize, PanelRoadmap })
             {
                 sv.ScrollToHorizontalOffset(0);
                 sv.ScrollToVerticalOffset(0);
@@ -389,6 +403,9 @@ namespace CS2CompReady
                 (BtnBackToGrid, TopNavBackToGrid, section == 0,
                     Color.FromRgb(0x1E, 0x40, 0xAF), Color.FromRgb(0x60, 0xA5, 0xFA),
                     Color.FromRgb(0x0F, 0x1A, 0x30), Color.FromRgb(0x1D, 0x4E, 0xD8), Color.FromRgb(0x93, 0xC5, 0xFD)),
+                (NavTabRoadmap, TopNavRoadmap, section == 5,
+                    Color.FromRgb(0x04, 0x78, 0x57), Color.FromRgb(0x34, 0xD3, 0x99),
+                    Color.FromRgb(0x0D, 0x24, 0x1C), Color.FromRgb(0x10, 0xB9, 0x81), Color.FromRgb(0x34, 0xD3, 0x99)),
                 (NavTabGames, TopNavGames, section == 1,
                     Color.FromRgb(0x45, 0x26, 0x06), Color.FromRgb(0xFB, 0xBF, 0x24),
                     Color.FromRgb(0x1E, 0x17, 0x0A), Color.FromRgb(0xB4, 0x53, 0x09), Color.FromRgb(0xFC, 0xD3, 0x4D)),
@@ -417,6 +434,10 @@ namespace CS2CompReady
                     if (_isVfTabActive) DrawVfCurveCanvas();
                     else DrawFpsTempChartCanvas();
                 }
+                else if (section == 5)
+                {
+                    RefreshRoadmapUi();
+                }
             }));
         }
 
@@ -434,6 +455,7 @@ namespace CS2CompReady
         private void NavTabCs2_Click(object sender, RoutedEventArgs e) => SwitchSection(2);
         private void NavTabNet_Click(object sender, RoutedEventArgs e) => SwitchSection(3);
         private void NavTabPc_Click(object sender, RoutedEventArgs e) => SwitchSection(4);
+        private void NavTabRoadmap_Click(object sender, RoutedEventArgs e) => SwitchSection(5);
         private void BtnOpenPcPanelDirect_Click(object sender, RoutedEventArgs e) => SwitchSection(4);
 
         private void BtnAppearanceSettings_Click(object sender, RoutedEventArgs e)
@@ -496,6 +518,7 @@ namespace CS2CompReady
                 TxtSidebarSectionsHeader.Visibility = Visibility.Collapsed;
 
                 SetCompactSidebarButton(BtnBackToGrid, TxtNavBackToGrid, "📊\nОбзор", true);
+                SetCompactSidebarButton(NavTabRoadmap, TxtNavTabRoadmap, "🧭\nШаги", true);
                 SetCompactSidebarButton(NavTabGames, TxtNavTabGames, "🎮\nИгры", true);
                 SetCompactSidebarButton(NavTabCs2, TxtNavTabCs2, "🎯\nCS2", true);
                 SetCompactSidebarButton(NavTabNet, TxtNavTabNet, "🌐\nСеть", true);
@@ -541,6 +564,7 @@ namespace CS2CompReady
                 TxtSidebarSectionsHeader.Visibility = Visibility.Visible;
 
                 SetCompactSidebarButton(BtnBackToGrid, TxtNavBackToGrid, "📊  Обзор BoostLab (Все карточки)", false);
+                SetCompactSidebarButton(NavTabRoadmap, TxtNavTabRoadmap, "🧭  Шаги перед матчем", false);
                 SetCompactSidebarButton(NavTabGames, TxtNavTabGames, "🎮  1. Буст всех игр", false);
                 SetCompactSidebarButton(NavTabCs2, TxtNavTabCs2, "🎯  2. Буст CS2 и FACEIT", false);
                 SetCompactSidebarButton(NavTabNet, TxtNavTabNet, "🌐  3. Буст сети и пинга", false);
@@ -552,6 +576,7 @@ namespace CS2CompReady
 
             SidebarScrollViewer.ScrollToHorizontalOffset(0);
             SidebarScrollViewer.ScrollToVerticalOffset(0);
+            RefreshRoadmapUi();
             SwitchSection(_activeSection);
         }
 
@@ -642,6 +667,8 @@ namespace CS2CompReady
             AppendLog("[Priority] Перевод фоновых процессов Steam/Discord в низкий приоритет для максимума ресурсов играм...");
             var res = await Task.Run(() => new SteamDiscordPriorityService().ApplyGamePriorityOptimizations(true, true, true, true, false));
             foreach (var l in res) AppendLog($"  ✓ {l}");
+            _roadmapSteamDiscordApplied = true;
+            RefreshRoadmapUi();
             MessageBox.Show(
                 "Приоритет игр над Steam и Discord настроен!\n\n• " + string.Join("\n• ", res),
                 "Приоритет над Steam и Discord",
@@ -852,6 +879,8 @@ namespace CS2CompReady
             try
             {
                 string savedPath = _cs2ConfigService.SaveAutoexecWithBackup(targetDir, TxtAutoexecEditor.Text);
+                _roadmapAutoexecSaved = true;
+                RefreshRoadmapUi();
                 AppendLog($"[autoexec.cfg] Файл сохранён (с резервной копией в Backups): {savedPath}");
                 MessageBox.Show($"Конфиг autoexec.cfg успешно сохранён:\n{savedPath}\n\nПредыдущая копия (если была) сохранена в {AppInstallService.BackupsDir}.",
                     "autoexec.cfg сохранён", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -904,6 +933,8 @@ namespace CS2CompReady
             string opts = Cs2ConfigService.SanitizeLaunchOptions(TxtSteamLaunchPreview.Text.Trim());
             var (updated, logs) = new AdaptiveProfileService().ApplyCs2LaunchOptionsToSteam(opts);
             foreach (var l in logs) AppendLog(l);
+            _roadmapSteamLaunchApplied = true;
+            RefreshRoadmapUi();
             try { Clipboard.SetText(opts); } catch { }
             MessageBox.Show(
                 updated > 0
@@ -961,7 +992,10 @@ namespace CS2CompReady
                 });
 
                 foreach (var l in logs) AppendLog(l);
+                _roadmapAutoexecSaved = true;
+                _roadmapSteamLaunchApplied = true;
                 LoadCs2EditorDefaults();
+                RefreshRoadmapUi();
 
                 SetButtonText(BtnBoostCs2Direct, "✓ Запуск Counter-Strike 2...");
                 _optService.LaunchSteamAppNonElevated("730", msg => AppendLog($"[Smart Auto-Boost] {msg}"));
@@ -1151,6 +1185,7 @@ namespace CS2CompReady
 
             var logs = await Task.Run(() => _optService.ApplySelectedNetworkTweaks(nagle, nicPower, flush, qos));
             foreach (var l in logs) AppendLog(l);
+            _roadmapNetTweaksApplied = true;
 
             await RunNetworkTestAsync(saveAsBeforeIfNull: false);
             _lastSpecs = await _diagService.GetHardwareSpecsAsync();
@@ -1200,6 +1235,7 @@ namespace CS2CompReady
 
             double freeBefore = _lastSpecs?.RamFreeGb ?? 0;
             var res = await Task.Run(() => _optService.RunPreMatchCleaner());
+            _roadmapPreMatchCleaned = true;
 
             _lastSpecs = await _diagService.GetHardwareSpecsAsync();
             ApplySpecsToUi(_lastSpecs);
@@ -1277,9 +1313,11 @@ namespace CS2CompReady
             });
 
             AppendLog("  " + rpResult.Message);
+            _roadmapRestoreCreated = true;
             TxtFullOptStepStatus.Text = rpResult.Created
                 ? "✓ Точка восстановления и бэкап реестра успешно созданы."
                 : "ℹ Точка восстановления пропущена, бэкап реестра сохранён в Backups\\restore.reg.";
+            RefreshRoadmapUi();
 
             if (BtnCreateRestorePoint != null) BtnCreateRestorePoint.IsEnabled = true;
             if (BtnExecuteOptimization != null) BtnExecuteOptimization.IsEnabled = true;
@@ -1589,6 +1627,7 @@ namespace CS2CompReady
             TxtHubSubSummary.Text = predicted > score
                 ? $"Индекс готовности к CS2: {score}% (после полной оптимизации станет {predicted}%). Выберите нужный раздел ниже."
                 : $"Индекс готовности к CS2: {score}% · Система настроена оптимально.";
+            RefreshRoadmapUi();
         }
 
         // =========================================================================
@@ -1657,6 +1696,7 @@ namespace CS2CompReady
 
         private void BtnAllDrivers_Click(object sender, RoutedEventArgs e)
         {
+            _roadmapDriversChecked = true;
             var win = new DriverCenterWindow(_driverService, _lastDevices, msg => AppendLog(msg), async () =>
             {
                 _lastSpecs = await _diagService.GetHardwareSpecsAsync();
@@ -1665,6 +1705,7 @@ namespace CS2CompReady
                 UpdateReadinessDisplay();
             }) { Owner = this };
             win.ShowDialog();
+            RefreshRoadmapUi();
         }
 
         private void BtnMouseTest_Click(object sender, RoutedEventArgs e)
@@ -1707,14 +1748,18 @@ namespace CS2CompReady
 
         private void BtnOpenDevicesUpdatesCenter_Click(object sender, RoutedEventArgs e)
         {
+            _roadmapDriversChecked = true;
             var win = new DevicesAndUpdatesWindow(_lastSpecs, msg => AppendLog(msg)) { Owner = this };
             win.ShowDialog();
+            RefreshRoadmapUi();
         }
 
         private void BtnPeripherals_Click(object sender, RoutedEventArgs e)
         {
+            _roadmapDriversChecked = true;
             var win = new DevicesAndUpdatesWindow(_lastSpecs, msg => AppendLog(msg)) { Owner = this };
             win.ShowDialog();
+            RefreshRoadmapUi();
         }
 
         private void UpdateToggleDriversButtonLabel()
@@ -2650,7 +2695,7 @@ namespace CS2CompReady
                 TelemetryTilesGrid.Columns = contentWidth < 800.0 ? 2 : 4;
 
             var horizScrollMode = contentWidth < 530.0 ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
-            foreach (var sv in new[] { ViewHub2x2, PanelAllGames, PanelCs2Faceit, PanelNetworkPing, PanelPcOptimize })
+            foreach (var sv in new[] { ViewHub2x2, PanelAllGames, PanelCs2Faceit, PanelNetworkPing, PanelPcOptimize, PanelRoadmap })
             {
                 if (sv != null) sv.HorizontalScrollBarVisibility = horizScrollMode;
             }
@@ -2685,12 +2730,464 @@ namespace CS2CompReady
             TxtHubSystemSummary.MaxWidth = summaryWrap;
             TxtHubSubSummary.MaxWidth = summaryWrap;
             TxtFansAndTempsSummary.MaxWidth = Math.Max(260.0, contentWidth - 230.0);
+            if (TxtHubStepTitle != null) TxtHubStepTitle.MaxWidth = Math.Max(240.0, contentWidth - 380.0);
+            if (TxtHubStepHint != null) TxtHubStepHint.MaxWidth = Math.Max(240.0, contentWidth - 380.0);
 
             if (_activeSection == 0)
             {
                 if (_isVfTabActive) DrawVfCurveCanvas();
                 else DrawFpsTempChartCanvas();
             }
+        }
+
+        // =========================================================================
+        // ПОШАГОВАЯ ПОДГОТОВКА К МАТЧУ (14 ШАГОВ)
+        // =========================================================================
+        private void InitializeRoadmap()
+        {
+            _roadmapStore = _roadmapService.LoadStore();
+            RefreshRoadmapUi();
+        }
+
+        private PreMatchLiveContext BuildRoadmapLiveContext()
+        {
+            bool hasBackupFile = _backupService.HasRestoreBackup();
+            bool hwOk = _lastSpecs != null && !string.IsNullOrWhiteSpace(_lastSpecs.Cpu);
+            bool faceitOk = _lastSpecs?.SecureBootEnabled == true && _lastSpecs?.TpmEnabled == true;
+            bool powerOk = _vfAppliedToSystem || (_lastSpecs != null &&
+                (_lastSpecs.ActivePowerSchemeName.Contains("Макс", StringComparison.OrdinalIgnoreCase) ||
+                 _lastSpecs.ActivePowerSchemeName.Contains("Высок", StringComparison.OrdinalIgnoreCase) ||
+                 _lastSpecs.ActivePowerSchemeName.Contains("Ultimate", StringComparison.OrdinalIgnoreCase) ||
+                 _lastSpecs.ActivePowerSchemeName.Contains("High", StringComparison.OrdinalIgnoreCase)));
+            bool autoBoostOk = _autoBoostService.IsEnabled && _autoBoostService.AntiLagGuardEnabled;
+            bool dvrOff = _lastSpecs?.GameDvrEnabled == false;
+            bool pingDnsOk = _lastNetwork != null && _lastNetwork.SuccessfulProbes > 0 &&
+                !string.Equals(_lastSpecs?.CurrentDnsPreset, "Авто (DHCP)", StringComparison.OrdinalIgnoreCase);
+            bool mouseOk = _lastSpecs?.IsMouseAccelerationDisabled == true;
+
+            return new PreMatchLiveContext
+            {
+                RestorePointOrBackupDone = _roadmapRestoreCreated || hasBackupFile,
+                HardwareScanned = hwOk,
+                FaceitReady = faceitOk,
+                PowerProfileApplied = powerOk,
+                DriversChecked = _roadmapDriversChecked,
+                AutoBoostAndAntiLagOn = autoBoostOk,
+                GameDvrOff = dvrOff,
+                SteamDiscordDeprioritized = _roadmapSteamDiscordApplied,
+                PingBeforeAndDnsDone = pingDnsOk,
+                NetworkTweaksApplied = _roadmapNetTweaksApplied,
+                MouseAccelOff = mouseOk,
+                AutoexecSaved = _roadmapAutoexecSaved,
+                SteamLaunchApplied = _roadmapSteamLaunchApplied,
+                PreMatchCleaned = _roadmapPreMatchCleaned
+            };
+        }
+
+        private void RefreshRoadmapUi()
+        {
+            if (RoadmapStepsListPanel == null) return;
+
+            var steps = PreMatchRoadmapService.Steps;
+            var ctx = BuildRoadmapLiveContext();
+            var statuses = steps.Select(s => PreMatchRoadmapService.EvaluateStatus(s, _roadmapStore, ctx)).ToList();
+
+            int doneCount = statuses.Count(st => st == RoadmapStepStatus.Done);
+            int total = steps.Count;
+            int pct = total > 0 ? (int)Math.Round(doneCount * 100.0 / total) : 0;
+
+            if (_activeMenuStyle == MenuStyle.CompactSidebar)
+                TxtNavTabRoadmap.Text = $"🧭\n{doneCount}/{total}";
+            else
+                TxtNavTabRoadmap.Text = $"🧭  Шаги перед матчем ({doneCount}/{total})";
+
+            TopNavRoadmap.Content = $"🧭 Шаги к матчу ({doneCount}/{total})";
+
+            int spotlightIdx = _roadmapActiveIndex;
+            if (spotlightIdx < 0 || spotlightIdx >= total) spotlightIdx = 0;
+
+            int firstPendingIdx = statuses.FindIndex(st => st == RoadmapStepStatus.Pending);
+            var hubStep = firstPendingIdx >= 0 ? steps[firstPendingIdx] : steps[^1];
+            bool allDone = firstPendingIdx < 0;
+
+            TxtHubStepBadge.Text = allDone
+                ? $"ГОТОВО {total} / {total} ✓"
+                : $"СЕЙЧАС: ШАГ {hubStep.Number} / {total}";
+            TxtHubStepProgress.Text = $"Выполнено {doneCount} из {total} ({pct}%)";
+            TxtHubStepTitle.Text = allDone
+                ? "Все шаги подготовки к матчу выполнены!"
+                : hubStep.Title;
+            TxtHubStepHint.Text = allDone
+                ? "ПК полностью готов. Нажмите «Запустить CS2 (В трей)» внизу окна и приятной игры!"
+                : hubStep.WhatToDo;
+            PrgHubRoadmap.Maximum = total;
+            PrgHubRoadmap.Value = doneCount;
+            BtnHubStepAction.Content = allDone ? "▶ Запустить CS2" : hubStep.ActionButtonText;
+            BtnHubStepNext.Visibility = allDone ? Visibility.Collapsed : Visibility.Visible;
+
+            TxtRoadmapCountSummary.Text = $"Выполнено: {doneCount} из {total} ({pct}%)";
+            PrgRoadmapTotal.Maximum = total;
+            PrgRoadmapTotal.Value = doneCount;
+
+            BtnRoadmapFilterAll.Background = new SolidColorBrush(!_roadmapFilterPendingOnly ? Color.FromRgb(0x1E, 0x40, 0xAF) : Color.FromRgb(0x13, 0x1B, 0x2E));
+            BtnRoadmapFilterAll.Foreground = new SolidColorBrush(!_roadmapFilterPendingOnly ? Colors.White : Color.FromRgb(0xCB, 0xD5, 0xE1));
+            BtnRoadmapFilterPending.Background = new SolidColorBrush(_roadmapFilterPendingOnly ? Color.FromRgb(0x1E, 0x40, 0xAF) : Color.FromRgb(0x13, 0x1B, 0x2E));
+            BtnRoadmapFilterPending.Foreground = new SolidColorBrush(_roadmapFilterPendingOnly ? Colors.White : Color.FromRgb(0xCB, 0xD5, 0xE1));
+
+            var activeStep = steps[spotlightIdx];
+            var activeStatus = statuses[spotlightIdx];
+
+            TxtRoadmapActiveBadge.Text = $"ШАГ {activeStep.Number} / {total}";
+            TxtRoadmapActivePhase.Text = activeStep.Phase;
+            TxtRoadmapActivePriority.Text = $"• {activeStep.PriorityLabel}";
+            TxtRoadmapActiveTitle.Text = activeStep.Title;
+            TxtRoadmapActiveWhy.Text = activeStep.WhyNeeded;
+            TxtRoadmapActiveWhatToDo.Text = activeStep.WhatToDo;
+            BtnRoadmapRunAction.Content = activeStep.ActionButtonText;
+            BtnRoadmapOpenSection.Content = $"Открыть: {activeStep.TargetSectionName} →";
+
+            if (activeStatus == RoadmapStepStatus.Done)
+            {
+                TxtRoadmapActiveStatus.Text = "✅ Выполнено";
+                TxtRoadmapActiveStatus.Foreground = new SolidColorBrush(Color.FromRgb(0x34, 0xD3, 0x99));
+                BadgeRoadmapActiveStatus.Background = new SolidColorBrush(Color.FromRgb(0x0D, 0x24, 0x1C));
+                BadgeRoadmapActiveStatus.BorderBrush = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+                BtnRoadmapToggleDone.Content = "↺ Снять отметку";
+            }
+            else if (activeStatus == RoadmapStepStatus.Skipped)
+            {
+                TxtRoadmapActiveStatus.Text = "⏭ Пропущено";
+                TxtRoadmapActiveStatus.Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+                BadgeRoadmapActiveStatus.Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x29, 0x3B));
+                BadgeRoadmapActiveStatus.BorderBrush = new SolidColorBrush(Color.FromRgb(0x47, 0x55, 0x69));
+                BtnRoadmapToggleDone.Content = "✓ Отметить готовым";
+            }
+            else
+            {
+                TxtRoadmapActiveStatus.Text = "⏳ Ожидает выполнения";
+                TxtRoadmapActiveStatus.Foreground = new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24));
+                BadgeRoadmapActiveStatus.Background = new SolidColorBrush(Color.FromRgb(0x25, 0x1F, 0x14));
+                BadgeRoadmapActiveStatus.BorderBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x06));
+                BtnRoadmapToggleDone.Content = "✓ Отметить готовым";
+            }
+
+            BtnRoadmapPrev.IsEnabled = spotlightIdx > 0;
+            BtnRoadmapNext.IsEnabled = spotlightIdx < total - 1;
+
+            RoadmapStepsListPanel.Children.Clear();
+            for (int i = 0; i < total; i++)
+            {
+                var step = steps[i];
+                var st = statuses[i];
+                if (_roadmapFilterPendingOnly && st == RoadmapStepStatus.Done) continue;
+
+                bool isSelected = i == spotlightIdx;
+                int capturedIdx = i;
+                string capturedAction = step.ActionKey;
+
+                var rowBorder = new Border
+                {
+                    CornerRadius = new CornerRadius(9),
+                    Padding = new Thickness(12, 9, 12, 9),
+                    Margin = new Thickness(0, 0, 0, 6),
+                    Cursor = Cursors.Hand,
+                    BorderThickness = new Thickness(isSelected ? 1.5 : 1),
+                    Background = new SolidColorBrush(isSelected
+                        ? Color.FromRgb(0x13, 0x25, 0x42)
+                        : st == RoadmapStepStatus.Done
+                            ? Color.FromRgb(0x0B, 0x18, 0x15)
+                            : Color.FromRgb(0x0B, 0x0F, 0x19)),
+                    BorderBrush = new SolidColorBrush(isSelected
+                        ? Color.FromRgb(0x3B, 0x82, 0xF6)
+                        : st == RoadmapStepStatus.Done
+                            ? Color.FromRgb(0x06, 0x5F, 0x46)
+                            : Color.FromRgb(0x1E, 0x29, 0x3B))
+                };
+
+                rowBorder.MouseLeftButtonUp += (_, _) =>
+                {
+                    _roadmapActiveIndex = capturedIdx;
+                    RefreshRoadmapUi();
+                };
+
+                var rowGrid = new Grid();
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var numBadge = new Border
+                {
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(8, 4, 8, 4),
+                    Margin = new Thickness(0, 0, 10, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Background = new SolidColorBrush(st == RoadmapStepStatus.Done
+                        ? Color.FromRgb(0x0D, 0x24, 0x1C)
+                        : isSelected ? Color.FromRgb(0x1E, 0x40, 0xAF) : Color.FromRgb(0x16, 0x22, 0x35))
+                };
+                numBadge.Child = new TextBlock
+                {
+                    Text = st == RoadmapStepStatus.Done ? $"✓ {step.Number}/{total}" : $"{step.Number}/{total}",
+                    Foreground = new SolidColorBrush(st == RoadmapStepStatus.Done ? Color.FromRgb(0x34, 0xD3, 0x99) : Colors.White),
+                    FontSize = 11,
+                    FontWeight = FontWeights.Bold
+                };
+                Grid.SetColumn(numBadge, 0);
+                rowGrid.Children.Add(numBadge);
+
+                var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+                textStack.Children.Add(new TextBlock
+                {
+                    Text = step.Title,
+                    Foreground = new SolidColorBrush(st == RoadmapStepStatus.Skipped ? Color.FromRgb(0x94, 0xA3, 0xB8) : Colors.White),
+                    FontSize = 12.5,
+                    FontWeight = isSelected ? FontWeights.Bold : FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap
+                });
+                textStack.Children.Add(new TextBlock
+                {
+                    Text = $"{step.Phase} • {step.PriorityLabel}",
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
+                    FontSize = 10.5,
+                    Margin = new Thickness(0, 2, 0, 0)
+                });
+                Grid.SetColumn(textStack, 1);
+                rowGrid.Children.Add(textStack);
+
+                var quickBtn = new Button
+                {
+                    Content = st == RoadmapStepStatus.Done ? "Повторить" : "▶ Сделать",
+                    Padding = new Thickness(11, 5, 11, 5),
+                    FontSize = 11,
+                    FontWeight = FontWeights.Bold,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Background = new SolidColorBrush(st == RoadmapStepStatus.Done ? Color.FromRgb(0x16, 0x22, 0x35) : Color.FromRgb(0x10, 0xB9, 0x81)),
+                    Foreground = new SolidColorBrush(st == RoadmapStepStatus.Done ? Color.FromRgb(0x93, 0xC5, 0xFD) : Color.FromRgb(0x04, 0x21, 0x17)),
+                    BorderThickness = new Thickness(0)
+                };
+                quickBtn.Click += async (_, args) =>
+                {
+                    args.Handled = true;
+                    _roadmapActiveIndex = capturedIdx;
+                    await ExecuteRoadmapStepActionAsync(capturedAction, steps[capturedIdx].Id);
+                };
+                Grid.SetColumn(quickBtn, 2);
+                rowGrid.Children.Add(quickBtn);
+
+                rowBorder.Child = rowGrid;
+                RoadmapStepsListPanel.Children.Add(rowBorder);
+            }
+        }
+
+        private async Task ExecuteRoadmapStepActionAsync(string actionKey, string stepId)
+        {
+            switch (actionKey)
+            {
+                case "create_restore":
+                    BtnCreateRestorePoint_Click(this, new RoutedEventArgs());
+                    return;
+
+                case "open_ai_audit":
+                    BtnAiAudit_Click(this, new RoutedEventArgs());
+                    break;
+
+                case "open_bios_guide":
+                    BtnBiosOptimizer_Click(this, new RoutedEventArgs());
+                    if (!_roadmapStore.ManualDoneIds.Contains(stepId))
+                    {
+                        _roadmapStore.ManualDoneIds.Add(stepId);
+                        _roadmapService.SaveStore(_roadmapStore);
+                    }
+                    break;
+
+                case "apply_power_vf":
+                    BtnApplyVfCurve_Click(this, new RoutedEventArgs());
+                    break;
+
+                case "open_drivers_center":
+                    _roadmapDriversChecked = true;
+                    BtnOpenDevicesUpdatesCenter_Click(this, new RoutedEventArgs());
+                    break;
+
+                case "enable_autoboost_antilag":
+                    _isSyncingUi = true;
+                    ChkAutoBoostWatcher.IsChecked = true;
+                    ChkAntiLagGuard.IsChecked = true;
+                    _isSyncingUi = false;
+                    _autoBoostService.SetEnabled(true);
+                    _autoBoostService.SetAntiLagGuardEnabled(true);
+                    RefreshGamesHubSummary();
+                    AppendLog("[Шаги] Авто-буст при запуске игр и Anti-Lag Guard включены.");
+                    break;
+
+                case "disable_gamedvr":
+                    await Task.Run(() => _optService.SetGameDvrEnabled(false));
+                    _lastSpecs = await _diagService.GetHardwareSpecsAsync();
+                    ApplySpecsToUi(_lastSpecs);
+                    AppendLog("[Шаги] GameDVR и фоновая запись отключены.");
+                    break;
+
+                case "apply_steam_discord_priority":
+                    BtnApplySteamDiscordPriority_Click(this, new RoutedEventArgs());
+                    return;
+
+                case "measure_and_dns":
+                    await RunNetworkTestAsync(saveAsBeforeIfNull: true, forceOverwriteBefore: _beforeNetwork == null);
+                    await SwitchDnsAsync("cloudflare");
+                    return;
+
+                case "apply_network_tweaks":
+                    BtnApplyNetworkTweaks_Click(this, new RoutedEventArgs());
+                    return;
+
+                case "disable_mouse_accel":
+                    await Task.Run(() => _optService.SetMouseAccelerationDisabled(true));
+                    _lastSpecs = await _diagService.GetHardwareSpecsAsync();
+                    ApplySpecsToUi(_lastSpecs);
+                    AppendLog("[Шаги] Акселерация мыши отключена (Raw Input 1:1).");
+                    break;
+
+                case "save_best_autoexec":
+                    _activeAutoexecPreset = "best_for_pc";
+                    TxtAutoexecEditor.Text = _cs2ConfigService.BuildBestForPcAutoexec(_lastSpecs, _lastNetwork);
+                    BtnSaveAutoexecDirect_Click(this, new RoutedEventArgs());
+                    return;
+
+                case "apply_steam_launch":
+                    BtnApplySteamLaunch_Click(this, new RoutedEventArgs());
+                    return;
+
+                case "run_prematch_clean":
+                    await RunPreMatchCleanAsync(showDialog: true);
+                    return;
+
+                case "launch_cs2":
+                    BtnLaunchCS2AndExit_Click(this, new RoutedEventArgs());
+                    return;
+            }
+
+            UpdateReadinessDisplay();
+            RefreshRoadmapUi();
+        }
+
+        private async void BtnHubStepAction_Click(object sender, RoutedEventArgs e)
+        {
+            var steps = PreMatchRoadmapService.Steps;
+            var ctx = BuildRoadmapLiveContext();
+            var statuses = steps.Select(s => PreMatchRoadmapService.EvaluateStatus(s, _roadmapStore, ctx)).ToList();
+            int firstPendingIdx = statuses.FindIndex(st => st == RoadmapStepStatus.Pending);
+
+            if (firstPendingIdx < 0)
+            {
+                BtnLaunchCS2AndExit_Click(this, new RoutedEventArgs());
+                return;
+            }
+
+            _roadmapActiveIndex = firstPendingIdx;
+            await ExecuteRoadmapStepActionAsync(steps[firstPendingIdx].ActionKey, steps[firstPendingIdx].Id);
+        }
+
+        private void BtnHubStepNext_Click(object sender, RoutedEventArgs e)
+        {
+            var steps = PreMatchRoadmapService.Steps;
+            var ctx = BuildRoadmapLiveContext();
+            var statuses = steps.Select(s => PreMatchRoadmapService.EvaluateStatus(s, _roadmapStore, ctx)).ToList();
+            int firstPendingIdx = statuses.FindIndex(st => st == RoadmapStepStatus.Pending);
+            if (firstPendingIdx >= 0)
+            {
+                var step = steps[firstPendingIdx];
+                if (!_roadmapStore.SkippedIds.Contains(step.Id))
+                    _roadmapStore.SkippedIds.Add(step.Id);
+                _roadmapService.SaveStore(_roadmapStore);
+                _roadmapActiveIndex = Math.Min(steps.Count - 1, firstPendingIdx + 1);
+            }
+            RefreshRoadmapUi();
+        }
+
+        private async void BtnRoadmapRunAction_Click(object sender, RoutedEventArgs e)
+        {
+            var steps = PreMatchRoadmapService.Steps;
+            var step = steps[Math.Clamp(_roadmapActiveIndex, 0, steps.Count - 1)];
+            await ExecuteRoadmapStepActionAsync(step.ActionKey, step.Id);
+        }
+
+        private void BtnRoadmapOpenSection_Click(object sender, RoutedEventArgs e)
+        {
+            var steps = PreMatchRoadmapService.Steps;
+            var step = steps[Math.Clamp(_roadmapActiveIndex, 0, steps.Count - 1)];
+            SwitchSection(step.TargetSection);
+        }
+
+        private void BtnRoadmapToggleDone_Click(object sender, RoutedEventArgs e)
+        {
+            var steps = PreMatchRoadmapService.Steps;
+            var step = steps[Math.Clamp(_roadmapActiveIndex, 0, steps.Count - 1)];
+            var ctx = BuildRoadmapLiveContext();
+            var curStatus = PreMatchRoadmapService.EvaluateStatus(step, _roadmapStore, ctx);
+
+            if (curStatus == RoadmapStepStatus.Done)
+            {
+                _roadmapStore.ManualDoneIds.RemoveAll(id => id == step.Id);
+                _roadmapStore.SkippedIds.RemoveAll(id => id == step.Id);
+            }
+            else
+            {
+                _roadmapStore.SkippedIds.RemoveAll(id => id == step.Id);
+                if (!_roadmapStore.ManualDoneIds.Contains(step.Id))
+                    _roadmapStore.ManualDoneIds.Add(step.Id);
+                if (_roadmapActiveIndex < steps.Count - 1)
+                    _roadmapActiveIndex++;
+            }
+
+            _roadmapService.SaveStore(_roadmapStore);
+            RefreshRoadmapUi();
+        }
+
+        private void BtnRoadmapSkip_Click(object sender, RoutedEventArgs e)
+        {
+            var steps = PreMatchRoadmapService.Steps;
+            var step = steps[Math.Clamp(_roadmapActiveIndex, 0, steps.Count - 1)];
+            _roadmapStore.ManualDoneIds.RemoveAll(id => id == step.Id);
+            if (!_roadmapStore.SkippedIds.Contains(step.Id))
+                _roadmapStore.SkippedIds.Add(step.Id);
+            _roadmapService.SaveStore(_roadmapStore);
+            if (_roadmapActiveIndex < steps.Count - 1)
+                _roadmapActiveIndex++;
+            RefreshRoadmapUi();
+        }
+
+        private void BtnRoadmapPrev_Click(object sender, RoutedEventArgs e)
+        {
+            if (_roadmapActiveIndex > 0) _roadmapActiveIndex--;
+            RefreshRoadmapUi();
+        }
+
+        private void BtnRoadmapNext_Click(object sender, RoutedEventArgs e)
+        {
+            if (_roadmapActiveIndex < PreMatchRoadmapService.Steps.Count - 1) _roadmapActiveIndex++;
+            RefreshRoadmapUi();
+        }
+
+        private void BtnRoadmapFilterAll_Click(object sender, RoutedEventArgs e)
+        {
+            _roadmapFilterPendingOnly = false;
+            RefreshRoadmapUi();
+        }
+
+        private void BtnRoadmapFilterPending_Click(object sender, RoutedEventArgs e)
+        {
+            _roadmapFilterPendingOnly = true;
+            RefreshRoadmapUi();
+        }
+
+        private void BtnRoadmapReset_Click(object sender, RoutedEventArgs e)
+        {
+            _roadmapStore.ManualDoneIds.Clear();
+            _roadmapStore.SkippedIds.Clear();
+            _roadmapService.SaveStore(_roadmapStore);
+            _roadmapActiveIndex = 0;
+            RefreshRoadmapUi();
+            AppendLog("[Шаги] Отметки прогресса подготовки к матчу сброшены.");
         }
 
         private void MainWindow_StateChanged(object? sender, EventArgs e)

@@ -77,6 +77,7 @@
                 </Grid.ColumnDefinitions>
                 <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="TopNavBackToGrid" Click="BtnBackToGrid_Click" Content="📊 Обзор BoostLab" Background="#1E40AF" Foreground="White" BorderBrush="#60A5FA" BorderThickness="1" Padding="11,6" Margin="0,2,6,2" FontSize="11.5" FontWeight="Bold"/>
+                    <Button x:Name="TopNavRoadmap" Click="NavTabRoadmap_Click" Content="🧭 Шаги к матчу (0/14)" Background="#0D241C" Foreground="#34D399" BorderBrush="#10B981" BorderThickness="1" Padding="11,6" Margin="0,2,6,2" FontSize="11.5" FontWeight="Bold"/>
                     <Button x:Name="TopNavGames" Click="NavTabGames_Click" Content="🎮 1. Буст игр" Background="#1E170A" Foreground="#FCD34D" BorderBrush="#B45309" BorderThickness="1" Padding="11,6" Margin="0,2,6,2" FontSize="11.5" FontWeight="SemiBold"/>
                     <Button x:Name="TopNavCs2" Click="NavTabCs2_Click" Content="🎯 2. CS2 и FACEIT" Background="#220F14" Foreground="#FCA5A5" BorderBrush="#B91C1C" BorderThickness="1" Padding="11,6" Margin="0,2,6,2" FontSize="11.5" FontWeight="SemiBold"/>
                     <Button x:Name="TopNavNet" Click="NavTabNet_Click" Content="🌐 3. Сеть и пинг" Background="#0A1E26" Foreground="#67E8F9" BorderBrush="#0E7490" BorderThickness="1" Padding="11,6" Margin="0,2,6,2" FontSize="11.5" FontWeight="SemiBold"/>
@@ -175,6 +176,9 @@
                             <Button x:Name="BtnBackToGrid" Click="BtnBackToGrid_Click" ToolTip="Обзор BoostLab (Все карточки)" Background="#1E40AF" Foreground="White" BorderBrush="#60A5FA" BorderThickness="1" Padding="12,10" Margin="0,0,0,6" FontSize="12" FontWeight="Bold" HorizontalContentAlignment="Stretch">
                                 <TextBlock x:Name="TxtNavBackToGrid" Text="📊  Обзор BoostLab (Все карточки)" TextWrapping="Wrap"/>
                             </Button>
+                            <Button x:Name="NavTabRoadmap" Click="NavTabRoadmap_Click" ToolTip="Пошаговая подготовка к матчу (14 шагов)" Background="#0D241C" Foreground="#34D399" BorderBrush="#10B981" BorderThickness="1" Padding="12,10" Margin="0,0,0,6" FontSize="12" FontWeight="Bold" HorizontalContentAlignment="Stretch">
+                                <TextBlock x:Name="TxtNavTabRoadmap" Text="🧭  Шаги перед матчем (0/14)" TextWrapping="Wrap"/>
+                            </Button>
                             <Button x:Name="NavTabGames" Click="NavTabGames_Click" ToolTip="1. Буст всех игр" Background="#1E170A" Foreground="#FCD34D" BorderBrush="#B45309" BorderThickness="1" Padding="12,10" Margin="0,0,0,6" FontSize="12" FontWeight="SemiBold" HorizontalContentAlignment="Stretch">
                                 <TextBlock x:Name="TxtNavTabGames" Text="🎮  1. Буст всех игр" TextWrapping="Wrap"/>
                             </Button>
@@ -218,6 +222,7 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
                         <!-- Компактная строка системного статуса над виджетами -->
@@ -229,7 +234,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock x:Name="TxtHubSystemSummary" Text="Определение железа, BIOS, FACEIT и пинга..." Foreground="{DynamicResource TextPrimary}" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="TxtHubSubSummary" Text="Выберите цветной раздел слева или нажмите на карточку с таким же цветом" Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="TxtHubSubSummary" Text="Выберите цветной раздел слева или идите по шагам подготовки к матчу ниже" Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                                 <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
                                     <Button Click="BtnOpenPcPanelDirect_Click" Content="⚡ Полная оптимизация ПК" Background="#6D28D9" Foreground="White" BorderBrush="#A78BFA" BorderThickness="1" Padding="12,7" FontWeight="Bold" FontSize="11.5" Margin="0,2,8,2"/>
@@ -238,8 +243,32 @@
                             </Grid>
                         </Border>
 
+                        <!-- ПОШАГОВЫЙ ГИД НА ГЛАВНОМ ЭКРАНЕ (СЕЙЧАС: ШАГ X / 14) -->
+                        <Border x:Name="HubRoadmapBanner" Grid.Row="1" Background="#0D1E1B" BorderBrush="#10B981" BorderThickness="1.2" CornerRadius="12" Padding="14,11" Margin="0,0,0,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <TextBlock x:Name="TxtHubStepBadge" Text="ШАГ 1 / 14" Foreground="#10B981" FontSize="11.5" FontWeight="Bold" Margin="0,0,10,0"/>
+                                        <TextBlock x:Name="TxtHubStepProgress" Text="Готово 0 из 14" Foreground="#94A3B8" FontSize="11" FontWeight="SemiBold"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="TxtHubStepTitle" Text="Создать точку восстановления Windows и бэкап реестра" Foreground="#FFFFFF" FontSize="13.5" FontWeight="Bold" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="TxtHubStepHint" Text="Защищает систему перед любыми настройками — можно откатить в 1 клик." Foreground="#CBD5E1" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,6"/>
+                                    <ProgressBar x:Name="PrgHubRoadmap" Height="5" Minimum="0" Maximum="14" Value="0" Background="#132A24" Foreground="#10B981" BorderThickness="0"/>
+                                </StackPanel>
+                                <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                    <Button x:Name="BtnHubStepAction" Click="BtnHubStepAction_Click" Content="▶ Выполнить шаг" Background="#10B981" Foreground="#042117" BorderThickness="0" Padding="12,7" FontSize="11.5" FontWeight="Bold" Margin="0,2,6,2"/>
+                                    <Button x:Name="BtnHubStepNext" Click="BtnHubStepNext_Click" Content="Дальше →" Background="#162235" Foreground="#93C5FD" BorderBrush="#2563EB" BorderThickness="1" Padding="10,7" FontSize="11.5" FontWeight="SemiBold" Margin="0,2,6,2"/>
+                                    <Button x:Name="BtnHubOpenRoadmap" Click="NavTabRoadmap_Click" Content="🧭 Все 14 шагов" Background="#0B0F19" Foreground="#34D399" BorderBrush="#059669" BorderThickness="1" Padding="10,7" FontSize="11.5" FontWeight="Bold" Margin="0,2,0,2"/>
+                                </WrapPanel>
+                            </Grid>
+                        </Border>
+
                         <!-- ПАНЕЛЬ ПРОФИЛЕЙ BOOSTLAB (Киберспорт / Игровой +OC / Тихий режим / + Сохранить) -->
-                        <Border Grid.Row="1" Background="{DynamicResource SurfaceDark}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="12,9" Margin="0,0,0,10">
+                        <Border Grid.Row="2" Background="{DynamicResource SurfaceDark}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="12,9" Margin="0,0,0,10">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -258,7 +287,7 @@
                         </Border>
 
                         <!-- 4 КАРТОЧКИ ЖИВОЙ ТЕЛЕМЕТРИИ ПК -->
-                        <UniformGrid x:Name="TelemetryTilesGrid" Grid.Row="2" Columns="4" Margin="0,0,0,12">
+                        <UniformGrid x:Name="TelemetryTilesGrid" Grid.Row="3" Columns="4" Margin="0,0,0,12">
                             <!-- 1. GPU / CPU Темп. -->
                             <Border Background="{DynamicResource SurfaceDark}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="13,11" Margin="0,0,8,4">
                                 <Grid>
@@ -366,7 +395,7 @@
                         </UniformGrid>
 
                         <!-- СЕТКА 2x2 БЫСТРОГО ДОСТУПА -->
-                        <Grid Grid.Row="3">
+                        <Grid Grid.Row="4">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" MinHeight="170"/>
                                 <RowDefinition Height="12"/>
@@ -508,7 +537,7 @@
                         </Grid>
 
                         <!-- ИНТЕРАКТИВНАЯ ПАНЕЛЬ V/F КРИВОЙ И МОНИТОРИНГА FPS / ТЕМПЕРАТУР -->
-                        <Border Grid.Row="4" Background="{DynamicResource SurfaceDark}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,12,0,0">
+                        <Border Grid.Row="5" Background="{DynamicResource SurfaceDark}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,12,0,0">
                             <StackPanel>
                                 <Grid Margin="0,0,0,12">
                                     <Grid.ColumnDefinitions>
@@ -609,7 +638,7 @@
                         </Border>
 
                         <!-- ПАНЕЛЬ СНИЗУ ПОД РАЗДЕЛАМИ: ТЕМПЕРАТУРЫ ДАТЧИКОВ И СКОРОСТЬ ВЕНТИЛЯТОРОВ -->
-                        <Border Grid.Row="5" Background="{DynamicResource SurfaceDark}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,12,0,0">
+                        <Border Grid.Row="6" Background="{DynamicResource SurfaceDark}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,12,0,0">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -1196,6 +1225,103 @@
                     </Border>
                 </StackPanel>
             </ScrollViewer>
+
+                <!-- VIEW 5: ПОШАГОВАЯ ПОДГОТОВКА К МАТЧУ (14 ШАГОВ) -->
+                <ScrollViewer x:Name="PanelRoadmap" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,4,4">
+                        <!-- Верхняя панель прогресса -->
+                        <Border Background="{DynamicResource SurfaceDark}" BorderBrush="#10B981" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,12">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                        <TextBlock Text="ПОШАГОВАЯ ПОДГОТОВКА К МАТЧУ И ЗАПУСКУ ИГРЫ" Foreground="#34D399" FontSize="14" FontWeight="Bold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Идите строго по шагам с 1 по 14: программа сама подскажет, что поставить, что отключить и куда нажать." Foreground="{DynamicResource TextMuted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                    <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                        <TextBlock x:Name="TxtRoadmapCountSummary" Text="Выполнено: 0 из 14 (0%)" Foreground="#10B981" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <Button x:Name="BtnRoadmapFilterAll" Click="BtnRoadmapFilterAll_Click" Content="Все 14 шагов" Background="#1E40AF" Foreground="White" BorderBrush="#60A5FA" BorderThickness="1" Padding="10,5" FontSize="11" FontWeight="Bold" Margin="0,2,5,2"/>
+                                        <Button x:Name="BtnRoadmapFilterPending" Click="BtnRoadmapFilterPending_Click" Content="Только оставшиеся" Background="#131B2E" Foreground="#CBD5E1" BorderBrush="#334155" BorderThickness="1" Padding="10,5" FontSize="11" FontWeight="SemiBold" Margin="0,2,5,2"/>
+                                        <Button x:Name="BtnRoadmapReset" Click="BtnRoadmapReset_Click" Content="↺ Сбросить отметки" Background="#29151B" Foreground="#FCA5A5" BorderBrush="#991B1B" BorderThickness="1" Padding="10,5" FontSize="11" FontWeight="SemiBold" Margin="0,2,0,2"/>
+                                    </WrapPanel>
+                                </Grid>
+                                <ProgressBar x:Name="PrgRoadmapTotal" Height="8" Minimum="0" Maximum="14" Value="0" Background="#0B0F19" Foreground="#10B981" BorderThickness="0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Активный шаг крупным планом (Шаг X / 14) -->
+                        <Border Background="#0F172A" BorderBrush="#3B82F6" BorderThickness="1.5" CornerRadius="12" Padding="18" Margin="0,0,0,12">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Background="#1E3A8A" BorderBrush="#60A5FA" BorderThickness="1" CornerRadius="7" Padding="10,4" Margin="0,2,8,2">
+                                            <TextBlock x:Name="TxtRoadmapActiveBadge" Text="ШАГ 1 / 14" Foreground="White" FontSize="12" FontWeight="Bold"/>
+                                        </Border>
+                                        <TextBlock x:Name="TxtRoadmapActivePhase" Text="Этап 1 · Безопасность" Foreground="#93C5FD" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,2,10,2"/>
+                                        <TextBlock x:Name="TxtRoadmapActivePriority" Text="• Обязательно" Foreground="#FBBF24" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Margin="0,2,0,2"/>
+                                    </WrapPanel>
+                                    <Border x:Name="BadgeRoadmapActiveStatus" Grid.Column="1" Background="#162235" BorderBrush="#334155" BorderThickness="1" CornerRadius="7" Padding="10,4" VerticalAlignment="Center">
+                                        <TextBlock x:Name="TxtRoadmapActiveStatus" Text="⏳ Ожидает выполнения" Foreground="#CBD5E1" FontSize="11.5" FontWeight="Bold"/>
+                                    </Border>
+                                </Grid>
+
+                                <TextBlock x:Name="TxtRoadmapActiveTitle" Text="Создать точку восстановления Windows и бэкап реестра" Foreground="#FFFFFF" FontSize="19" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Background="#0B0F19" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="9" Padding="12">
+                                        <StackPanel>
+                                            <TextBlock Text="ЗАЧЕМ ЭТО ИГРОКУ" Foreground="#38BDF8" FontSize="10.5" FontWeight="Bold" Margin="0,0,0,4"/>
+                                            <TextBlock x:Name="TxtRoadmapActiveWhy" Text="..." Foreground="#E2E8F0" FontSize="12" LineHeight="18" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="2" Background="#0B0F19" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="9" Padding="12">
+                                        <StackPanel>
+                                            <TextBlock Text="ЧТО И КУДА НАЖАТЬ" Foreground="#10B981" FontSize="10.5" FontWeight="Bold" Margin="0,0,0,4"/>
+                                            <TextBlock x:Name="TxtRoadmapActiveWhatToDo" Text="..." Foreground="#E2E8F0" FontSize="12" LineHeight="18" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="BtnRoadmapRunAction" Click="BtnRoadmapRunAction_Click" Content="▶ Выполнить этот шаг" Background="#10B981" Foreground="#042117" BorderThickness="0" Padding="14,9" FontSize="12" FontWeight="Bold" Margin="0,2,8,2"/>
+                                        <Button x:Name="BtnRoadmapOpenSection" Click="BtnRoadmapOpenSection_Click" Content="Открыть в разделе →" Background="#172554" Foreground="#93C5FD" BorderBrush="#3B82F6" BorderThickness="1" Padding="12,9" FontSize="11.5" FontWeight="SemiBold" Margin="0,2,8,2"/>
+                                        <Button x:Name="BtnRoadmapToggleDone" Click="BtnRoadmapToggleDone_Click" Content="✓ Отметить готовым" Background="#162235" Foreground="#34D399" BorderBrush="#10B981" BorderThickness="1" Padding="12,9" FontSize="11.5" FontWeight="Bold" Margin="0,2,8,2"/>
+                                        <Button x:Name="BtnRoadmapSkip" Click="BtnRoadmapSkip_Click" Content="Пропустить" Background="#1E293B" Foreground="#94A3B8" BorderBrush="#334155" BorderThickness="1" Padding="10,9" FontSize="11.5" Margin="0,2,0,2"/>
+                                    </WrapPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="10,0,0,0">
+                                        <Button x:Name="BtnRoadmapPrev" Click="BtnRoadmapPrev_Click" Content="← Назад" Background="#131B2E" Foreground="#E2E8F0" BorderBrush="#334155" BorderThickness="1" Padding="12,9" FontSize="11.5" FontWeight="Bold" Margin="0,0,6,0"/>
+                                        <Button x:Name="BtnRoadmapNext" Click="BtnRoadmapNext_Click" Content="Следующий шаг →" Background="#2563EB" Foreground="White" BorderBrush="#60A5FA" BorderThickness="1" Padding="13,9" FontSize="11.5" FontWeight="Bold"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Полный кликабельный список всех 14 шагов -->
+                        <Border Background="{DynamicResource SurfaceDark}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="14">
+                            <StackPanel>
+                                <TextBlock Text="ВСЕ ШАГИ ПО ПОРЯДКУ (НАЖМИТЕ НА ЛЮБОЙ ШАГ, ЧТОБЫ ПЕРЕЙТИ К НЕМУ)" Foreground="#94A3B8" FontSize="11" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                <StackPanel x:Name="RoadmapStepsListPanel"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
             </Grid>
         </Grid>
 
