@@ -12,6 +12,7 @@ namespace CS2CompReady
     public partial class App : Application
     {
         private static Mutex? _singleInstanceMutex;
+        private static bool _mainWindowShown;
 
         [DllImport("kernel32.dll")]
         private static extern uint SetErrorMode(uint uMode);
@@ -39,32 +40,74 @@ namespace CS2CompReady
                 new RoutedEventHandler((s, _) =>
                 {
                     if (s is Window win)
-                        CS2CompReady.Services.HumanTooltipService.ApplyToWindow(win);
+                    {
+                        try { CS2CompReady.Services.HumanTooltipService.ApplyToWindow(win); }
+                        catch { }
+                    }
                 }));
 
-            if (CS2CompReady.Services.AppInstallService.HandleStartupInstallAndRelocate(e.Args))
+            try
             {
-                Shutdown(0);
-                return;
+                if (CS2CompReady.Services.AppInstallService.HandleStartupInstallAndRelocate(e.Args))
+                {
+                    Shutdown(0);
+                    return;
+                }
             }
+            catch { }
 
-            const string mutexName = @"Global\CS2CompReady_SingleInstance_Mutex";
-            _singleInstanceMutex = new Mutex(true, mutexName, out bool createdNew);
+            bool createdNew = true;
+            try
+            {
+                const string mutexName = @"Local\CS2CompReady_SingleInstance_Mutex";
+                _singleInstanceMutex = new Mutex(true, mutexName, out createdNew);
+            }
+            catch
+            {
+                createdNew = true;
+            }
 
             if (!createdNew)
             {
-                MessageBox.Show("CS2 CompReady уже запущен.", "CS2 CompReady", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(
+                    "CS2 CompReady уже запущен (проверьте значок в трее возле часов в правом нижнем углу).",
+                    "CS2 CompReady",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
                 Shutdown(0);
                 return;
             }
 
-            var mainWindow = new MainWindow();
-            mainWindow.Show();
+            try
+            {
+                var mainWindow = new MainWindow();
+                MainWindow = mainWindow;
+                mainWindow.Show();
+                _mainWindowShown = true;
+            }
+            catch (Exception ex)
+            {
+                LogCrash("Application_Startup", ex);
+                MessageBox.Show(
+                    $"Не удалось запустить CS2 CompReady.\n\nПричина: {ex.Message}\n\nПодробности записаны в C:\\CS2CompReady\\crash_log.txt",
+                    "Ошибка запуска CS2 CompReady",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                Shutdown(1);
+            }
         }
 
         private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {
             LogCrash("DispatcherUnhandledException", e.Exception);
+            if (!_mainWindowShown)
+            {
+                MessageBox.Show(
+                    $"Ошибка при открытии окна CS2 CompReady:\n{e.Exception.Message}",
+                    "CS2 CompReady",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
             e.Handled = true;
         }
 

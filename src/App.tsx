@@ -1215,6 +1215,7 @@ jobs:
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileSidebarOpen(true)}
+              data-htip="hdr_mobile_menu"
               className="lg:hidden p-2 rounded-xl bg-[#131B2E]/80 border border-white/10 text-slate-200 hover:text-white cursor-pointer"
               aria-label="Открыть меню"
             >
@@ -1226,12 +1227,18 @@ jobs:
                 <h1 className="text-sm sm:text-base font-extrabold text-white truncate">
                   {navPageTitles[activeNav]}
                 </h1>
-                <span className="text-[11px] font-mono text-[#10B981] flex items-center gap-1 font-semibold">
+                <span
+                  data-htip="hdr_safety_badge"
+                  className="text-[11px] font-mono text-[#10B981] flex items-center gap-1 font-semibold cursor-help"
+                >
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>Безопасно · FACEIT OK</span>
                 </span>
               </div>
-              <div className="text-[11px] text-slate-400 font-mono flex flex-wrap items-center gap-x-2 tabular-nums">
+              <div
+                data-htip="hdr_readiness_status"
+                className="text-[11px] text-slate-400 font-mono flex flex-wrap items-center gap-x-2 tabular-nums cursor-help"
+              >
                 <span>
                   Готовность:{' '}
                   <strong className="text-[#10B981]">
@@ -1665,6 +1672,7 @@ jobs:
                     download="CS2CompReady_Setup.cmd"
                     target="_blank"
                     rel="noopener noreferrer"
+                    data-htip="hdr_download_exe"
                     onClick={(e) => {
                       if (customAutoexecCfg) {
                         e.preventDefault();
@@ -1678,6 +1686,8 @@ jobs:
                   </a>
                   <button
                     onClick={handleCopySetupUrl}
+                    data-htip-title="Скопировать прямую ссылку на установщик"
+                    data-htip-desc="Копирует ссылку для скачивания программы, если хотите открыть её в другом браузере или переслать на другой компьютер."
                     className="w-full sm:w-auto px-3.5 py-3 bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 rounded-xl text-xs font-semibold border border-white/10 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {copiedDirectUrl ? 'Ссылка скопирована' : 'Копировать ссылку'}
@@ -1698,6 +1708,8 @@ jobs:
                   </div>
                   <button
                     onClick={handleDownloadBuildKitZip}
+                    data-htip-title="Скачать архив исходников для сборки .EXE"
+                    data-htip-desc="Скачивает ZIP-архив со всеми файлами программы и батником сборки, если хотите собрать CS2CompReady.exe вручную у себя на Windows ПК."
                     className="w-full py-2.5 bg-[#2563EB] hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
                   >
                     Скачать BuildKit для .EXE (.ZIP)
@@ -1717,12 +1729,14 @@ jobs:
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       onClick={() => setShowCs2ConfigModal(true)}
+                      data-htip="footer_autoexec"
                       className="py-2.5 bg-[#0B0F19]/80 hover:bg-white/10 text-[#60A5FA] border border-white/10 rounded-xl text-xs font-bold transition-colors cursor-pointer"
                     >
                       Конфиг CS2
                     </button>
                     <button
                       onClick={() => setShowImportModal(true)}
+                      data-htip="footer_wmi"
                       className="py-2.5 bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 border border-white/10 rounded-xl text-xs font-bold transition-colors cursor-pointer"
                     >
                       Сканер WMI / BIOS
@@ -1742,23 +1756,23 @@ jobs:
           </div>
 
           <div className="flex items-center gap-3 font-mono text-[10px] text-slate-400 flex-wrap justify-center">
-            <button onClick={() => setShowStartGuideModal(true)} className="hover:text-white transition-colors cursor-pointer text-[#3B82F6] font-bold">
+            <button onClick={() => setShowStartGuideModal(true)} data-htip="footer_guide" className="hover:text-white transition-colors cursor-pointer text-[#3B82F6] font-bold">
               Инструкция
             </button>
             <span>·</span>
-            <button onClick={() => setShowCs2ConfigModal(true)} className="hover:text-[#10B981] transition-colors cursor-pointer">
+            <button onClick={() => setShowCs2ConfigModal(true)} data-htip="footer_autoexec" className="hover:text-[#10B981] transition-colors cursor-pointer">
               autoexec.cfg
             </button>
             <span>·</span>
-            <button onClick={() => setShowImportModal(true)} className="hover:text-[#3B82F6] transition-colors cursor-pointer">
+            <button onClick={() => setShowImportModal(true)} data-htip="footer_wmi" className="hover:text-[#3B82F6] transition-colors cursor-pointer">
               WMI/BIOS
             </button>
             <span>·</span>
-            <button onClick={() => setShowLogsModal(true)} className="hover:text-white transition-colors cursor-pointer">
+            <button onClick={() => setShowLogsModal(true)} data-htip="footer_logs" className="hover:text-white transition-colors cursor-pointer">
               Консоль ({optimizationState.logs.length})
             </button>
             <span>·</span>
-            <button onClick={() => setShowScriptModal(true)} className="hover:text-[#10B981] transition-colors cursor-pointer">
+            <button onClick={() => setShowScriptModal(true)} data-htip="footer_scripts" className="hover:text-[#10B981] transition-colors cursor-pointer">
               Скрипты (.bat/.ps1)
             </button>
           </div>

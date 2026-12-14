@@ -121,8 +121,8 @@ namespace CS2CompReady.Windows
             };
 
             var optionsPanel = new StackPanel();
-            _chkAutoexec = CreateCheckBox($"Авто-генерация autoexec.cfg (fps_max {_adaptive.RecommendedFpsMax}, rate {_adaptive.RecommendedRate}, NVIDIA Reflex)", true);
-            _chkLaunchOptions = CreateCheckBox($"Записать безопасные параметры запуска Steam ({_adaptive.SteamLaunchOptions})", true);
+            _chkAutoexec = CreateCheckBox($"Создать autoexec.cfg вручную (fps_max {_adaptive.RecommendedFpsMax}, rate {_adaptive.RecommendedRate}, NVIDIA Reflex)", false);
+            _chkLaunchOptions = CreateCheckBox($"Записать параметры запуска Steam ({_adaptive.SteamLaunchOptions})", false);
             _chkRawInput = CreateCheckBox("Применить настройки мыши 1:1 и MMCSS Games (GPU 8, Priority 6)", true);
             _chkMaxPower = CreateCheckBox("Максимальная производительность + отключение парковки ядер (CPMINCORES 100)", true);
             _chkGameDvrOff = CreateCheckBox("Отключить Xbox GameDVR (кэш шейдеров GPU сохраняется для быстрого старта CS2)", true);

@@ -146,8 +146,8 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
         <div className="flex flex-wrap items-center gap-2 ml-auto shrink-0">
           <button
             onClick={handleCopyWinget}
+            data-htip="drv_copy_winget"
             className="px-2.5 py-1.5 rounded-lg bg-[#0B0F19]/80 hover:bg-[#2563EB]/20 text-[#60A5FA] border border-white/10 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
-            title="Копировать команду: winget upgrade --include-unknown"
           >
             {copiedWinget ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <Terminal className="w-3.5 h-3.5" />}
             <span>{copiedWinget ? 'Скопировано' : 'winget upgrade'}</span>
@@ -156,6 +156,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
           {!hasWindowsReport ? (
             <button
               onClick={onOpenImportModal}
+              data-htip="drv_scan_wmi"
               className="bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5 text-[#2563EB]" />
@@ -164,6 +165,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
           ) : pendingUpdates.length > 0 ? (
             <button
               onClick={onOpenScriptExport}
+              data-htip="drv_update_whql"
               className="bg-[#10B981] hover:bg-emerald-400 text-slate-950 text-xs font-bold px-3 py-1.5 rounded-lg shadow-sm transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -173,6 +175,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
 
           <button
             onClick={() => setShowDetails(!showDetails)}
+            data-htip="drv_toggle_details"
             className="text-[11px] text-white flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2563EB]/25 hover:bg-[#2563EB]/40 border border-[#2563EB]/40 transition-colors cursor-pointer whitespace-nowrap"
           >
             {showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -195,7 +198,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                     className="glass-subpanel p-2.5 rounded-lg flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <div className="font-semibold text-slate-200 truncate" title={dev.deviceName}>
+                      <div className="font-semibold text-slate-200 truncate">
                         {dev.deviceName}
                       </div>
                       <div className="text-[10px] font-mono text-slate-400">
@@ -207,8 +210,9 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                         href={dev.url}
                         target="_blank"
                         rel="noopener noreferrer"
+                        data-htip-title={`Официальный сайт ${dev.brand}`}
+                        data-htip-desc="Открывает официальную страницу производителя этого устройства, чтобы скачать свежую прошивку или фирменную программу настройки."
                         className="text-[#3B82F6] hover:text-blue-300 shrink-0"
-                        title="Официальный сайт"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
@@ -229,7 +233,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       {getDeviceIcon(item.name)}
-                      <span className="font-semibold text-slate-200 truncate" title={item.name}>
+                      <span className="font-semibold text-slate-200 truncate">
                         {item.name}
                       </span>
                     </div>
@@ -264,6 +268,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                 return (
                   <label
                     key={util.id}
+                    data-htip="drv_util_checkbox"
                     className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       checked
                         ? 'bg-[#2563EB]/15 border-[#2563EB]/50'
@@ -288,6 +293,8 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                       href={util.url}
                       target="_blank"
                       rel="noopener noreferrer"
+                      data-htip-title={`Скачать ${util.name}`}
+                      data-htip-desc="Открывает официальный сайт производителя этой программы без посредников."
                       onClick={(e) => e.stopPropagation()}
                       className="text-[#3B82F6] hover:text-blue-300 shrink-0"
                     >
@@ -306,6 +313,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                 </span>
                 <button
                   onClick={() => setConfirmBatchOpen(true)}
+                  data-htip="drv_batch_btn"
                   className="px-3 py-1.5 rounded-lg bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer"
                 >
                   Подготовить пакетную установку (winget)

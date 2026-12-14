@@ -413,7 +413,7 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
             </button>
           </div>
 
-          <div className="w-full overflow-hidden">
+          <div className="w-full overflow-hidden" data-htip="chart_fps_svg">
             <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-auto select-none">
               <defs>
                 <linearGradient id="fpsAreaGrad" x1="0" y1="0" x2="0" y2="1">

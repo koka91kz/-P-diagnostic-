@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace CS2CompReady.Services
 {
@@ -61,7 +62,7 @@ namespace CS2CompReady.Services
         }
 
         /// <summary>
-        /// Очищает временные файлы обновления и поддерживает ярлык для установленной копии.
+        /// Очищает временные файлы обновления и в фоне обновляет ярлык для установленной копии.
         /// Возвращает true, если текущий процесс должен завершиться.
         /// </summary>
         public static bool HandleStartupInstallAndRelocate(string[] args)
@@ -71,7 +72,9 @@ namespace CS2CompReady.Services
                 EnsureDirectories();
                 CleanupTempUpdateLeftovers();
                 if (IsRunningFromInstallDir())
-                    EnsureDesktopShortcut();
+                {
+                    _ = Task.Run(() => EnsureDesktopShortcut());
+                }
                 return false;
             }
             catch

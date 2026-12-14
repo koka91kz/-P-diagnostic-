@@ -103,8 +103,8 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               onClick={() => copyCommand('autoboost', watcherScript, 'Авто-буст cs2.exe')}
+              data-htip="games_copy_autoboost_ps1"
               className="px-2.5 py-1.5 rounded-lg bg-[#131B2E] hover:bg-[#1C2742] text-slate-300 border border-white/10 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
-              title="Скопировать PowerShell-наблюдатель"
             >
               {copiedKey === 'autoboost' ? <Check className="w-3 h-3 text-[#10B981]" /> : <Copy className="w-3 h-3" />}
               <span>PS1</span>
@@ -114,6 +114,7 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
               type="button"
               role="switch"
               aria-checked={autoBoostEnabled}
+              data-htip="games_switch_autoboost"
               onClick={() => onToggleAutoBoost(!autoBoostEnabled)}
               className={`relative inline-flex h-7 w-14 items-center rounded-full transition-colors cursor-pointer border ${
                 autoBoostEnabled
@@ -150,8 +151,8 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               onClick={() => copyCommand('antilag', buildAntiLagGuardPowerShell(), 'Anti-Lag Guard')}
+              data-htip="games_copy_antilag_ps1"
               className="px-2.5 py-1.5 rounded-lg bg-[#131B2E] hover:bg-[#1C2742] text-slate-300 border border-white/10 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
-              title="Скопировать PowerShell-скрипт Anti-Lag Guard"
             >
               {copiedKey === 'antilag' ? <Check className="w-3 h-3 text-[#10B981]" /> : <Copy className="w-3 h-3" />}
               <span>PS1</span>
@@ -161,6 +162,7 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
               type="button"
               role="switch"
               aria-checked={antiLagGuardEnabled}
+              data-htip="games_switch_antilag"
               onClick={() => onToggleAntiLagGuard(!antiLagGuardEnabled)}
               className={`relative inline-flex h-7 w-14 items-center rounded-full transition-colors cursor-pointer border ${
                 antiLagGuardEnabled
@@ -215,8 +217,8 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
                   specs.isLaptop ? 'Лимит CPU 99%' : 'ПК 100% Core Unpark'
                 )
               }
+              data-htip="games_copy_thermal_cmd"
               className="px-2.5 py-1.5 rounded-lg bg-[#131B2E] hover:bg-[#1C2742] text-slate-300 border border-white/10 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
-              title="Скопировать команду powercfg"
             >
               {copiedKey === 'thermal' ? <Check className="w-3 h-3 text-[#10B981]" /> : <Copy className="w-3 h-3" />}
               <span>CMD</span>
@@ -226,6 +228,7 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
               type="button"
               role="switch"
               aria-checked={thermalProtection99}
+              data-htip="games_switch_thermal"
               onClick={() => onToggleThermalProtection(!thermalProtection99)}
               className={`relative inline-flex h-7 w-14 items-center rounded-full transition-colors cursor-pointer border ${
                 thermalProtection99
@@ -268,8 +271,8 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
                   'Отключить GameDVR'
                 )
               }
+              data-htip="games_copy_gamedvr_reg"
               className="px-2.5 py-1.5 rounded-lg bg-[#131B2E] hover:bg-[#1C2742] text-slate-300 border border-white/10 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
-              title="Скопировать reg-команду"
             >
               {copiedKey === 'gamedvr' ? <Check className="w-3 h-3 text-[#10B981]" /> : <Copy className="w-3 h-3" />}
               <span>REG</span>
@@ -279,6 +282,7 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
               type="button"
               role="switch"
               aria-checked={disableGameDvr}
+              data-htip="games_switch_gamedvr"
               onClick={() => onToggleGameDvr(!disableGameDvr)}
               className={`relative inline-flex h-7 w-14 items-center rounded-full transition-colors cursor-pointer border ${
                 disableGameDvr
@@ -314,6 +318,7 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
 
           <button
             onClick={onApplySteamDiscordPriority}
+            data-htip="games_btn_steam_discord"
             className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
               steamDiscordPriorityApplied
                 ? 'bg-[#10B981] text-slate-950 shadow-md shadow-[#10B981]/20'
@@ -330,7 +335,7 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 font-mono tabular-nums">
-          <div className="p-3.5 rounded-xl glass-subpanel space-y-1">
+          <div data-htip="games_stat_ram" className="p-3.5 rounded-xl glass-subpanel space-y-1 cursor-help">
             <span className="text-[10.5px] text-slate-400 uppercase block">Свободная ОЗУ</span>
             <div className="text-sm font-bold text-slate-100">
               {specs.ramTotalGb ? `${ramFreeBefore} / ${specs.ramTotalGb} GB` : 'Через WMI'}
@@ -340,7 +345,7 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl glass-subpanel space-y-1">
+          <div data-htip="games_stat_ping" className="p-3.5 rounded-xl glass-subpanel space-y-1 cursor-help">
             <span className="text-[10.5px] text-slate-400 uppercase block">Пинг / Джиттер</span>
             <div className="text-sm font-bold text-slate-100">
               {network.statusRating === 'untested' ? '-- ms' : `${network.avgPing} ms · ±${network.jitter} ms`}
@@ -350,7 +355,7 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl glass-subpanel space-y-1">
+          <div data-htip="games_stat_cpu_temp" className="p-3.5 rounded-xl glass-subpanel space-y-1 cursor-help">
             <span className="text-[10.5px] text-slate-400 uppercase block">Температура ЦП</span>
             <div
               className={`text-sm font-bold ${
@@ -368,9 +373,9 @@ export const AllGamesPanel: React.FC<AllGamesPanelProps> = ({
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl glass-subpanel space-y-1">
+          <div data-htip="games_stat_cpu_power" className="p-3.5 rounded-xl glass-subpanel space-y-1 cursor-help">
             <span className="text-[10.5px] text-slate-400 uppercase block">Питание ЦП</span>
-            <div className="text-sm font-bold text-[#3B82F6] truncate" title={specs.powerSchemeName || 'Standard'}>
+            <div className="text-sm font-bold text-[#3B82F6] truncate">
               {autoBoostEnabled ? 'Максимальная' : specs.powerSchemeName || 'Стандартная'}
             </div>
             <div className="text-[11px] text-slate-400">

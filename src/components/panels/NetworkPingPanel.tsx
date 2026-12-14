@@ -119,6 +119,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
             <button
               onClick={handleSetBeforeNow}
               disabled={network.isTesting}
+              data-htip="net_btn_before"
               className="px-3 py-1.5 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               Замер ДО
@@ -126,6 +127,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
             <button
               onClick={onRetestNetwork}
               disabled={network.isTesting}
+              data-htip="net_btn_after"
               className="px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-sm"
             >
               <RotateCw className={`w-3.5 h-3.5 ${network.isTesting ? 'animate-spin' : ''}`} />
@@ -136,7 +138,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
 
         {/* Before vs After Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="p-4 rounded-xl glass-subpanel space-y-2.5">
+          <div data-htip="net_card_before" className="p-4 rounded-xl glass-subpanel space-y-2.5 cursor-help">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-400 uppercase font-mono">
                 До оптимизации (База)
@@ -165,7 +167,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#0B0F19]/75 border border-[#10B981]/35 space-y-2.5">
+          <div data-htip="net_card_after" className="p-4 rounded-xl bg-[#0B0F19]/75 border border-[#10B981]/35 space-y-2.5 cursor-help">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-[#10B981] uppercase font-mono">
                 Текущий замер / После
@@ -209,7 +211,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
         </div>
 
         {/* 15-Probe Sparkline */}
-        <div className="glass-subpanel p-2.5 rounded-xl">
+        <div data-htip="net_sparkline" className="glass-subpanel p-2.5 rounded-xl cursor-help">
           <div className="flex items-end justify-between h-9 gap-1">
             {network.probes.length === 0 ? (
               <div className="w-full text-center text-[11px] text-slate-500 font-mono self-center">
@@ -261,6 +263,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
           <div className="space-y-2">
             <button
               onClick={() => onSwitchDns('cloudflare')}
+              data-htip="net_dns_cloudflare"
               className={`w-full p-3 rounded-xl text-left text-xs font-bold transition-all cursor-pointer border flex items-center justify-between ${
                 activeDnsPreset === 'cloudflare'
                   ? 'bg-[#2563EB]/20 text-white border-[#2563EB]'
@@ -273,6 +276,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
 
             <button
               onClick={() => onSwitchDns('google')}
+              data-htip="net_dns_google"
               className={`w-full p-3 rounded-xl text-left text-xs font-bold transition-all cursor-pointer border flex items-center justify-between ${
                 activeDnsPreset === 'google'
                   ? 'bg-[#2563EB]/20 text-white border-[#2563EB]'
@@ -285,6 +289,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
 
             <button
               onClick={() => onSwitchDns('auto')}
+              data-htip="net_dns_auto"
               className={`w-full p-3 rounded-xl text-left text-xs font-bold transition-all cursor-pointer border flex items-center justify-between ${
                 activeDnsPreset === 'auto'
                   ? 'bg-[#2563EB]/20 text-white border-[#2563EB]'
@@ -307,6 +312,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
               </h3>
               <button
                 onClick={handleCopyFullNetScript}
+                data-htip="net_copy_ps1"
                 className="px-2.5 py-1 rounded-lg bg-[#0B0F19]/80 hover:bg-white/10 text-slate-300 border border-white/10 text-[11px] font-mono flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 {copiedCmd ? <Check className="w-3 h-3 text-[#10B981]" /> : <Copy className="w-3 h-3" />}
@@ -315,7 +321,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
             </div>
 
             <div className="space-y-2 text-xs">
-              <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
+              <label data-htip="net_chk_nagle" className="flex items-center gap-2.5 cursor-pointer text-slate-200">
                 <input
                   type="checkbox"
                   checked={chkNagle}
@@ -328,7 +334,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                 </span>
               </label>
 
-              <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
+              <label data-htip="net_chk_nic" className="flex items-center gap-2.5 cursor-pointer text-slate-200">
                 <input
                   type="checkbox"
                   checked={chkNicPower}
@@ -338,7 +344,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                 <span>Запретить энергосбережение сетевой карты (убирает скачки пинга и отвалы)</span>
               </label>
 
-              <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
+              <label data-htip="net_chk_qos" className="flex items-center gap-2.5 cursor-pointer text-slate-200">
                 <input
                   type="checkbox"
                   checked={chkQos46}
@@ -348,7 +354,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                 <span>Включить игровой приоритет QoS DSCP 46 для cs2.exe и убрать NetworkThrottlingIndex</span>
               </label>
 
-              <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
+              <label data-htip="net_chk_flushdns" className="flex items-center gap-2.5 cursor-pointer text-slate-200">
                 <input
                   type="checkbox"
                   checked={chkFlushDns}
@@ -370,6 +376,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                   flushDns: chkFlushDns,
                 })
               }
+              data-htip="net_btn_apply"
               className="w-full py-3 px-4 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-[#10B981]/20"
             >
               <Zap className="w-4 h-4" />
@@ -383,6 +390,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
             {!confirmWinsockOpen ? (
               <button
                 onClick={() => setConfirmWinsockOpen(true)}
+                data-htip="net_btn_winsock"
                 className="w-full py-2 px-3 rounded-xl bg-rose-950/35 hover:bg-rose-950/55 text-rose-300 border border-rose-500/35 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />

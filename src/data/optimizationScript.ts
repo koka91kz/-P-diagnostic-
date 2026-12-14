@@ -386,22 +386,15 @@ Write-Host "  -> Стандартные параметры Windows успешн�
 
 export const LAUNCH_BAT_SCRIPT = `@echo off
 :: CS2 CompReady - 1-Click Runner with Admin Elevation
->nul 2>&1 "%SYSTEMROOT%\\system32\\cacls.exe" "%SYSTEMROOT%\\system32\\config\\system"
-if '%errorlevel%' NEQ '0' (
+net session >nul 2>&1
+if %errorlevel% neq 0 (
     echo Запрос прав администратора...
-    goto UACPrompt
-) else ( goto gotAdmin )
-
-:UACPrompt
-    echo Set UAC = CreateObject^("Shell.Application"^) > "%temp%\\getadmin.vbs"
-    echo UAC.ShellExecute "%~s0", "", "", "runas", 1 >> "%temp%\\getadmin.vbs"
-    "%temp%\\getadmin.vbs"
-    exit /B
-
-:gotAdmin
-    if exist "%temp%\\getadmin.vbs" ( del "%temp%\\getadmin.vbs" )
-    pushd "%CD%"
-    CD /D "%~dp0"
+    set "CS2_SELF=%~f0"
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:CS2_SELF -Verb RunAs"
+    exit /b
+)
+pushd "%CD%"
+CD /D "%~dp0"
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0CS2_CompReady_Optimizer.ps1"
 pause
@@ -409,39 +402,58 @@ pause
 
 export const BUILD_EXE_BAT_SCRIPT = `@echo off
 chcp 65001 >nul
+setlocal EnableDelayedExpansion
+cd /d "%~dp0"
+set "NO_PAUSE="
+if /i "%~1"=="--no-pause" set "NO_PAUSE=1"
+
 echo ============================================================
 echo   CS2 CompReady - Автосборка в один автономный .EXE файл
 echo ============================================================
 echo.
+
+set "DOTNET_CMD=dotnet"
+where dotnet >nul 2>&1
+if %errorlevel% neq 0 (
+    if exist "%ProgramFiles%\\dotnet\\dotnet.exe" (
+        set "PATH=%ProgramFiles%\\dotnet;%PATH%"
+    )
+)
 
 where dotnet >nul 2>&1
 if %errorlevel% neq 0 (
     echo [!] .NET 8 SDK не найден на этом ПК.
     echo Пробуем установить официальный Microsoft.DotNet.SDK.8 через winget...
     winget install Microsoft.DotNet.SDK.8 --accept-source-agreements --accept-package-agreements
-    if %errorlevel% neq 0 (
-        echo [Ошибка] Установите .NET 8 SDK вручную: https://dotnet.microsoft.com/download/dotnet/8.0
-        pause
+    set "PATH=%ProgramFiles%\\dotnet;%LOCALAPPDATA%\\Microsoft\\dotnet;%PATH%"
+    if exist "%ProgramFiles%\\dotnet\\dotnet.exe" (
+        set "DOTNET_CMD=%ProgramFiles%\\dotnet\\dotnet.exe"
+    ) else (
+        echo [Ошибка] Не удалось автоматически установить .NET 8 SDK.
+        echo Скачайте .NET 8 SDK вручную: https://dotnet.microsoft.com/download/dotnet/8.0
+        if not defined NO_PAUSE pause
         exit /b 1
     )
-    echo [OK] .NET 8 SDK установлен! Перезапустите этот файл.
-    pause
-    exit /b 0
 )
 
 echo [1/2] Запуск сборки Single-File Win-x64...
-dotnet publish CS2Optimizer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=false -o ./publish
+"%DOTNET_CMD%" publish CS2Optimizer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=false -o ./publish
 
 if %errorlevel% equ 0 (
-    echo.
-    echo ============================================================
-    echo [УСПЕХ] Готовый файл создан: %~dp0publish\\CS2CompReady.exe
-    echo ============================================================
-    explorer "%~dp0publish"
+    if exist "%~dp0publish\\CS2CompReady.exe" (
+        copy /Y "%~dp0publish\\CS2CompReady.exe" "%~dp0CS2CompReady.exe" >nul
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "$exe='%~dp0CS2CompReady.exe'; $ws=New-Object -ComObject WScript.Shell; $sc=$ws.CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\CS2 CompReady.lnk'); $sc.TargetPath=$exe; $sc.WorkingDirectory='%~dp0'; $sc.IconLocation=$exe+',0'; $sc.Save()" >nul 2>&1
+        echo.
+        echo ============================================================
+        echo [УСПЕХ] Готовый файл создан: %~dp0CS2CompReady.exe
+        echo ============================================================
+    ) else (
+        echo [Ошибка] Файл publish\\CS2CompReady.exe не найден после сборки.
+    )
 ) else (
     echo [Ошибка] Сборка завершилась с ошибкой.
 )
-pause
+if not defined NO_PAUSE pause
 `;
 
 export interface Cs2AutoexecOptions {
@@ -939,67 +951,66 @@ $ErrorActionPreference = "Stop"
 
 $rootDir = Split-Path $PSScriptRoot -Parent
 $repoFile = Join-Path $rootDir "github_repo.txt"
-$repo = ""
+$repo = "koka91kz/-P-diagnostic-"
 if (Test-Path $repoFile) {
-    $repo = (Get-Content $repoFile -Raw).Trim()
-}
-
-if ([string]::IsNullOrWhiteSpace($repo)) {
-    Write-Host "Введите ваш репозиторий GitHub в формате логин/репозиторий (например: user/cs2-compready):" -ForegroundColor Cyan
-    $repo = Read-Host "GitHub Repo"
+    $saved = (Get-Content $repoFile -Raw).Trim()
+    if (-not [string]::IsNullOrWhiteSpace($saved)) { $repo = $saved }
 }
 
 if ($repo -match "(?:github\\.com/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\\.git|/.*)?$") {
     $repo = $Matches[1]
     $repo | Out-File -FilePath $repoFile -Encoding UTF8 -NoNewline
 } else {
-    Write-Host "[Ошибка] Неверный формат репозитория. Пример: username/cs2-compready" -ForegroundColor Red
+    Write-Host "[Ошибка] Неверный формат репозитория." -ForegroundColor Red
     Exit 1
 }
 
-Write-Host "[Updater] Проверка обновлений в https://github.com/$repo ..." -ForegroundColor Cyan
+Write-Host "[Updater] Проверка релиза в https://github.com/$repo ..." -ForegroundColor Cyan
 
 $exeUpdated = $false
 try {
     $headers = @{ "User-Agent" = "CS2CompReady-Updater/1.5" }
-    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers $headers -TimeoutSec 15
-    $asset = $rel.assets | Where-Object { $_.name -like "*.exe" } | Select-Object -First 1
-    if ($asset) {
-        $pubDir = Join-Path $rootDir "publish"
-        if (!(Test-Path $pubDir)) { New-Item -ItemType Directory -Force -Path $pubDir | Out-Null }
-        $repo | Out-File -FilePath (Join-Path $pubDir "github_repo.txt") -Encoding UTF8 -NoNewline
-        $targetExe = Join-Path $pubDir "CS2CompReady.exe"
-        $tmpExe = Join-Path $pubDir "CS2CompReady_new.exe"
+    $downloadUrl = "https://github.com/$repo/releases/latest/download/CS2CompReady.exe"
+    $tagName = "latest"
+    try {
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers $headers -TimeoutSec 15
+        $tagName = $rel.tag_name
+        $asset = $rel.assets | Where-Object { $_.name -like "*.exe" } | Select-Object -First 1
+        if ($asset -and $asset.browser_download_url) { $downloadUrl = $asset.browser_download_url }
+    } catch {}
 
-        Write-Host "[Updater] Найден релиз $($rel.tag_name). Скачивание $($asset.name)..." -ForegroundColor Yellow
-        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmpExe -Headers $headers -UseBasicParsing
+    $targetExe = Join-Path $rootDir "CS2CompReady.exe"
+    $tmpExe = Join-Path $rootDir "CS2CompReady_new.exe"
 
-        $bytes = [System.IO.File]::ReadAllBytes($tmpExe)
-        if ($bytes.Length -gt 100000 -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A) {
-            if (Test-Path $targetExe) {
-                $bkDir = Join-Path $rootDir "Backups"
-                if (!(Test-Path $bkDir)) { New-Item -ItemType Directory -Force -Path $bkDir | Out-Null }
-                Copy-Item $targetExe (Join-Path $bkDir "CS2CompReady_prev.exe") -Force
-            }
-            Move-Item $tmpExe $targetExe -Force
-            $ws = New-Object -ComObject WScript.Shell
-            $sc = $ws.CreateShortcut([Environment]::GetFolderPath("Desktop") + "\\CS2 CompReady.lnk")
-            $sc.TargetPath = $targetExe
-            $sc.WorkingDirectory = $pubDir
-            $sc.Save()
-            Write-Host "[OK] CS2CompReady.exe обновлен до $($rel.tag_name)! Ярлык на Рабочем столе обновлен." -ForegroundColor Green
-            $exeUpdated = $true
-            $launch = Read-Host "Запустить обновленный CS2CompReady.exe сейчас? (y/n)"
-            if ($launch -eq "y" -or $launch -eq "д" -or $launch -eq "") {
-                Start-Process $targetExe
-            }
-        } else {
-            Remove-Item $tmpExe -Force -ErrorAction SilentlyContinue
-            Write-Host "[!] Скачанный файл не прошел проверку подписи PE (MZ)." -ForegroundColor Red
+    Write-Host "[Updater] Скачивание CS2CompReady.exe ($tagName)..." -ForegroundColor Yellow
+    Invoke-WebRequest -Uri $downloadUrl -OutFile $tmpExe -Headers $headers -UseBasicParsing -TimeoutSec 120
+
+    $bytes = [System.IO.File]::ReadAllBytes($tmpExe)
+    if ($bytes.Length -gt 5000000 -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A) {
+        if (Test-Path $targetExe) {
+            $bkDir = Join-Path $rootDir "Backups"
+            if (!(Test-Path $bkDir)) { New-Item -ItemType Directory -Force -Path $bkDir | Out-Null }
+            Copy-Item $targetExe (Join-Path $bkDir "CS2CompReady_prev.exe") -Force
         }
+        Move-Item $tmpExe $targetExe -Force
+        $ws = New-Object -ComObject WScript.Shell
+        $sc = $ws.CreateShortcut([Environment]::GetFolderPath("Desktop") + "\\CS2 CompReady.lnk")
+        $sc.TargetPath = $targetExe
+        $sc.WorkingDirectory = $rootDir
+        $sc.IconLocation = "$targetExe,0"
+        $sc.Save()
+        Write-Host "[OK] CS2CompReady.exe установлен ($tagName)! Ярлык на Рабочем столе обновлён." -ForegroundColor Green
+        $exeUpdated = $true
+        $launch = Read-Host "Запустить CS2CompReady.exe сейчас? (y/n)"
+        if ($launch -eq "y" -or $launch -eq "д" -or $launch -eq "") {
+            Start-Process $targetExe -WorkingDirectory $rootDir
+        }
+    } else {
+        Remove-Item $tmpExe -Force -ErrorAction SilentlyContinue
+        Write-Host "[!] Скачанный файл не прошёл проверку подписи PE (MZ)." -ForegroundColor Red
     }
 } catch {
-    Write-Host "[Info] Готовый .exe в Releases не найден, пробуем скачать свежие исходники ветки main..." -ForegroundColor Yellow
+    Write-Host "[Info] Готовый .exe в Releases не найден ($($_.Exception.Message)), пробуем скачать исходники ветки main..." -ForegroundColor Yellow
 }
 
 if (-not $exeUpdated) {
@@ -1015,7 +1026,7 @@ if (-not $exeUpdated) {
     $inner = Get-ChildItem $extDir -Directory | Select-Object -First 1
     if ($inner) {
         Get-ChildItem $inner.FullName -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $rootDir $_.Name) -Force }
-        foreach ($sub in @("Services", "Scripts", "CS2")) {
+        foreach ($sub in @("Services", "Windows", "Scripts", "CS2", "Assets")) {
             $srcSub = Join-Path $inner.FullName $sub
             if (Test-Path $srcSub) {
                 $dstSub = Join-Path $rootDir $sub
@@ -1024,11 +1035,9 @@ if (-not $exeUpdated) {
             }
         }
         Write-Host "[OK] Исходники и скрипты обновлены из GitHub в $rootDir!" -ForegroundColor Green
-        if ((Get-Command dotnet -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $rootDir "CS2Optimizer.csproj"))) {
-            Write-Host "[Build] Пересборка CS2CompReady.exe с новым кодом..." -ForegroundColor Cyan
-            Push-Location $rootDir
-            & dotnet publish CS2Optimizer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=false -o ./publish
-            Pop-Location
+        $buildBat = Join-Path $rootDir "1_Build_Single_EXE.bat"
+        if (Test-Path $buildBat) {
+            Start-Process -FilePath $buildBat -ArgumentList "--no-pause" -Wait -NoNewWindow
         }
     }
     Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
@@ -1066,13 +1075,10 @@ export function buildAllInOneInstallerCmd(
       skipIntro: true,
     }).cfgContent;
 
-  const extraFiles: { path: string; b64: string }[] = [];
-  if (githubRepoSlug && githubRepoSlug.trim()) {
-    extraFiles.push({
-      path: 'github_repo.txt',
-      b64: toBase64Utf8(githubRepoSlug.trim()),
-    });
-  }
+  const effectiveRepo =
+    githubRepoSlug && githubRepoSlug.trim()
+      ? githubRepoSlug.trim()
+      : 'koka91kz/-P-diagnostic-';
 
   const payload = {
     files: [
@@ -1085,7 +1091,7 @@ export function buildAllInOneInstallerCmd(
       { path: 'Scripts/CS2_Update_From_GitHub.ps1', b64: toBase64Utf8(UPDATE_FROM_GITHUB_SCRIPT, true) },
       { path: 'CS2/cs2_compready_autoexec.cfg', b64: toBase64Utf8(autoexecText.replace(/\r?\n/g, '\r\n')) },
       { path: 'Backups/restore.reg', b64: toBase64Utf8(RESTORE_REG_CONTENT.replace(/\r?\n/g, '\r\n')) },
-      ...extraFiles,
+      { path: 'github_repo.txt', b64: toBase64Utf8(effectiveRepo) },
     ],
   };
 
@@ -1095,26 +1101,30 @@ export function buildAllInOneInstallerCmd(
 chcp 65001 >nul
 title CS2 CompReady Engine v1.5 - Установщик (Windows 10/11)
 
-REM Проверка прав администратора (UAC)
->nul 2>&1 "%SYSTEMROOT%\\system32\\cacls.exe" "%SYSTEMROOT%\\system32\\config\\system"
-if '%errorlevel%' NEQ '0' (
+REM Проверка прав администратора (UAC) без .vbs и 8.3-путей
+net session >nul 2>&1
+if %errorlevel% neq 0 (
     echo Запрос прав Администратора для установки CS2 CompReady...
-    echo Set UAC = CreateObject^("Shell.Application"^) > "%temp%\\cs2_uac.vbs"
-    echo UAC.ShellExecute "%~s0", "", "", "runas", 1 >> "%temp%\\cs2_uac.vbs"
-    "%temp%\\cs2_uac.vbs"
-    exit /B
+    set "CS2_SELF=%~f0"
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:CS2_SELF -Verb RunAs"
+    if %errorlevel% neq 0 (
+        echo [!] Нажмите «Да» в окне контроля учётных записей Windows, чтобы продолжить установку.
+        pause
+    )
+    exit /b
 )
-if exist "%temp%\\cs2_uac.vbs" del "%temp%\\cs2_uac.vbs"
 
 set "INSTALL_DIR=C:\\CS2CompReady"
 set "SETUP_FILE=%~f0"
+set "EXE_PATH=%INSTALL_DIR%\\CS2CompReady.exe"
+
 echo ============================================================
 echo   CS2 CompReady Engine v1.5 - Установка в %INSTALL_DIR%
 echo ============================================================
 echo.
-echo [1/2] Распаковка компонентов и создание ярлыка на Рабочем столе...
+echo [1/2] Распаковка модулей и скриптов в %INSTALL_DIR%...
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$dir=$env:INSTALL_DIR; New-Item -ItemType Directory -Force -Path $dir | Out-Null; $b64=((Get-Content -LiteralPath $env:SETUP_FILE | Where-Object { $_ -like '::PAYLOAD:*' } | Select-Object -First 1) -replace '^::PAYLOAD:',''); $json=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($b64)) | ConvertFrom-Json; foreach($f in $json.files){ $target=Join-Path $dir $f.path; $parent=Split-Path $target -Parent; if(!(Test-Path $parent)){New-Item -ItemType Directory -Force -Path $parent | Out-Null}; [System.IO.File]::WriteAllBytes($target,[System.Convert]::FromBase64String($f.b64)) }; $ws=New-Object -ComObject WScript.Shell; $sc=$ws.CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\CS2 CompReady.lnk'); $sc.TargetPath='cmd.exe'; $sc.Arguments='/k cd /d C:\\CS2CompReady && 1_Build_Single_EXE.bat'; $sc.WorkingDirectory=$dir; $sc.Save()"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$dir=$env:INSTALL_DIR; New-Item -ItemType Directory -Force -Path $dir | Out-Null; $line=([System.IO.File]::ReadLines($env:SETUP_FILE) | Where-Object { $_.StartsWith('::PAYLOAD:') } | Select-Object -First 1); if(-not $line){ throw 'Payload not found' }; $b64=$line.Substring(10); $json=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($b64)) | ConvertFrom-Json; foreach($f in $json.files){ $target=Join-Path $dir $f.path; $parent=Split-Path $target -Parent; if(!(Test-Path $parent)){New-Item -ItemType Directory -Force -Path $parent | Out-Null}; [System.IO.File]::WriteAllBytes($target,[System.Convert]::FromBase64String($f.b64)) }"
 
 if %errorlevel% neq 0 (
     echo [Ошибка] Не удалось распаковать файлы установщика.
@@ -1122,8 +1132,31 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
-echo [OK] Установлено в %INSTALL_DIR%
+echo [OK] Компоненты распакованы.
 echo.
+echo [2/2] Установка готового приложения CS2CompReady.exe...
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $dir=$env:INSTALL_DIR; $exe=$env:EXE_PATH; $tmp=Join-Path $dir 'CS2CompReady_dl.tmp'; $repoFile=Join-Path $dir 'github_repo.txt'; $repo='koka91kz/-P-diagnostic-'; if(Test-Path $repoFile){ $r=(Get-Content $repoFile -Raw).Trim(); if($r){$repo=$r} }; $url='https://github.com/'+$repo+'/releases/latest/download/CS2CompReady.exe'; try { $h=@{'User-Agent'='CS2CompReady-Setup/1.5'}; try { $rel=Invoke-RestMethod -Uri ('https://api.github.com/repos/'+$repo+'/releases/latest') -Headers $h -TimeoutSec 12; $a=$rel.assets | Where-Object { $_.name -like '*.exe' } | Select-Object -First 1; if($a -and $a.browser_download_url){ $url=$a.browser_download_url } } catch {}; Write-Host ('[Загрузка] Скачивание CS2CompReady.exe с GitHub ('+$repo+')...') -ForegroundColor Cyan; Invoke-WebRequest -Uri $url -OutFile $tmp -Headers $h -UseBasicParsing -TimeoutSec 120; $bytes=[System.IO.File]::ReadAllBytes($tmp); if($bytes.Length -gt 5000000 -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A){ Move-Item $tmp $exe -Force; Write-Host '[OK] Готовый CS2CompReady.exe скачан!' -ForegroundColor Green } else { Remove-Item $tmp -Force -ErrorAction SilentlyContinue; exit 2 } } catch { Remove-Item $tmp -Force -ErrorAction SilentlyContinue; exit 2 }"
+
+if not exist "%EXE_PATH%" (
+    echo [Info] Готовый релиз не скачался, пробуем локальную сборку через .NET 8 SDK...
+    cd /d "%INSTALL_DIR%"
+    call "%INSTALL_DIR%\\1_Build_Single_EXE.bat" --no-pause
+)
+
+if exist "%EXE_PATH%" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$exe=$env:EXE_PATH; $dir=$env:INSTALL_DIR; $ws=New-Object -ComObject WScript.Shell; $sc=$ws.CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\CS2 CompReady.lnk'); $sc.TargetPath=$exe; $sc.WorkingDirectory=$dir; $sc.IconLocation=$exe+',0'; $sc.Description='CS2 CompReady Engine'; $sc.Save()" >nul 2>&1
+    echo [OK] Приложение установлено: %EXE_PATH%
+    echo [OK] Ярлык «CS2 CompReady» создан на Рабочем столе!
+    echo.
+    echo Запуск CS2CompReady.exe...
+    start "" /D "%INSTALL_DIR%" "%EXE_PATH%"
+) else (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$dir=$env:INSTALL_DIR; $ws=New-Object -ComObject WScript.Shell; $sc=$ws.CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\CS2 CompReady.lnk'); $sc.TargetPath='cmd.exe'; $sc.Arguments='/k cd /d C:\\CS2CompReady && 1_Build_Single_EXE.bat'; $sc.WorkingDirectory=$dir; $sc.Save()" >nul 2>&1
+    echo [!] CS2CompReady.exe пока не создан (нет интернета и .NET 8 SDK).
+    echo Установите .NET 8 SDK или выберите пункт [2] / [3] в меню ниже.
+    pause
+)
 
 :MENU
 cls
@@ -1131,24 +1164,33 @@ echo ============================================================
 echo   CS2 CompReady Engine v1.5 (Safe-by-Design .NET 8 WPF)
 echo ============================================================
 echo   Папка установки: %INSTALL_DIR%
+if exist "%EXE_PATH%" (
+    echo   Статус EXE: ГОТОВ ^(%EXE_PATH%^)
+) else (
+    echo   Статус EXE: НЕ УСТАНОВЛЕН ^(выберите пункт 2 или 3^)
+)
 echo.
-echo   [1] Запустить диагностику ПК и BIOS (создаст отчет для ИИ)
-echo   [2] Применить безопасную оптимизацию FPS и сети (с бэкапом)
-echo   [3] Собрать графический CS2CompReady.exe (через .NET 8 SDK)
-echo   [4] Вернуть исходные настройки Windows (Откат)
-echo   [5] Установить оптимальный autoexec.cfg в папку CS2
-echo   [6] Обновить программу с GitHub (кнопка обновления)
+echo   [1] Запустить приложение CS2CompReady.exe
+echo   [2] Скачать свежий CS2CompReady.exe с GitHub
+echo   [3] Собрать CS2CompReady.exe локально ^(через .NET 8 SDK^)
+echo   [4] Запустить диагностику ПК и BIOS ^(отчет для ИИ^)
+echo   [5] Применить безопасную оптимизацию FPS и сети ^(с бэкапом^)
+echo   [6] Вернуть исходные настройки Windows ^(Откат^)
 echo   [0] Выход
 echo ============================================================
 set /p choice=Выберите действие (0-6): 
 
 if "%choice%"=="1" (
-    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_Diagnose_PC_and_BIOS.ps1"
-    pause
+    if exist "%EXE_PATH%" (
+        start "" /D "%INSTALL_DIR%" "%EXE_PATH%"
+    ) else (
+        echo [!] Файл %EXE_PATH% еще не установлен. Выберите пункт 2 или 3.
+        pause
+    )
     goto MENU
 )
 if "%choice%"=="2" (
-    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_CompReady_Optimizer.ps1"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_Update_From_GitHub.ps1"
     pause
     goto MENU
 )
@@ -1158,17 +1200,17 @@ if "%choice%"=="3" (
     goto MENU
 )
 if "%choice%"=="4" (
-    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_CompReady_Revert.ps1"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_Diagnose_PC_and_BIOS.ps1"
     pause
     goto MENU
 )
 if "%choice%"=="5" (
-    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_Install_Autoexec.ps1"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_CompReady_Optimizer.ps1"
     pause
     goto MENU
 )
 if "%choice%"=="6" (
-    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_Update_From_GitHub.ps1"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\\Scripts\\CS2_CompReady_Revert.ps1"
     pause
     goto MENU
 )
@@ -1179,4 +1221,5 @@ exit /b 0
 
   return cmdBody.replace(/\r?\n/g, '\r\n');
 }
+
 

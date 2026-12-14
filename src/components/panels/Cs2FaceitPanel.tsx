@@ -342,7 +342,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-1">
-              Автоматически сканирует CPU/GPU/RAM/Hz, сохраняет бэкап, настраивает <code className="text-[#10B981] font-mono">autoexec.cfg</code> и <code className="text-[#10B981] font-mono">cs2_video.txt</code>, назначает дискретную GPU и запускает CS2 без конфликтов с FACEIT.
+              Переводит видеокарту и питание в режим максимальной производительности и запускает CS2 без перезаписи ваших конфигов <code className="text-[#10B981] font-mono">autoexec.cfg</code> и без конфликтов с FACEIT.
             </p>
           </div>
           <div className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5 shrink-0">
@@ -354,6 +354,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
           <button
             onClick={handleSmartAutoBoostAndLaunch}
+            data-htip="cs2_btn_autoboost"
             className="flex-1 py-3.5 px-5 rounded-xl bg-[#D32F2F] hover:bg-[#B71C1C] active:bg-[#9A0007] text-white font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-[#D32F2F]/30"
           >
             <Flame className="w-4.5 h-4.5" />
@@ -364,8 +365,8 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
             <button
               onClick={handleCleanSteamCache}
               disabled={steamCacheBusy}
+              data-htip="cs2_btn_clean_steam"
               className="py-3.5 px-4 rounded-xl bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/45 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap disabled:opacity-60"
-              title="Штатно закрывает Steam (-shutdown) и очищает только htmlcache/httpcache/logs/dumps, сохраняя shadercache и userdata"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{steamCacheBusy ? 'Очистка Steam...' : 'Очистить кэш Steam'}</span>
@@ -373,8 +374,8 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
             <button
               onClick={handleCopySteamCleanPs}
+              data-htip="cs2_btn_clean_steam_ps1"
               className="px-3 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-300 border border-white/15 text-[11px] font-mono flex items-center justify-center gap-1 cursor-pointer"
-              title="Копировать PowerShell-скрипт безопасной очистки кэша Steam"
             >
               {copiedSteamCleanPs ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <Copy className="w-3.5 h-3.5" />}
               <span>PS1</span>
@@ -382,8 +383,8 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
             <button
               onClick={handleRestoreConfigBackup}
+              data-htip="cs2_btn_restore_backup"
               className="py-3.5 px-4 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 border border-white/15 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-              title="Восстановить прежние autoexec.cfg и cs2_video.txt в один клик"
             >
               <RotateCcw className="w-3.5 h-3.5 text-[#3B82F6]" />
               <span>Вернуть старый конфиг{hasBackup ? ' ✓' : ''}</span>
@@ -427,6 +428,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
           {specs.source !== 'windows_report' && (
             <button
               onClick={onOpenImportModal}
+              data-htip="cs2_btn_read_faceit_wmi"
               className="px-3 py-1.5 rounded-xl bg-[#0B0F19]/75 hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <Upload className="w-3.5 h-3.5 text-[#2563EB]" />
@@ -438,7 +440,8 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {/* Indicator 1: Secure Boot */}
           <div
-            className={`p-3.5 rounded-xl border ${
+            data-htip="cs2_card_secureboot"
+            className={`p-3.5 rounded-xl border cursor-help ${
               sbOk
                 ? 'bg-[#10B981]/10 border-[#10B981]/35'
                 : 'bg-rose-950/25 border-rose-500/35'
@@ -462,7 +465,8 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
           {/* Indicator 2: TPM 2.0 */}
           <div
-            className={`p-3.5 rounded-xl border ${
+            data-htip="cs2_card_tpm"
+            className={`p-3.5 rounded-xl border cursor-help ${
               tpmOk
                 ? 'bg-[#10B981]/10 border-[#10B981]/35'
                 : 'bg-rose-950/25 border-rose-500/35'
@@ -486,7 +490,8 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
           {/* Indicator 3: Network Connection Type */}
           <div
-            className={`p-3.5 rounded-xl border ${
+            data-htip="cs2_card_nettype"
+            className={`p-3.5 rounded-xl border cursor-help ${
               netCableOk
                 ? 'bg-[#10B981]/10 border-[#10B981]/35'
                 : 'bg-rose-950/25 border-rose-500/35'
@@ -503,7 +508,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
             <div className={`text-sm font-bold mt-1 ${netCableOk ? 'text-[#10B981]' : 'text-rose-400'}`}>
               {netCableOk ? 'Кабель Ethernet LAN' : specs.networkType === 'Wi-Fi' ? 'Wi-Fi (возможен джиттер)' : specs.networkType}
             </div>
-            <div className="text-[10.5px] font-mono text-slate-400 mt-1 truncate" title={specs.networkAdapterName}>
+            <div className="text-[10.5px] font-mono text-slate-400 mt-1 truncate">
               {network.statusRating === 'untested'
                 ? specs.networkAdapterName
                 : `Пинг ${network.avgPing}ms · Jitter ±${network.jitter}ms`}
@@ -521,6 +526,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
               <div className="flex items-center gap-1.5 bg-[#0B0F19]/80 p-1 rounded-xl border border-white/10">
                 <button
                   onClick={() => setEditorTab('autoexec')}
+                  data-htip="cs2_tab_autoexec"
                   className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                     editorTab === 'autoexec'
                       ? 'bg-[#2563EB] text-white'
@@ -532,6 +538,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                 </button>
                 <button
                   onClick={() => setEditorTab('video')}
+                  data-htip="cs2_tab_video"
                   className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     editorTab === 'video'
                       ? 'bg-[#2563EB] text-white'
@@ -545,18 +552,19 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   onClick={() => handleSelectPreset('best_for_pc')}
+                  data-htip="cs2_preset_best"
                   className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer border flex items-center gap-1.5 ${
                     selectedPreset === 'best_for_pc'
                       ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm shadow-emerald-900/50'
                       : 'bg-emerald-950/40 text-emerald-300 border-emerald-700/60 hover:bg-emerald-900/50'
                   }`}
-                  title="Определяет процессор, видеокарту, экран и сеть — собирает идеальный соревновательный autoexec.cfg под действующий компьютер"
                 >
                   <Flame className="w-3.5 h-3.5 text-emerald-300" />
                   <span>🔥 Лучший конфиг под мой ПК (Макс. FPS)</span>
                 </button>
                 <button
                   onClick={() => handleSelectPreset('max_fps')}
+                  data-htip="cs2_preset_maxfps"
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
                     selectedPreset === 'max_fps'
                       ? 'bg-[#2563EB] text-white border-blue-400/50'
@@ -567,6 +575,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                 </button>
                 <button
                   onClick={() => handleSelectPreset('faceit_lan')}
+                  data-htip="cs2_preset_faceit"
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
                     selectedPreset === 'faceit_lan'
                       ? 'bg-[#2563EB] text-white border-blue-400/50'
@@ -577,6 +586,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                 </button>
                 <button
                   onClick={() => handleSelectPreset('wifi_buffer')}
+                  data-htip="cs2_preset_wifi"
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
                     selectedPreset === 'wifi_buffer'
                       ? 'bg-[#2563EB] text-white border-blue-400/50'
@@ -598,8 +608,8 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                 <button
                   type="button"
                   onClick={handleApplyProVideo}
+                  data-htip="cs2_btn_pro_video"
                   className="px-2.5 py-1 rounded-lg bg-[#2563EB]/25 hover:bg-[#2563EB] text-blue-200 hover:text-white border border-blue-400/40 text-[10.5px] font-bold cursor-pointer transition-colors"
-                  title="Применить разрешение (4:3 / 16:9) и настройки графики выбранного про-игрока во вкладку cs2_video.txt"
                 >
                   🖥 Видео ПРО (cs2_video.txt)
                 </button>
@@ -611,7 +621,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                     <button
                       key={pro.key}
                       onClick={() => handleInsertProCrosshair(pro.key)}
-                      title={pro.role}
+                      data-htip="cs2_pro_player"
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
                         active
                           ? 'bg-[#DC2626] text-white border-rose-400 shadow-sm'
@@ -667,6 +677,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
           <div className="flex flex-col sm:flex-row gap-2">
             <button
               onClick={handleSaveToFolder}
+              data-htip="cs2_btn_save_cfg"
               className="flex-1 py-2.5 px-4 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-[#10B981]/20"
             >
               {savedSuccess ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4" />}
@@ -679,8 +690,8 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
             <button
               onClick={handleExportProfileJson}
+              data-htip="cs2_btn_export_json"
               className="px-3 py-2.5 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-[#60A5FA] border border-white/10 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-              title="Экспорт профиля (autoexec.cfg + cs2_video.txt + параметры запуска) в .json"
             >
               <FileJson className="w-3.5 h-3.5" />
               <span>Экспорт .json</span>
@@ -688,8 +699,8 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
             <button
               onClick={() => importFileRef.current?.click()}
+              data-htip="cs2_btn_import_json"
               className="px-3 py-2.5 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-              title="Импорт профиля (.json)"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>Импорт .json</span>
@@ -717,7 +728,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
             </div>
 
             <div className="space-y-2 text-xs">
-              <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
+              <label data-htip="cs2_chk_console" className="flex items-center gap-2.5 cursor-pointer text-slate-200">
                 <input
                   type="checkbox"
                   checked={optConsole}
@@ -727,7 +738,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                 <span><code className="text-[#10B981] font-mono">-console</code> — консоль разработчика CS2</span>
               </label>
 
-              <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
+              <label data-htip="cs2_chk_nojoy" className="flex items-center gap-2.5 cursor-pointer text-slate-200">
                 <input
                   type="checkbox"
                   checked={optNojoy}
@@ -737,7 +748,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                 <span><code className="text-[#10B981] font-mono">-nojoy</code> — отключить поддержку джойстиков</span>
               </label>
 
-              <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
+              <label data-htip="cs2_chk_exec" className="flex items-center gap-2.5 cursor-pointer text-slate-200">
                 <input
                   type="checkbox"
                   checked={optExecAutoexec}
@@ -753,6 +764,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
                 </label>
                 <select
                   value={launchFpsMax}
+                  data-htip="cs2_select_fpsmax"
                   onChange={(e) => setLaunchFpsMax(Number(e.target.value))}
                   className="w-full bg-[#0B0F19]/85 border border-white/10 text-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:border-[#2563EB]"
                 >
@@ -772,6 +784,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
             <button
               onClick={handleCopyLaunch}
+              data-htip="cs2_btn_copy_launch"
               className="w-full py-2 px-3 rounded-xl bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/40 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               {copiedLaunch ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <Copy className="w-3.5 h-3.5" />}
@@ -792,6 +805,7 @@ export const Cs2FaceitPanel: React.FC<Cs2FaceitPanelProps> = ({
 
             <button
               onClick={onBoostCs2}
+              data-htip="cs2_btn_gpu_highperf"
               className={`w-full py-3 px-4 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer ${
                 cs2Boosted
                   ? 'bg-[#10B981] text-slate-950 shadow-lg shadow-[#10B981]/20'

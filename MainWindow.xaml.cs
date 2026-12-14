@@ -958,37 +958,16 @@ namespace CS2CompReady
 
             try
             {
-                string tier = _cs2ConfigService.ClassifyHardwareTier(_lastSpecs);
-                var adaptive = new AdaptiveProfileService().BuildProfile(_lastSpecs, _lastNetwork);
-
                 var logs = await Task.Run(() =>
                 {
                     var list = new List<string>();
-                    // 1. Генерируем и сохраняем autoexec.cfg и cs2_video.txt с бэкапами
-                    string? cfgDir = _cs2ConfigService.DetectCs2CfgDirectory();
-                    if (!string.IsNullOrWhiteSpace(cfgDir))
-                    {
-                        string savedAutoexec = _cs2ConfigService.SaveAutoexecWithBackup(cfgDir, adaptive.Stage5AutoexecContent);
-                        list.Add($"✓ autoexec.cfg ({tier}) сохранён с бэкапом: {savedAutoexec}");
-                    }
+                    list.Add("ℹ Ваши файлы autoexec.cfg, cs2_video.txt и параметры запуска не изменялись (автоперезапись конфигов отключена).");
 
-                    string? localCfgDir = _cs2ConfigService.DetectActiveSteamUserLocalCfgDirectory();
-                    if (!string.IsNullOrWhiteSpace(localCfgDir))
-                    {
-                        string videoTxt = _cs2ConfigService.BuildCs2VideoTxt(_lastSpecs);
-                        string savedVideo = _cs2ConfigService.SaveCs2VideoWithBackup(localCfgDir, videoTxt);
-                        list.Add($"✓ cs2_video.txt ({tier}) сохранён с бэкапом: {savedVideo}");
-                    }
-
-                    // 2. Безопасные параметры запуска Steam (без -high / -threads)
-                    var (_, launchLogs) = new AdaptiveProfileService().ApplyCs2LaunchOptionsToSteam(adaptive.SteamLaunchOptions);
-                    list.AddRange(launchLogs);
-
-                    // 3. Буст cs2.exe GPU (GpuPreference=2 + AMD ULPS Off + очистка конфликтных IFEO/AppCompatFlags)
+                    // 1. Буст cs2.exe GPU (GpuPreference=2 + AMD ULPS Off + очистка конфликтных IFEO/AppCompatFlags)
                     var (_, _, boostLogs) = _optService.BoostCs2ExeDirect();
                     list.AddRange(boostLogs);
 
-                    // 4. Питание и MMCSS (Standby RAM намеренно НЕ сбрасываем перед запуском CS2, чтобы не тормозить холодный старт с диска)
+                    // 2. Питание и MMCSS (Standby RAM намеренно НЕ сбрасываем перед запуском CS2, чтобы не тормозить холодный старт с диска)
                     bool isLaptop = _lastSpecs?.IsLaptop == true || _lastSpecs?.HasBattery == true;
                     _optService.ApplyPowerPlanAndUnparkCores(isLaptop, capLaptop99: false);
                     _optService.ApplyMMCSSAndMouseTweaks();
@@ -998,9 +977,6 @@ namespace CS2CompReady
                 });
 
                 foreach (var l in logs) AppendLog(l);
-                _roadmapAutoexecSaved = true;
-                _roadmapSteamLaunchApplied = true;
-                LoadCs2EditorDefaults();
                 RefreshRoadmapUi();
 
                 SetButtonText(BtnBoostCs2Direct, "✓ Запуск Counter-Strike 2...");
