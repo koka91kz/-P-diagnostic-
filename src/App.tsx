@@ -45,8 +45,7 @@ import { Cs2ConfigModal } from './components/Cs2ConfigModal';
 import { UpdateModal } from './components/UpdateModal';
 import { AboutAppModal } from './components/AboutAppModal';
 import { StartGuideModal } from './components/StartGuideModal';
-import { AllGamesPanel } from './components/panels/AllGamesPanel';
-import { Cs2FaceitPanel } from './components/panels/Cs2FaceitPanel';
+import { GameAndCs2Panel } from './components/panels/GameAndCs2Panel';
 import { NetworkPingPanel } from './components/panels/NetworkPingPanel';
 import { PcOptimizePanel } from './components/panels/PcOptimizePanel';
 import { MatchRoadmapPanel } from './components/panels/MatchRoadmapPanel';
@@ -1115,7 +1114,7 @@ jobs:
         setShowAIModal(true);
         break;
       case 'open_faceit_bios':
-        setActiveNav('cs2');
+        setActiveNav('game_cs2');
         if (!roadmapManualDone.includes(stepId)) {
           const nextManual = [...roadmapManualDone, stepId];
           setRoadmapManualDone(nextManual);
@@ -1156,11 +1155,11 @@ jobs:
         else appendLog('[Мышь] Акселерация мыши уже отключена (Raw Input 1:1).');
         break;
       case 'open_best_autoexec':
-        setActiveNav('cs2');
+        setActiveNav('game_cs2');
         break;
       case 'open_steam_launch':
         setRoadmapSteamLaunchApplied(true);
-        setActiveNav('cs2');
+        setActiveNav('game_cs2');
         break;
       case 'run_prematch_clean':
         handleRunPreMatchClean();
@@ -1176,8 +1175,7 @@ jobs:
   const navPageTitles: Record<SidebarNavKey, string> = {
     overview: 'Панель управления BoostLab',
     roadmap: 'Пошаговая подготовка к матчу (14 шагов)',
-    games: '01. Буст всех игр и Anti-Lag Guard',
-    cs2: '02. Буст CS2, FACEIT и Авто-настройка',
+    game_cs2: '🎮 Игры и CS2 Hub (Auto-Boost, FACEIT, autoexec)',
     network: '03. Буст сети, DNS и пинга',
     pc: '04. Оптимизация ПК, WMI и датчики',
     code: 'Исходный код .NET 8 WPF (.EXE)',
@@ -1298,8 +1296,7 @@ jobs:
         <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-5">
           {/* Show Profile Switcher & Live Telemetry on main dashboard views */}
           {(activeNav === 'overview' ||
-            activeNav === 'games' ||
-            activeNav === 'cs2' ||
+            activeNav === 'game_cs2' ||
             activeNav === 'network' ||
             activeNav === 'pc') && (
             <ProfileTelemetryBar
@@ -1419,17 +1416,17 @@ jobs:
               {/* 4 Compact Glass Module Cards (Matching Sidebar Semantic Colors) */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <button
-                  onClick={() => setActiveNav('cs2')}
+                  onClick={() => setActiveNav('game_cs2')}
                   data-htip="card_cs2"
                   className="group text-left bg-[#1F0E13]/85 border border-[#DC2626]/55 hover:border-[#F87171] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <span className="text-[11px] font-mono font-bold text-[#FCA5A5] uppercase tracking-wider">
-                        Раздел 02 · Counter-Strike 2
+                        Единый игровой хаб · CS2 & Игры
                       </span>
                       <h2 className="text-lg font-bold text-white mt-1">
-                        АВТО-БУСТ CS2 и FACEIT
+                        ИГРЫ И CS2 HUB
                       </h2>
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-[#DC2626]/20 border border-[#DC2626]/50 flex items-center justify-center text-[#F87171] shrink-0">
@@ -1437,31 +1434,31 @@ jobs:
                     </div>
                   </div>
                   <p className="text-xs text-slate-200 leading-relaxed my-2.5">
-                    Умный подбор autoexec.cfg и cs2_video.txt под ваше железо, бэкап конфигов, Secure Boot / TPM 2.0 и полные конфиги Pro-игроков (m0NESY, donk, ZywOo, NiKo, s1mple, ropz).
+                    Авто-буст игр, Anti-Lag Guard, проверка готовности FACEIT (Secure Boot / TPM 2.0), autoexec.cfg, видео-настройки под ПК и конфиги Pro-игроков.
                   </p>
                   <div className="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs font-mono">
                     <span className="text-rose-200 truncate">
-                      SecBoot: {specs.bios.secureBootEnabled ? 'OK' : 'Проверка'} · TPM: {specs.bios.tpmEnabled ? '2.0' : 'Проверка'}
+                      SecBoot: {specs.bios.secureBootEnabled ? 'OK' : 'Проверка'} · Auto-Boost: {autoBoostEnabled ? 'Вкл' : 'Выкл'}
                     </span>
                     <span className="text-[#F87171] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
-                      <span>Открыть</span>
+                      <span>Открыть хаб</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </span>
                   </div>
                 </button>
 
                 <button
-                  onClick={() => setActiveNav('games')}
+                  onClick={() => setActiveNav('game_cs2')}
                   data-htip="card_games"
                   className="group text-left bg-[#1C1509]/85 border border-[#D97706]/55 hover:border-[#FBBF24] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <span className="text-[11px] font-mono font-bold text-[#FCD34D] uppercase tracking-wider">
-                        Раздел 01 · Игры
+                        Управление производительностью
                       </span>
                       <h2 className="text-lg font-bold text-white mt-1">
-                        Буст всех игр
+                        БУСТ ВСЕХ ИГР И СЛУЖБ
                       </h2>
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-[#D97706]/20 border border-[#D97706]/50 flex items-center justify-center text-[#FBBF24] shrink-0">
@@ -1469,14 +1466,14 @@ jobs:
                     </div>
                   </div>
                   <p className="text-xs text-slate-200 leading-relaxed my-2.5">
-                    Авто-буст при запуске игр, Anti-Lag Guard (пауза Windows Update на время матча), питание ПК/Ноутбук, GameDVR Off и приоритет над Steam/Discord.
+                    Управление питанием ЦП (ПК / Ноутбук), очистка Standby List ОЗУ, отключение GameDVR и приоритет игр над Steam и Discord.
                   </p>
                   <div className="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs font-mono">
                     <span className="text-amber-200 truncate">
                       Авто-буст: {autoBoostEnabled ? 'Вкл' : 'Выкл'} · Anti-Lag: {antiLagGuardEnabled ? 'Вкл' : 'Выкл'}
                     </span>
                     <span className="text-[#FBBF24] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
-                      <span>Открыть</span>
+                      <span>Открыть хаб</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </span>
                   </div>
@@ -1566,8 +1563,8 @@ jobs:
             />
           )}
 
-          {activeNav === 'games' && (
-            <AllGamesPanel
+          {activeNav === 'game_cs2' && (
+            <GameAndCs2Panel
               specs={specs}
               network={network}
               autoBoostEnabled={autoBoostEnabled}
@@ -1580,14 +1577,6 @@ jobs:
               onToggleGameDvr={handleToggleGameDvr}
               steamDiscordPriorityApplied={steamDiscordPriorityApplied}
               onApplySteamDiscordPriority={handleApplySteamDiscordPriority}
-              onLog={appendLog}
-            />
-          )}
-
-          {activeNav === 'cs2' && (
-            <Cs2FaceitPanel
-              specs={specs}
-              network={network}
               customAutoexecCfg={customAutoexecCfg}
               onSaveAutoexecText={setCustomAutoexecCfg}
               onOpenImportModal={() => setShowImportModal(true)}

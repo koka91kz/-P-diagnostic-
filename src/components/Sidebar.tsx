@@ -21,8 +21,7 @@ import {
 export type SidebarNavKey =
   | 'overview'
   | 'roadmap'
-  | 'games'
-  | 'cs2'
+  | 'game_cs2'
   | 'network'
   | 'pc'
   | 'code'
@@ -87,17 +86,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       iconIdleClass: 'text-[#34D399]',
     },
     {
-      key: 'games',
-      label: '1. Буст всех игр',
+      key: 'game_cs2',
+      label: '🎮 Игры и CS2 Hub',
       icon: Gamepad2,
-      idleClass: 'bg-[#1E170A]/90 text-amber-200 border-[#B45309]/55 hover:border-amber-400/75',
-      activeClass: 'bg-[#78350F] text-white border-[#FBBF24] shadow-md shadow-amber-950/60',
-      iconIdleClass: 'text-[#FBBF24]',
-    },
-    {
-      key: 'cs2',
-      label: '2. Буст CS2 и FACEIT',
-      icon: Target,
       badge: 'PRO',
       idleClass: 'bg-[#220F14]/90 text-rose-200 border-[#B91C1C]/55 hover:border-rose-400/75',
       activeClass: 'bg-[#7F1D1D] text-white border-[#F87171] shadow-md shadow-rose-950/60',

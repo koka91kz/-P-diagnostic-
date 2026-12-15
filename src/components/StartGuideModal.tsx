@@ -35,6 +35,17 @@ export const StartGuideModal: React.FC<StartGuideModalProps> = ({ isOpen, onClos
         {/* Content */}
         <div className="p-6 overflow-y-auto space-y-6 text-slate-300 text-sm">
           
+          {/* Android Warning Banner */}
+          <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start space-x-3 text-amber-200">
+            <span className="text-xl">💡</span>
+            <div className="space-y-1">
+              <h4 className="font-bold text-amber-300 text-xs uppercase tracking-wider">Важное напоминание про .EXE файлы</h4>
+              <p className="text-xs text-amber-200/90 leading-relaxed">
+                Файл <strong className="text-white">CS2CompReady.exe</strong> — это полноценная программа для настольных ПК и ноутбуков под управлением <strong className="text-white">Windows 10 / 11</strong>. На смартфонах с Android запустить `.exe` невозможно (поэтому телефон предлагает открыть его как текст или архив). Перекиньте скачанный файл на свой компьютер с Windows (по USB, в Телеграм или через облако) и запускайте там!
+              </p>
+            </div>
+          </div>
+
           {/* Step 1 */}
           <div className="flex items-start space-x-4 p-4 rounded-xl bg-[#1A1F2E]/60 border border-[#2B3548]">
             <div className="flex-shrink-0 w-8 h-8 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center font-bold text-sm">
