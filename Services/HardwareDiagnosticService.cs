@@ -593,8 +593,6 @@ namespace CS2CompReady.Services
             }
             if (specs.XmpNeedsAttentionDesktop)
                 issues.Add($"[BIOS XMP/EXPO] Частота ОЗУ на ПК: {specs.RamSpeedMhz} MHz (базовый профиль JEDEC) — включите XMP/EXPO в BIOS");
-            if (specs.IsAmdGpu && specs.IsAmdUlpsEnabled)
-                issues.Add("[GPU AMD] Активен энергосберегающий режим ULPS (EnableUlps=1) — отключается кнопкой «Забустить CS2»");
             if (specs.HasBattery && !specs.IsPluggedIn)
                 issues.Add($"[Питание] Ноутбук работает от батареи {specs.BatteryPercent}% (-12%) — подключите зарядку");
             if (!specs.IsUltimatePowerActive)
@@ -608,11 +606,9 @@ namespace CS2CompReady.Services
             if (!specs.IsMmcssOptimized)
                 issues.Add("[Буст ПК] Планировщик MMCSS Games не настроен (-5%) — выставляется GPU 8 / Priority 6");
             if (!specs.IsTcpNoDelayActive)
-                issues.Add("[Буст ПК] TCPNoDelay / TcpAckFrequency не активны (-4%) — включается в разделе сети");
+                issues.Add("[Буст ПК] TCPNoDelay не активен на основном шлюзе (-4%) — включается в разделе сети");
             if (!specs.GameModeEnabled)
                 issues.Add("[Буст ПК] Выключен Игровой режим Windows (-4%)");
-            if (!specs.HagsEnabled)
-                issues.Add("[Буст ПК] Выключено аппаратное планирование GPU HAGS (-4%)");
             if (specs.RamFreeGb > 0 && specs.RamFreeGb < 4.0)
                 issues.Add($"[Буст ПК] Мало свободной ОЗУ ({specs.RamFreeGb:F1} GB) (-6%) — запустите «Чистый старт перед матчем»");
             if (net != null && net.PacketLossPercent > 0)

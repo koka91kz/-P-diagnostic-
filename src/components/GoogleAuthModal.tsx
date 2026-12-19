@@ -3,8 +3,8 @@ import { GoogleUserAccount } from '../types/boostlab';
 import { X, ShieldCheck, ArrowRight, Mail, Lock, Eye, EyeOff, Trash2, UserPlus, LogIn } from 'lucide-react';
 
 interface StoredAuthRecord extends GoogleUserAccount {
+  saltHex?: string;
   passwordHashHex?: string;
-  rememberedPassword?: string;
 }
 
 interface GoogleAuthModalProps {
@@ -20,20 +20,56 @@ function loadSavedRecords(): StoredAuthRecord[] {
     const raw = localStorage.getItem(SAVED_ACCOUNTS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    // Strip any legacy plaintext password fields if present
+    return parsed.map((rec) => {
+      const { rememberedPassword: _legacyPwd, rememberPassword: _legacyFlag, ...clean } = rec as Record<string, unknown>;
+      void _legacyPwd;
+      void _legacyFlag;
+      return clean as unknown as StoredAuthRecord;
+    });
   } catch {
     return [];
   }
 }
 
-async function sha256Hex(text: string): Promise<string> {
-  if (typeof window !== 'undefined' && window.crypto?.subtle) {
-    const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-    return Array.from(new Uint8Array(buf))
+function generateSaltHex(): string {
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    const bytes = new Uint8Array(16);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes)
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  return `fb_${text.length}_${text.charCodeAt(0) || 0}`;
+  return 'boostlab_local_salt';
+}
+
+async function derivePasswordHashHex(email: string, password: string, saltHex: string): Promise<string> {
+  const input = `${saltHex}:${email.toLowerCase()}:${password}`;
+  if (typeof window !== 'undefined' && window.crypto?.subtle) {
+    const enc = new TextEncoder();
+    const keyMaterial = await window.crypto.subtle.importKey(
+      'raw',
+      enc.encode(input),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveBits']
+    );
+    const derived = await window.crypto.subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        salt: enc.encode(saltHex),
+        iterations: 100000,
+        hash: 'SHA-256',
+      },
+      keyMaterial,
+      256
+    );
+    return Array.from(new Uint8Array(derived))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return `fb_${input.length}`;
 }
 
 export const GoogleLogoSvg: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -69,7 +105,6 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-  const [rememberPassword, setRememberPassword] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedRecords, setSavedRecords] = useState<StoredAuthRecord[]>(() => loadSavedRecords());
 
@@ -105,15 +140,13 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
       avatarColor: provider === 'Google' ? '#2563EB' : '#7C3AED',
       provider,
       rememberMe,
-      rememberPassword,
     };
   };
 
   const handleSelectSaved = (rec: StoredAuthRecord) => {
     setCustomName(rec.name);
     setCustomEmail(rec.email);
-    setPassword(rec.rememberPassword && rec.rememberedPassword ? rec.rememberedPassword : '');
-    setRememberPassword(Boolean(rec.rememberPassword));
+    setPassword('');
     setErrorMsg(null);
   };
 
@@ -128,8 +161,8 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     const normalizedEmail = rawEmail.includes('@') ? rawEmail : `${rawEmail}@gmail.com`;
 
     if (mode === 'register') {
-      if (password.length < 4) {
-        setErrorMsg('Пароль должен содержать минимум 4 символа.');
+      if (password.length < 6) {
+        setErrorMsg('Пароль должен содержать минимум 6 символов.');
         return;
       }
       if (password !== confirmPassword) {
@@ -140,12 +173,13 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
         setErrorMsg('Этот Email уже зарегистрирован — выберите вкладку «Вход».');
         return;
       }
-      const pwdHash = await sha256Hex(`${normalizedEmail.toLowerCase()}:${password}`);
+      const saltHex = generateSaltHex();
+      const pwdHash = await derivePasswordHashHex(normalizedEmail, password, saltHex);
       const baseAcc = buildAccountMeta(customName, normalizedEmail, 'BoostLab');
       const rec: StoredAuthRecord = {
         ...baseAcc,
+        saltHex,
         passwordHashHex: pwdHash,
-        rememberedPassword: rememberPassword ? password : '',
       };
       persistRecords([rec, ...savedRecords].slice(0, 5));
       onSelectAccount(baseAcc);
@@ -156,12 +190,15 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     // Login mode
     const existing = savedRecords.find((r) => r.email.toLowerCase() === normalizedEmail.toLowerCase());
     if (!existing) {
-      setErrorMsg('Аккаунт не найден. Переключитесь на «Регистрация» или нажмите «Войти через Google».');
+      setErrorMsg('Аккаунт не найден. Переключитесь на «Регистрация» или выберите «Привязать профиль Google».');
       return;
     }
     if (existing.passwordHashHex) {
-      const enteredHash = await sha256Hex(`${normalizedEmail.toLowerCase()}:${password}`);
-      if (enteredHash !== existing.passwordHashHex) {
+      const salt = existing.saltHex || '';
+      const enteredHash = salt
+        ? await derivePasswordHashHex(normalizedEmail, password, salt)
+        : '';
+      if (!salt || enteredHash !== existing.passwordHashHex) {
         setErrorMsg('Неверный пароль для этого аккаунта.');
         return;
       }
@@ -170,8 +207,6 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     const updatedRec: StoredAuthRecord = {
       ...existing,
       rememberMe,
-      rememberPassword,
-      rememberedPassword: rememberPassword && password ? password : '',
     };
     persistRecords([
       updatedRec,
@@ -186,7 +221,6 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
       avatarColor: updatedRec.avatarColor,
       provider: updatedRec.provider || 'BoostLab',
       rememberMe,
-      rememberPassword,
     });
     onClose();
   };
@@ -195,19 +229,25 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     setErrorMsg(null);
     const rawEmail = customEmail.trim();
     if (!rawEmail) {
-      setErrorMsg('Укажите вашу Google-почту (например, name@gmail.com) для привязки.');
+      setErrorMsg('Укажите вашу Google-почту (например, name@gmail.com) для локальной привязки профиля.');
       return;
     }
     const normalizedEmail = rawEmail.includes('@') ? rawEmail : `${rawEmail}@gmail.com`;
     const existing = savedRecords.find((r) => r.email.toLowerCase() === normalizedEmail.toLowerCase());
     const baseAcc = buildAccountMeta(customName || existing?.name || '', normalizedEmail, 'Google');
-    const pwdHash = password ? await sha256Hex(`${normalizedEmail.toLowerCase()}:${password}`) : existing?.passwordHashHex;
+
+    let saltHex = existing?.saltHex;
+    let pwdHash = existing?.passwordHashHex;
+    if (password) {
+      saltHex = generateSaltHex();
+      pwdHash = await derivePasswordHashHex(normalizedEmail, password, saltHex);
+    }
 
     const rec: StoredAuthRecord = {
       ...baseAcc,
       id: existing?.id || baseAcc.id,
+      saltHex,
       passwordHashHex: pwdHash,
-      rememberedPassword: rememberPassword && password ? password : existing?.rememberedPassword,
     };
     persistRecords([
       rec,
@@ -231,9 +271,9 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
               <GoogleLogoSvg className="w-4.5 h-4.5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white">Аккаунт BoostLab и Google</h3>
+              <h3 className="text-sm font-bold text-white">Профиль BoostLab (локальный)</h3>
               <p className="text-[11px] text-slate-400">
-                Вход, регистрация и сохранение профиля
+                Хранение имени и настроек ПК только на вашем устройстве
               </p>
             </div>
           </div>
@@ -283,7 +323,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
           {savedRecords.length > 0 && (
             <div className="space-y-2">
               <span className="text-[11px] font-medium text-slate-400 block">
-                Сохранённые аккаунты (нажмите для подстановки):
+                Сохранённые профили (нажмите для выбора Email):
               </span>
               {savedRecords.map((acc) => (
                 <div
@@ -307,7 +347,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
                           {acc.name} · <span className="text-[#60A5FA]">{acc.provider || 'Google'}</span>
                         </div>
                         <div className="text-[10.5px] text-slate-400 truncate font-mono">
-                          {acc.email}{acc.rememberPassword ? ' · пароль сохранён' : ''}
+                          {acc.email}
                         </div>
                       </div>
                     </div>
@@ -331,7 +371,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
               type="text"
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
-              placeholder={mode === 'register' ? 'Имя или игровой ник' : 'Имя / ник (для Google или нового профиля)'}
+              placeholder={mode === 'register' ? 'Имя или игровой ник' : 'Имя / ник профиля'}
               className="w-full px-3 py-2 rounded-lg bg-[#0B0F19]/85 border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB]"
             />
 
@@ -340,15 +380,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
               <input
                 type="email"
                 value={customEmail}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setCustomEmail(val);
-                  const found = savedRecords.find((r) => r.email.toLowerCase() === val.trim().toLowerCase());
-                  if (found?.rememberPassword && found.rememberedPassword && !password) {
-                    setPassword(found.rememberedPassword);
-                    setRememberPassword(true);
-                  }
-                }}
+                onChange={(e) => setCustomEmail(e.target.value)}
                 placeholder="name@gmail.com"
                 required
                 className="w-full pl-8 pr-3 py-2 rounded-lg bg-[#0B0F19]/85 border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB]"
@@ -361,7 +393,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
                 type={showPwd ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Пароль"
+                placeholder={mode === 'register' ? 'Пароль (от 6 символов)' : 'Пароль'}
                 className="w-full pl-8 pr-9 py-2 rounded-lg bg-[#0B0F19]/85 border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB]"
               />
               <button
@@ -387,8 +419,8 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
               </div>
             )}
 
-            {/* Чекбоксы: Запомнить меня и Запомнить пароль */}
-            <div className="p-2.5 rounded-xl bg-[#0B0F19]/75 border border-white/10 space-y-1.5 text-xs">
+            {/* Чекбокс: Запомнить меня */}
+            <div className="p-2.5 rounded-xl bg-[#0B0F19]/75 border border-white/10 text-xs">
               <label className="flex items-center gap-2 cursor-pointer text-slate-200">
                 <input
                   type="checkbox"
@@ -396,16 +428,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
                   onChange={(e) => setRememberMe(e.target.checked)}
                   className="rounded accent-[#2563EB]"
                 />
-                <span>Запомнить меня (автовход при следующем запуске)</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer text-blue-300">
-                <input
-                  type="checkbox"
-                  checked={rememberPassword}
-                  onChange={(e) => setRememberPassword(e.target.checked)}
-                  className="rounded accent-[#10B981]"
-                />
-                <span>Запомнить пароль для быстрого входа</span>
+                <span>Запомнить профиль на этом устройстве (пароль не сохраняется)</span>
               </label>
             </div>
 
@@ -423,7 +446,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
                   : 'bg-[#2563EB] hover:bg-blue-500 text-white'
               }`}
             >
-              {mode === 'register' ? '✨ Создать аккаунт и войти' : '🔐 Войти по паролю'}
+              {mode === 'register' ? '✨ Создать профиль и войти' : '🔐 Войти по паролю'}
             </button>
 
             <button
@@ -432,13 +455,13 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
               className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <GoogleLogoSvg className="w-4 h-4 shrink-0" />
-              <span>{mode === 'register' ? 'Создать и войти через Google' : 'Войти / Привязать через Google'}</span>
+              <span>Привязать локальный профиль (почта)</span>
             </button>
           </form>
 
           <div className="flex items-center gap-2 text-[11px] text-[#10B981] bg-[#10B981]/10 border border-[#10B981]/25 rounded-lg px-3 py-2">
             <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>В Windows .EXE пароли шифруются системным DPAPI, в веб-версии — SHA-256 профиль без передачи на сторонние серверы.</span>
+            <span>Пароли не сохраняются в открытом виде: в веб-версии используется соль + PBKDF2 SHA-256, а в Windows .EXE — системное шифрование DPAPI.</span>
           </div>
         </div>
       </div>

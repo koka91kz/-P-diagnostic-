@@ -129,7 +129,7 @@ app.post('/api/ai/analyze-system', async (req, res) => {
 Конфигурация железа:
 - Форм-фактор (WMI ChassisTypes): ${specs?.deviceModeLabel || (specs?.isLaptop ? 'Ноутбук' : 'Стационарный ПК')}
 - Процессор: ${specs?.cpu || 'Не указан'} (${specs?.cpuCores || 'N/A'} логических потоков, темп: ${specs?.cpuTempCelsius ? `${specs.cpuTempCelsius}°C` : 'N/A'})
-- Видеокарта: ${specs?.gpu || 'Не указана'} (VRAM: ${specs?.vram || 'Не определено'}, драйвер: ${specs?.gpuDriverVersion || 'N/A'}${specs?.isAmdUlpsEnabled === true ? ', AMD ULPS=Вкл (рекомендуется EnableUlps=0)' : ''})
+- Видеокарта: ${specs?.gpu || 'Не указана'} (VRAM: ${specs?.vram || 'Не определено'}, драйвер: ${specs?.gpuDriverVersion || 'N/A'})
 - ОЗУ: ${specs?.ramTotalGb ? `${specs.ramTotalGb} GB` : 'Не определено (в браузере ограничено)'} ${specs?.ramType || ''} ${specs?.ramSpeedMhz ? `текущая частота ${specs.ramSpeedMhz} MHz` : ''} ${specs?.ramRatedSpeedMhz ? `(паспортная ${specs.ramRatedSpeedMhz} MHz)` : ''} ${specs?.ramFreeGb ? `(свободно ${specs.ramFreeGb} GB)` : ''}
 - Частота обновления экрана (реальный тест): ${specs?.refreshRateHz ? `${specs.refreshRateHz} Hz` : 'Не измерена'}
 - Частота опроса мыши (реальный тест): ${mousePolling ? `${mousePolling.measuredHz} Hz (стабильность ${mousePolling.stabilityPercent}%)` : 'Не измерена'}

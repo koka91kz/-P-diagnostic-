@@ -1674,15 +1674,184 @@ namespace CS2CompReady.Services
             new SteamDiscordPriorityService().RevertPriorityOptimizations();
         }
 
+        public List<string> AnalyzeCs2CrashDiagnostics(Action<string>? log = null)
+        {
+            var findings = new List<string>();
+            try
+            {
+                // 1. Проверка мини-дампов сбоев Steam / CS2 (cs2_*.mdmp за последние 14 дней)
+                var dumpDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                string? steamExe = ResolveSteamExePath();
+                string? steamRoot = !string.IsNullOrWhiteSpace(steamExe) ? Path.GetDirectoryName(steamExe) : null;
+                if (!string.IsNullOrWhiteSpace(steamRoot))
+                {
+                    dumpDirs.Add(Path.Combine(steamRoot, "dumps"));
+                }
+                foreach (var lib in Cs2ConfigService.GetAllSteamLibraryPaths())
+                {
+                    dumpDirs.Add(Path.Combine(lib, "dumps"));
+                }
+
+                var recentDumps = new List<FileInfo>();
+                DateTime dumpCutoff = DateTime.Now.AddDays(-14);
+                foreach (var dir in dumpDirs)
+                {
+                    try
+                    {
+                        if (!Directory.Exists(dir)) continue;
+                        foreach (var file in new DirectoryInfo(dir).GetFiles("cs2_*.mdmp"))
+                        {
+                            if (file.LastWriteTime >= dumpCutoff)
+                            {
+                                recentDumps.Add(file);
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                if (recentDumps.Count > 0)
+                {
+                    var latest = recentDumps.OrderByDescending(f => f.LastWriteTime).First();
+                    findings.Add($"• Найдено {recentDumps.Count} мини-дампов вылета CS2 за 14 дней (последний: {latest.Name} от {latest.LastWriteTime:dd.MM HH:mm}).");
+                    log?.Invoke($"[CS2 Diag] Найдены мини-дампы вылета CS2 ({recentDumps.Count}), последний {latest.Name}.");
+                }
+                else
+                {
+                    findings.Add("• Свежих мини-дампов вылета cs2_*.mdmp в папке Steam\\dumps за 14 дней не обнаружено.");
+                }
+
+                // 2. Анализ журнала Windows (Application / System за 7 дней: cs2.exe, TDR nvlddmkm/amdkmdag 4101, Kernel-Power)
+                string psDiag = @"
+                    $cutoff = (Get-Date).AddDays(-7)
+                    $appCrashes = 0
+                    $tdrCount = 0
+                    $kernelPower = 0
+                    try {
+                        $appEvents = Get-WinEvent -FilterHashtable @{ LogName='Application'; Id=1000,1001; StartTime=$cutoff } -MaxEvents 80 -ErrorAction SilentlyContinue
+                        if ($appEvents) {
+                            $appCrashes = @($appEvents | Where-Object { $_.Message -match 'cs2\.exe|steamwebhelper\.exe|tier0\.dll|rendersystemdx11\.dll' }).Count
+                        }
+                    } catch {}
+                    try {
+                        $sysEvents = Get-WinEvent -FilterHashtable @{ LogName='System'; Id=4101,41; StartTime=$cutoff } -MaxEvents 60 -ErrorAction SilentlyContinue
+                        if ($sysEvents) {
+                            $tdrCount = @($sysEvents | Where-Object { $_.Id -eq 4101 -or $_.ProviderName -match 'Display|nvlddmkm|amdkmdag' }).Count
+                            $kernelPower = @($sysEvents | Where-Object { $_.Id -eq 41 }).Count
+                        }
+                    } catch {}
+                    Write-Output ""DIAG:$appCrashes|$tdrCount|$kernelPower""
+                ";
+                string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(psDiag));
+                using var proc = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -EncodedCommand {encoded}")
+                {
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                string stdout = proc?.StandardOutput.ReadToEnd() ?? "";
+                proc?.WaitForExit(4500);
+
+                foreach (var line in stdout.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (!line.StartsWith("DIAG:", StringComparison.Ordinal)) continue;
+                    var parts = line.Substring(5).Split('|');
+                    if (parts.Length == 3
+                        && int.TryParse(parts[0], out int appCrashes)
+                        && int.TryParse(parts[1], out int tdrCount)
+                        && int.TryParse(parts[2], out int kernelPower))
+                    {
+                        if (tdrCount > 0)
+                        {
+                            findings.Add($"• Журнал Windows: зафиксировано {tdrCount} сбросов видеодрайвера (Event ID 4101 TDR). Рекомендуется чистая установка драйвера GPU (DDU) и отказ от разгона VRAM/ядра.");
+                            log?.Invoke($"[CS2 Diag] ⚠ EventLog: обнаружено {tdrCount} сбросов видеодрайвера (TDR 4101).");
+                        }
+                        if (appCrashes > 0)
+                        {
+                            findings.Add($"• Журнал Windows: зафиксировано {appCrashes} сбоев модулей CS2/Steam за 7 дней (проверьте целостность файлов и XMP/EXPO).");
+                            log?.Invoke($"[CS2 Diag] ⚠ EventLog: {appCrashes} сбоев cs2.exe/rendersystemdx11 за 7 дней.");
+                        }
+                        if (kernelPower > 0)
+                        {
+                            findings.Add($"• Журнал Windows: {kernelPower} внезапных отключений питания (Kernel-Power 41) — проверьте БП, кабели GPU и температуры.");
+                        }
+                        if (tdrCount == 0 && appCrashes == 0 && kernelPower == 0)
+                        {
+                            findings.Add("• Журнал Windows (Application/System): критических сбоев драйвера GPU (TDR 4101) и cs2.exe за 7 дней не найдено.");
+                        }
+                    }
+                }
+
+                // 3. Проверка конфигурации CS2 (// внутри KeyValues cs2_video.txt и -high/-threads в localconfig.vdf)
+                var cfgSvc = new Cs2ConfigService();
+                string? localCfgDir = cfgSvc.DetectActiveSteamUserLocalCfgDirectory();
+                if (!string.IsNullOrWhiteSpace(localCfgDir))
+                {
+                    string videoPath = Path.Combine(localCfgDir, "cs2_video.txt");
+                    if (File.Exists(videoPath))
+                    {
+                        var badLines = File.ReadAllLines(videoPath).Where(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal)).Count();
+                        if (badLines > 0)
+                        {
+                            findings.Add($"• В cs2_video.txt найдены комментарии «//» ({badLines} строк) — парсер KeyValues Source 2 может сбрасывать видео-настройки. Нажмите «Лучший конфиг» для перегенерации.");
+                        }
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(steamRoot))
+                {
+                    string userDataDir = Path.Combine(steamRoot, "userdata");
+                    if (Directory.Exists(userDataDir))
+                    {
+                        bool riskyFlagsFound = false;
+                        foreach (var vdf in Directory.GetFiles(userDataDir, "localconfig.vdf", SearchOption.AllDirectories))
+                        {
+                            try
+                            {
+                                string txt = File.ReadAllText(vdf);
+                                if (txt.Contains("-high", StringComparison.OrdinalIgnoreCase)
+                                    || txt.Contains("-threads", StringComparison.OrdinalIgnoreCase)
+                                    || txt.Contains("-vulkan", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    riskyFlagsFound = true;
+                                    break;
+                                }
+                            }
+                            catch { }
+                        }
+                        if (riskyFlagsFound)
+                        {
+                            findings.Add("• В параметрах запуска Steam (localconfig.vdf) обнаружены устаревшие флаги (-high / -threads / -vulkan) — уберите их в свойствах CS2 для стабильного старта.");
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                findings.Add($"• Диагностика журналов CS2 выполнена частично: {ex.Message}");
+            }
+
+            return findings;
+        }
+
         public async Task<(bool Success, string Message)> RepairCs2StabilityAsync(
             Action<string>? log = null,
             bool verifyGameFilesInSteam = false)
         {
             var notes = new List<string>();
-            log?.Invoke("[CS2 Repair] Запуск комплексного устранения вылетов и долгого старта CS2...");
+            log?.Invoke("[CS2 Repair] Запуск диагностики вылетов и комплексного восстановления CS2...");
 
             await Task.Run(() =>
             {
+                // 0. Диагностика реальных причин вылетов и долгого запуска
+                var diagFindings = AnalyzeCs2CrashDiagnostics(log);
+                if (diagFindings.Count > 0)
+                {
+                    notes.Add("Результаты диагностики сбоев CS2:");
+                    notes.AddRange(diagFindings);
+                    notes.Add("");
+                }
+
                 // 1. Откатываем агрессивные твики планировщика, HAGS, питания, сети и приоритетов
                 RevertAllToWindowsDefaults();
                 notes.Add("• Откатаны рискованные твики реестра: SystemResponsiveness=20, NetworkThrottlingIndex=10, Win32PrioritySeparation=2, PROCTHROTTLEMIN=5%, HAGS сброшен на стандарт драйвера.");
@@ -1744,7 +1913,7 @@ namespace CS2CompReady.Services
             }
 
             notes.Add("\nВАЖНО: Перезагрузите компьютер один раз, чтобы Windows применила сброс HAGS, планировщика и сетевых параметров. После перезагрузки первый запуск CS2 может занять на 10–15 сек дольше, пока компилируются шейдеры.");
-            return (true, "✓ Комплексное восстановление CS2 выполнено!\n\n" + string.Join("\n", notes));
+            return (true, "✓ Комплексное восстановление и диагностика CS2 выполнены!\n\n" + string.Join("\n", notes));
         }
 
         private static bool EnablePrivilege(string privilegeName)

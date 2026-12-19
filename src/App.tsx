@@ -29,6 +29,8 @@ import { runLiveJitterTest } from './services/networkProber';
 import {
   BUILD_EXE_BAT_SCRIPT,
   buildAllInOneInstallerCmd,
+  buildQuickCleanTempPowerShell,
+  buildPreMatchCleanerPowerShell,
 } from './data/optimizationScript';
 import { CSHARP_PROJECT_FILES } from './data/csharpProjectFiles';
 import { Sidebar, SidebarNavKey } from './components/Sidebar';
@@ -964,16 +966,24 @@ jobs:
   };
 
   const handleQuickCleanTemp = () => {
-    const simulatedFreed = Number((184 + (specs.cpuCores || 4) * 14.5).toFixed(1));
-    setTempCleanedMb(simulatedFreed);
-    appendLog(`[Cleaner] Быстрая очистка %TEMP% и C:\\Windows\\Temp: освобождено ${simulatedFreed} МБ (в Windows .EXE удаляет файлы напрямую).`);
+    try {
+      navigator.clipboard.writeText(buildQuickCleanTempPowerShell());
+    } catch {
+      // clipboard unavailable
+    }
+    setTempCleanedMb(0);
+    appendLog('[Cleaner] Команда очистки %TEMP% и C:\\Windows\\Temp скопирована в буфер для PowerShell (в Windows .EXE выполняется напрямую).');
   };
 
   const handleRunPreMatchClean = () => {
-    const freedMb = Number((240 + (specs.cpuCores || 4) * 18.5).toFixed(1));
-    const heavyAppsNote = 'Шейдеры GPU и Steam сохранены. В .EXE также проверяет браузеры/торренты и чистит Standby RAM + DNS.';
-    setPreMatchResult({ freedMb, heavyAppsNote });
-    appendLog(`[Чистый старт] %TEMP%, Standby RAM и DNS очищены (~${freedMb} МБ). Кэш шейдеров GPU и Steam сохранены для быстрого старта CS2.`);
+    try {
+      navigator.clipboard.writeText(buildPreMatchCleanerPowerShell());
+    } catch {
+      // clipboard unavailable
+    }
+    const heavyAppsNote = 'Команда «Чистого старта» (%TEMP% + DNS Flush, шейдеры GPU и Steam сохранены) скопирована для PowerShell; в .EXE чистит Standby RAM напрямую.';
+    setPreMatchResult({ freedMb: 0, heavyAppsNote });
+    appendLog('[Чистый старт] Команда очистки %TEMP% и DNS скопирована в буфер (шейдеры GPU и Steam полностью сохранены).');
   };
 
   const handleToggleMouseAccel = () => {

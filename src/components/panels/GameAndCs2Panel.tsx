@@ -12,6 +12,7 @@ import {
   insertProCrosshairIntoAutoexec,
 } from '../../data/optimizationScript';
 import { buildCs2VideoTxt, classifyHardwareTier } from '../../data/boostlabData';
+import { PresentMonAnalyzerCard } from '../PresentMonAnalyzerCard';
 import {
   Gamepad2,
   Flame,
@@ -282,16 +283,17 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
   const handleCleanSteamCache = async () => {
     if (steamCacheBusy) return;
     setSteamCacheBusy(true);
-    setSteamCacheStatus('Штатное завершение Steam (-shutdown) и очистка htmlcache/httpcache/logs/dumps...');
-    onLog('[Steam Cache] Запущена безопасная очистка кэша Steam (shadercache и userdata полностью сохраняются)...');
-
-    await new Promise((r) => setTimeout(r, 650));
-    const simulatedFreedMb = Number((120 + (specs.cpuCores || 4) * 18.5).toFixed(1));
+    try {
+      navigator.clipboard.writeText(buildSteamCacheCleanPowerShell());
+    } catch {
+      // clipboard unavailable
+    }
+    await new Promise((r) => setTimeout(r, 250));
     setSteamCacheBusy(false);
     setSteamCacheStatus(
-      `Кэш веб-браузера Steam очищен (~${simulatedFreedMb} МБ). Папки shadercache и userdata не затронуты!`
+      'Команда безопасной очистки кэша Steam (-shutdown + htmlcache/httpcache/logs/dumps, без удаления shadercache и userdata) скопирована в буфер! Вставьте в PowerShell на ПК (Win+X → Терминал).'
     );
-    onLog(`[Steam Cache] Готово: htmlcache/httpcache/logs/dumps очищены (~${simulatedFreedMb} МБ).`);
+    onLog('[Steam Cache] Скопирована PowerShell-команда безопасной очистки веб-кэша Steam (shadercache и userdata сохраняются).');
   };
 
   const handleCopySteamCleanPs = () => {
@@ -689,6 +691,9 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
           </div>
         </div>
       </div>
+
+      {/* PART 3.5: INTEL PRESENTMON CSV BEFORE/AFTER ANALYZER */}
+      <PresentMonAnalyzerCard onLog={onLog} />
 
       {/* PART 4: AUTOEXEC & VIDEO CONFIG EDITOR + STEAM LAUNCH */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

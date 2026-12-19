@@ -989,7 +989,7 @@ namespace CS2CompReady
                     var list = new List<string>();
                     list.Add("ℹ Ваши файлы autoexec.cfg, cs2_video.txt и параметры запуска не изменялись (автоперезапись конфигов отключена).");
 
-                    // 1. Буст cs2.exe GPU (GpuPreference=2 + AMD ULPS Off + очистка конфликтных IFEO/AppCompatFlags)
+                    // 1. Буст cs2.exe GPU (GpuPreference=2 + очистка конфликтных IFEO/AppCompatFlags без рискованных твиков)
                     var (_, _, boostLogs) = _optService.BoostCs2ExeDirect();
                     list.AddRange(boostLogs);
 
@@ -1581,8 +1581,8 @@ namespace CS2CompReady
             PrgFullOpt.Value = 85;
             TxtFullOptProgressLabel.Text = "85%";
 
-            // Шаг 4: Полный буст MMCSS, GameMode, HAGS, Mouse 1:1 и GPU CS2 (+ AMD ULPS Off)
-            TxtFullOptStepStatus.Text = "Шаг 4/4: MMCSS Games, отключение GameDVR, акселерации мыши 1:1, GPU CS2 и AMD ULPS Off...";
+            // Шаг 4: Полный буст MMCSS, GameMode, Mouse 1:1 и GPU CS2 (без принудительного HAGS/ULPS)
+            TxtFullOptStepStatus.Text = "Шаг 4/4: MMCSS Games, отключение GameDVR, акселерации мыши 1:1 и привязка GPU CS2...";
             AppendLog("[Оптимизация 4/4] Применение игровых параметров Windows...");
             var boostRes = await Task.Run(() => _optService.BoostPcForGaming(hasBasicGpu));
             foreach (var l in boostRes.AppliedTweaks) AppendLog($"  ✓ {l}");
@@ -1759,10 +1759,9 @@ namespace CS2CompReady
             SetFaceitBadge(BadgeFaceitNetwork, TxtFaceitNetwork, specs.NetworkType == "Ethernet",
                 $"✓ Кабель Ethernet LAN", $"⚠ {specs.NetworkType} (возможен джиттер)");
 
-            string amdNote = specs.IsAmdGpu ? (specs.IsAmdUlpsEnabled ? " + отключит AMD ULPS" : " + AMD ULPS уже Off ✓") : "";
             string tierNow = _cs2ConfigService.ClassifyHardwareTier(specs);
             TxtCs2BoostStatus.Text = specs.IsCs2HighPerfGpuSet
-                ? $"✓ Класс ПК: {tierNow} · Дискретная GPU (GpuPreference=2) активна{amdNote}. Нажмите для буста питания и запуска CS2 (ваши конфиги не трогаются)."
+                ? $"✓ Класс ПК: {tierNow} · Дискретная GPU (GpuPreference=2) активна. Нажмите для буста питания и запуска CS2 (ваши конфиги не трогаются)."
                 : $"Класс ПК: {tierNow} · Переведёт GPU в высокий режим и стабильно запустит CS2 без перезаписи ваших конфигов.";
 
             // DNS индикация

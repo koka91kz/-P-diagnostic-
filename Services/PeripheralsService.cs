@@ -455,13 +455,8 @@ namespace CS2CompReady.Services
                 report.Add($"✓ Монитор: уже работает на максимальной частоте ({mon.CurrentRefreshHz} Hz для {mon.CurrentWidth}x{mon.CurrentHeight}).");
             }
 
-            try
-            {
-                using var hagsKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers");
-                hagsKey?.SetValue("HwSchMode", 2, RegistryValueKind.DWord);
-                report.Add("✓ Графика/Дисплей: HAGS (Hardware-Accelerated GPU Scheduling) ВКЛЮЧЁН.");
-            }
-            catch { }
+            // Графика / HAGS: оставляем на стандарте драйвера (не форсируем HwSchMode=2, чтобы избежать DXGI вылетов CS2)
+            report.Add($"✓ Графика/Дисплей: HAGS {(mon.HagsEnabled ? "включён драйвером" : "оставлен на безопасном стандарте Windows")}.");
 
             // 4. Наушники / Звук: не приглушать игру при звонках/Discord + High MMCSS
             ApplyAudioSettings(3, true);

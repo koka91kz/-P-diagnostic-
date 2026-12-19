@@ -102,28 +102,36 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
   const [copiedCleanPs, setCopiedCleanPs] = useState(false);
   const [copiedPreMatchPs, setCopiedPreMatchPs] = useState(false);
   const [isRefreshingTemps, setIsRefreshingTemps] = useState(false);
-  const [liveTemps, setLiveTemps] = useState({
-    cpu: specs.cpuTempCelsius || 43,
-    gpu: 48,
-    ssd: 36,
-    vrm: 40,
-    thermalZone: 39,
-  });
+  const [copiedLhmCmd, setCopiedLhmCmd] = useState(false);
+
+  const hasWmiTemp = typeof specs.cpuTempCelsius === 'number' && specs.cpuTempCelsius > 0;
 
   const refreshTemps = () => {
+    if (specs.source !== 'windows_report') {
+      onLog('[Датчики] В браузере температуры ПК недоступны напрямую — откройте «Считать WMI / BIOS» или установите LibreHardwareMonitor.');
+      onOpenImportModal();
+      return;
+    }
     setIsRefreshingTemps(true);
-    onLog('[Датчики] Опрос ACPI ThermalZone и WMI сенсоров температур...');
     setTimeout(() => {
-      setLiveTemps({
-        cpu: Math.floor(41 + Math.random() * 7),
-        gpu: Math.floor(46 + Math.random() * 8),
-        ssd: Math.floor(34 + Math.random() * 5),
-        vrm: Math.floor(37 + Math.random() * 6),
-        thermalZone: Math.floor(38 + Math.random() * 5),
-      });
       setIsRefreshingTemps(false);
-      onLog('[Датчики] Все температуры успешно обновлены (CPU, GPU, NVMe, VRM, ACPI).');
-    }, 600);
+      onLog(
+        hasWmiTemp
+          ? `[Датчики] По данным WMI-отчёта: ACPI ThermalZone = ${specs.cpuTempCelsius}°C. Для точных датчиков GPU/SSD/VRM используйте LibreHardwareMonitor.`
+          : '[Датчики] Текущий WMI-отчёт не вернул температуру ACPI. Для точных температур установите LibreHardwareMonitor.'
+      );
+    }, 300);
+  };
+
+  const copyLhmWinGet = () => {
+    try {
+      navigator.clipboard.writeText('winget install --id LibreHardwareMonitor.LibreHardwareMonitor --exact');
+      setCopiedLhmCmd(true);
+      onLog('[Датчики] Скопирована команда установки LibreHardwareMonitor через WinGet.');
+      setTimeout(() => setCopiedLhmCmd(false), 2000);
+    } catch {
+      // ignore
+    }
   };
 
   const mouseTimestampsRef = useRef<number[]>([]);
@@ -307,49 +315,58 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
           </div>
         </div>
 
-        {/* Detailed Hardware Temperatures & Sensors */}
+        {/* Honest Hardware Temperatures & Sensors (WMI / LibreHardwareMonitor) */}
         <div className="p-4 rounded-xl glass-subpanel space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
               <Activity className="w-4 h-4 text-[#10B981]" />
-              <span>Мониторинг температур и датчиков (WMI / ACPI / SMART)</span>
+              <span>Датчики температур (WMI / ACPI / LibreHardwareMonitor)</span>
             </div>
-            <button
-              onClick={refreshTemps}
-              disabled={isRefreshingTemps}
-              data-htip="pc_btn_refresh_temps"
-              className="px-2.5 py-1 rounded-lg bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/40 text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
-            >
-              <RotateCcw className={`w-3 h-3 ${isRefreshingTemps ? 'animate-spin' : ''}`} />
-              <span>{isRefreshingTemps ? 'Опрос датчиков...' : 'Обновить температуры'}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={copyLhmWinGet}
+                className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1"
+                title="Скопировать команду WinGet для установки LibreHardwareMonitor"
+              >
+                {copiedLhmCmd ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedLhmCmd ? 'WinGet LHM скопирован' : 'LHM (WinGet)'}</span>
+              </button>
+              <button
+                onClick={refreshTemps}
+                disabled={isRefreshingTemps}
+                data-htip="pc_btn_refresh_temps"
+                className="px-2.5 py-1 rounded-lg bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/40 text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <RotateCcw className={`w-3 h-3 ${isRefreshingTemps ? 'animate-spin' : ''}`} />
+                <span>{specs.source === 'windows_report' ? 'Проверить WMI' : 'Загрузить WMI'}</span>
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
             <div data-htip="pc_sensor_tile" className="p-2.5 rounded-xl bg-[#131B2E]/65 border border-white/10 text-center space-y-0.5 cursor-help">
-              <div className="text-[10px] text-slate-400 font-mono">CPU Package</div>
-              <div className="text-sm font-bold text-[#10B981] tabular-nums">{liveTemps.cpu}°C</div>
-              <div className="text-[10px] text-slate-400">Норма</div>
+              <div className="text-[10px] text-slate-400 font-mono">CPU / ACPI WMI</div>
+              <div className={`text-sm font-bold tabular-nums ${hasWmiTemp ? (specs.cpuTempCelsius! >= 85 ? 'text-rose-400' : 'text-[#10B981]') : 'text-slate-400'}`}>
+                {hasWmiTemp ? `${specs.cpuTempCelsius}°C` : '—'}
+              </div>
+              <div className="text-[10px] text-slate-400">
+                {hasWmiTemp ? (specs.cpuTempCelsius! >= 85 ? 'Высокая!' : 'Реальный WMI') : 'Нужен отчёт WMI'}
+              </div>
             </div>
             <div data-htip="pc_sensor_tile" className="p-2.5 rounded-xl bg-[#131B2E]/65 border border-white/10 text-center space-y-0.5 cursor-help">
               <div className="text-[10px] text-slate-400 font-mono">GPU Core</div>
-              <div className="text-sm font-bold text-[#10B981] tabular-nums">{liveTemps.gpu}°C</div>
-              <div className="text-[10px] text-slate-400">Активно</div>
+              <div className="text-xs font-bold text-blue-300 pt-0.5">Через LHM / Драйвер</div>
+              <div className="text-[10px] text-slate-400">Браузер не читает GPU°C</div>
             </div>
             <div data-htip="pc_sensor_tile" className="p-2.5 rounded-xl bg-[#131B2E]/65 border border-white/10 text-center space-y-0.5 cursor-help">
               <div className="text-[10px] text-slate-400 font-mono">SSD / NVMe</div>
-              <div className="text-sm font-bold text-[#3B82F6] tabular-nums">{liveTemps.ssd}°C</div>
-              <div className="text-[10px] text-slate-400">SMART OK</div>
+              <div className="text-xs font-bold text-blue-300 pt-0.5">Через LHM / SMART</div>
+              <div className="text-[10px] text-slate-400">Свободно: {specs.systemDriveFreeGb ? `${specs.systemDriveFreeGb} GB` : '—'}</div>
             </div>
             <div data-htip="pc_sensor_tile" className="p-2.5 rounded-xl bg-[#131B2E]/65 border border-white/10 text-center space-y-0.5 cursor-help">
-              <div className="text-[10px] text-slate-400 font-mono">VRM / Плата</div>
-              <div className="text-sm font-bold text-[#3B82F6] tabular-nums">{liveTemps.vrm}°C</div>
-              <div className="text-[10px] text-slate-400">Стабильно</div>
-            </div>
-            <div data-htip="pc_sensor_tile" className="p-2.5 rounded-xl bg-[#131B2E]/65 border border-white/10 text-center space-y-0.5 col-span-2 sm:col-span-1 cursor-help">
-              <div className="text-[10px] text-slate-400 font-mono">ACPI Zone</div>
-              <div className="text-sm font-bold text-slate-200 tabular-nums">{liveTemps.thermalZone}°C</div>
-              <div className="text-[10px] text-slate-400">Датчик ACPI</div>
+              <div className="text-[10px] text-slate-400 font-mono">Защита CPU</div>
+              <div className="text-xs font-bold text-[#10B981] pt-0.5">Авто-лимит</div>
+              <div className="text-[10px] text-slate-400">99% только для ноутбука</div>
             </div>
           </div>
         </div>
@@ -424,7 +441,9 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
           </p>
           {preMatchResult && (
             <p className="text-[11px] font-mono text-[#10B981]">
-              ✓ Очищено ~{preMatchResult.freedMb.toFixed(1)} МБ %TEMP%, Standby RAM и DNS · {preMatchResult.heavyAppsNote}
+              {preMatchResult.freedMb > 0
+                ? `✓ Очищено ~${preMatchResult.freedMb.toFixed(1)} МБ %TEMP%, Standby RAM и DNS · ${preMatchResult.heavyAppsNote}`
+                : `✓ ${preMatchResult.heavyAppsNote}`}
             </p>
           )}
         </div>
@@ -457,7 +476,9 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
             </h3>
             <p className="text-xs text-slate-400 font-mono tabular-nums">
               {tempCleanedMb !== null
-                ? `✓ Очищено ${tempCleanedMb.toFixed(1)} МБ мусора (%TEMP% + C:\\Windows\\Temp)`
+                ? tempCleanedMb > 0
+                  ? `✓ Очищено ${tempCleanedMb.toFixed(1)} МБ мусора (%TEMP% + C:\\Windows\\Temp)`
+                  : '✓ Команда очистки %TEMP% скопирована для PowerShell (Win+X → Терминал)'
                 : 'Удаляет старый кэш %temp% и Windows\\Temp с показом освобождённых МБ'}
             </p>
           </div>

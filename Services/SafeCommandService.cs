@@ -271,10 +271,10 @@ namespace CS2CompReady.Services
             {
                 return new SafeCommandProposal
                 {
-                    Title = "Включить Game Mode и аппаратное планирование GPU (HAGS)",
-                    Description = "Активирует AutoGameModeEnabled=1 и HwSchMode=2 (потребуется перезагрузка для HAGS).",
-                    CommandPreview = "Set-ItemProperty AutoGameModeEnabled=1; HwSchMode=2",
-                    PowerShellCommand = @"Set-ItemProperty -Path 'HKCU:\Software\Microsoft\GameBar' -Name 'AutoGameModeEnabled' -Value 1 -Type DWord -Force; Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -Name 'HwSchMode' -Value 2 -Type DWord -Force; Write-Output 'Game Mode и HAGS включены (для HAGS перезагрузите ПК).'"
+                    Title = "Включить Game Mode (игровой режим Windows без принудительного HAGS)",
+                    Description = "Активирует AutoGameModeEnabled=1. Аппаратное планирование GPU (HAGS) намеренно остаётся на стандарте драйвера для защиты от вылетов CS2.",
+                    CommandPreview = "Set-ItemProperty AutoGameModeEnabled=1",
+                    PowerShellCommand = @"Set-ItemProperty -Path 'HKCU:\Software\Microsoft\GameBar' -Name 'AutoGameModeEnabled' -Value 1 -Type DWord -Force; Write-Output 'Game Mode включён (HAGS оставлен на безопасном стандарте драйвера).'"
                 };
             }
 
