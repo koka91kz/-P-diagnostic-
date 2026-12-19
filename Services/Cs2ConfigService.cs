@@ -494,13 +494,13 @@ namespace CS2CompReady.Services
             {
                 var sb = new StringBuilder();
                 sb.AppendLine("// === CS2 CompReady Autoexec [Пресет: FACEIT / LAN] ===");
-                sb.AppendLine("rate 1000000                       // Максимальная пропускная способность под серверы 128/Sub-Tick");
+                sb.AppendLine("rate 786432                        // Стабильная максимальная пропускная способность Sub-Tick");
                 sb.AppendLine("cl_net_buffer_ticks 0              // Нулевой сетевой буфер для LAN/оптики (мин. инпут-лаг)");
                 sb.AppendLine("mm_dedicated_search_maxping 50");
-                sb.AppendLine("cq_netgraph 1                      // Индикатор потерь и сети в углу");
                 sb.AppendLine($"fps_max {(recMax > 0 ? Math.Max(recMax, 240) : 0)}                        // 0 = без искусственного лимита кадров");
                 sb.AppendLine($"fps_max_ui {recUi}");
-                sb.AppendLine("engine_low_latency_sleep_after_client_tick false");
+                sb.AppendLine("engine_low_latency_sleep_after_client_tick true // Стабильный фреймтайм Source 2 без статтеров");
+                sb.AppendLine("snd_mixahead 0.025                 // Стабильный буфер звука без треска и заиканий");
                 sb.AppendLine("r_player_visibility_mode 1         // Повышенный контраст моделей игроков");
                 sb.AppendLine("cl_hud_telemetry_frametime_show 2");
                 sb.AppendLine("cl_hud_telemetry_ping_show 2");
@@ -521,10 +521,10 @@ namespace CS2CompReady.Services
                 sb.AppendLine("rate 524288                        // Оптимальный битрейт без захлёбывания Wi-Fi канала");
                 sb.AppendLine("cl_net_buffer_ticks 1              // Буфер 1 тик — гасит телепорты и скачки джиттера на Wi-Fi");
                 sb.AppendLine("mm_dedicated_search_maxping 75");
-                sb.AppendLine("cq_netgraph 1                      // Мониторинг потерь пакетов (Packet Loss)");
                 sb.AppendLine($"fps_max {(recMax > 0 ? recMax : 240)}");
                 sb.AppendLine($"fps_max_ui {recUi}");
-                sb.AppendLine("engine_low_latency_sleep_after_client_tick false");
+                sb.AppendLine("engine_low_latency_sleep_after_client_tick true // Стабильный фреймтайм Source 2 без статтеров");
+                sb.AppendLine("snd_mixahead 0.025                 // Стабильный буфер звука без треска и заиканий");
                 sb.AppendLine("r_player_visibility_mode 1");
                 sb.AppendLine("cl_hud_telemetry_frametime_show 2");
                 sb.AppendLine("cl_hud_telemetry_ping_show 2");
@@ -536,19 +536,46 @@ namespace CS2CompReady.Services
                 return sb.ToString();
             }
 
-            // По умолчанию — «Макс. FPS»
+            if (id == "low_end_pc" || id == "low_end" || id == "weak_pc")
+            {
+                var lowSb = new StringBuilder();
+                lowSb.AppendLine("// === CS2 CompReady Autoexec [Пресет: Слабый ПК (i5 5-го пок. / 2-4 ядра)] ===");
+                lowSb.AppendLine("rate 524288                        // Меньше нагрузки на слабый CPU при разборе пакетов");
+                lowSb.AppendLine("cl_net_buffer_ticks 1              // Плавное сглаживание при редких просадках CPU");
+                lowSb.AppendLine("mm_dedicated_search_maxping 75");
+                lowSb.AppendLine("fps_max 120                        // Ровный фреймтайм без перегрева и 100% упора CPU");
+                lowSb.AppendLine("fps_max_ui 45                      // Минимальный нагрев и нагрузка в главном меню");
+                lowSb.AppendLine("cl_showfps 1");
+                lowSb.AppendLine("engine_low_latency_sleep_after_client_tick true // Стабильный фреймтайм Source 2 без статтеров");
+                lowSb.AppendLine("snd_mixahead 0.05                  // Увеличенный буфер звука — без треска на 2-4 ядрах");
+                lowSb.AppendLine("r_player_visibility_mode 1         // Хорошая видимость противников на низких настройках");
+                lowSb.AppendLine("r_drawtracers_firstperson 0        // Снижает нагрузку от отрисовки трассеров");
+                lowSb.AppendLine("cl_hud_telemetry_frametime_show 2");
+                lowSb.AppendLine("cl_hud_telemetry_ping_show 2");
+                lowSb.AppendLine("cl_hud_telemetry_net_misdelivery_show 2");
+                lowSb.AppendLine("cl_radar_always_centered 0");
+                lowSb.AppendLine("cl_radar_scale 0.35");
+                lowSb.AppendLine("cl_use_opens_buy_menu 0");
+                lowSb.AppendLine("snd_headphone_eq 0");
+                lowSb.AppendLine("host_writeconfig");
+                return lowSb.ToString();
+            }
+
+            // По умолчанию — «Макс. FPS (без лимита, безопасно для High-End CPU / i9 KF)»
             var maxSb = new StringBuilder();
-            maxSb.AppendLine("// === CS2 CompReady Autoexec [Пресет: Макс. FPS] ===");
-            maxSb.AppendLine("rate 786432");
+            maxSb.AppendLine("// === CS2 CompReady Autoexec [Пресет: Макс. FPS — без лимита кадров] ===");
+            maxSb.AppendLine(specs?.NetworkType == "Wi-Fi" ? "rate 524288" : "rate 786432");
             maxSb.AppendLine(specs?.NetworkType == "Wi-Fi" ? "cl_net_buffer_ticks 1" : "cl_net_buffer_ticks 0");
             maxSb.AppendLine("mm_dedicated_search_maxping 65");
-            maxSb.AppendLine("cq_netgraph 1");
-            maxSb.AppendLine("fps_max 0                          // Снято ограничение FPS для максимальной скорости кадров");
+            maxSb.AppendLine("fps_max 0                          // Снято ограничение FPS — максимум возможностей ПК");
             maxSb.AppendLine($"fps_max_ui {recUi}                     // Ограничение FPS в главном меню против нагрева");
             maxSb.AppendLine("cl_showfps 1");
-            maxSb.AppendLine("engine_low_latency_sleep_after_client_tick false");
+            maxSb.AppendLine("engine_low_latency_sleep_after_client_tick true // Стабильный фреймтайм Source 2 без вылетов");
+            maxSb.AppendLine("snd_mixahead 0.025                 // Стабильный буфер звука без треска");
             maxSb.AppendLine("r_player_visibility_mode 1         // Чёткий контраст силуэтов");
             maxSb.AppendLine("cl_hud_telemetry_frametime_show 2");
+            maxSb.AppendLine("cl_hud_telemetry_ping_show 2");
+            maxSb.AppendLine("cl_hud_telemetry_net_misdelivery_show 2");
             maxSb.AppendLine("cl_radar_always_centered 0");
             maxSb.AppendLine("cl_radar_scale 0.35");
             maxSb.AppendLine("cl_use_opens_buy_menu 0");
@@ -626,13 +653,14 @@ namespace CS2CompReady.Services
             return target;
         }
 
-        public static string BuildSafeSteamLaunchOptions(bool useConsole, bool useNoJoy, bool useExecAutoexec, int fpsMax = 0)
+        public static string BuildSafeSteamLaunchOptions(bool useConsole, bool useNoJoy, bool useExecAutoexec, int fpsMax = 0, bool forceUncappedFpsZero = false)
         {
             var args = new List<string>();
             if (useConsole) args.Add("-console");
             if (useNoJoy) args.Add("-nojoy");
             if (useExecAutoexec) args.Add("+exec autoexec.cfg");
-            if (fpsMax > 0) args.Add($"+fps_max {fpsMax}");
+            if (forceUncappedFpsZero) args.Add("+fps_max 0");
+            else if (fpsMax > 0) args.Add($"+fps_max {fpsMax}");
             return string.Join(" ", args);
         }
 
@@ -1032,29 +1060,33 @@ namespace CS2CompReady.Services
             return null;
         }
 
-        public string BuildCs2VideoTxt(HardwareSpecsResult? specs, int? overrideWidth = null, int? overrideHeight = null, string? proLabel = null)
+        public string BuildCs2VideoTxt(HardwareSpecsResult? specs, int? overrideWidth = null, int? overrideHeight = null, string? proLabel = null, string? modeOverride = null)
         {
             string tier = ClassifyHardwareTier(specs);
+            string mode = (modeOverride ?? "").Trim().ToLowerInvariant();
+            bool isLowEndMode = mode == "low_end_pc" || mode == "low_end" || mode == "weak_pc";
+            bool isMaxFpsMode = mode == "max_fps";
             string gpu = (specs?.Gpu ?? "").ToUpperInvariant();
             bool isNvidia = gpu.Contains("NVIDIA") || gpu.Contains("RTX") || gpu.Contains("GTX");
 
-            string csmQuality = tier == "Low-End" ? "0" : "1"; // 0=Low, 1=Med (видимые тени игроков без тяжёлого расчёта)
-            string msaa = tier == "Low-End" ? "0" : "2";      // 2x MSAA вместо 4x — чёткие края и на 20-30% выше 1% Low
+            string csmQuality = isLowEndMode || isMaxFpsMode || tier == "Low-End" ? "0" : "1";
+            string msaa = isLowEndMode || isMaxFpsMode || tier == "Low-End" ? "0" : "2";
             string shaderQual = "0";
             string particleQual = "0";
-            string textureDetail = tier == "Low-End" ? "0" : "1";
+            string textureDetail = isLowEndMode || isMaxFpsMode || tier == "Low-End" ? "0" : "1";
+            string texMaxRes = isLowEndMode ? "512" : (textureDetail == "0" ? "1024" : "2048");
             string aoQual = "0";                              // Ambient Occlusion Выкл — убирает статтеры и просадки P1%
             string lowLatency = "1";                          // Reflex Вкл (без +Boost, чтобы не вызывать LowLatencySleep пики)
 
-            int w = 1280;
-            int h = 960;
+            int w = isLowEndMode ? 1024 : 1280;
+            int h = isLowEndMode ? 768 : 960;
             int hz = specs?.ScreenRefreshRateHz >= 60 ? specs.ScreenRefreshRateHz : 144;
             if (overrideWidth.HasValue && overrideHeight.HasValue && overrideWidth.Value > 0 && overrideHeight.Value > 0)
             {
                 w = overrideWidth.Value;
                 h = overrideHeight.Value;
             }
-            else if (!string.IsNullOrWhiteSpace(specs?.CurrentResolution))
+            else if (!isLowEndMode && !isMaxFpsMode && !string.IsNullOrWhiteSpace(specs?.CurrentResolution))
             {
                 var parts = specs.CurrentResolution.Split('x', StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Length == 2 && int.TryParse(parts[0], out int pw) && int.TryParse(parts[1], out int ph) && tier == "High-End / Pro")
@@ -1069,15 +1101,15 @@ namespace CS2CompReady.Services
             sb.AppendLine("{");
             sb.AppendLine($"\t\"Version\"\t\t\"16\"");
             sb.AppendLine($"\t\"VendorID\"\t\t\"{(isNvidia ? "4318" : "4098")}\"");
-            sb.AppendLine($"\t\"setting.cpu_level\"\t\t\"{(tier == "Low-End" ? "0" : "1")}\"");
+            sb.AppendLine($"\t\"setting.cpu_level\"\t\t\"{(isLowEndMode || isMaxFpsMode || tier == "Low-End" ? "0" : "1")}\"");
             sb.AppendLine($"\t\"setting.gpu_level\"\t\t\"0\"");
             sb.AppendLine($"\t\"setting.mat_antialias\"\t\t\"0\"");
             sb.AppendLine($"\t\"setting.msaa_samples\"\t\t\"{msaa}\"");
-            sb.AppendLine($"\t\"setting.r_csgo_cmaa_enable\"\t\t\"{(msaa == "0" ? "1" : "0")}\"");
+            sb.AppendLine($"\t\"setting.r_csgo_cmaa_enable\"\t\t\"{(!isLowEndMode && !isMaxFpsMode && msaa == "0" ? "1" : "0")}\"");
             sb.AppendLine($"\t\"setting.csm_quality_level\"\t\t\"{csmQuality}\"");
             sb.AppendLine($"\t\"setting.shaderquality\"\t\t\"{shaderQual}\"");
             sb.AppendLine($"\t\"setting.particle_fallback_multiplier\"\t\t\"{particleQual}\"");
-            sb.AppendLine($"\t\"setting.r_texturefilteringquality\"\t\t\"{(tier == "Low-End" ? "0" : "2")}\"");
+            sb.AppendLine($"\t\"setting.r_texturefilteringquality\"\t\t\"{(isLowEndMode || isMaxFpsMode || tier == "Low-End" ? "0" : "2")}\"");
             sb.AppendLine($"\t\"setting.r_aoproxy_enable\"\t\t\"{aoQual}\"");
             sb.AppendLine($"\t\"setting.r_low_latency\"\t\t\"{lowLatency}\"");
             sb.AppendLine($"\t\"setting.mat_vsync\"\t\t\"0\"");
@@ -1087,7 +1119,7 @@ namespace CS2CompReady.Services
             sb.AppendLine($"\t\"setting.defaultresheight\"\t\t\"{h}\"");
             sb.AppendLine($"\t\"setting.refreshrate_numerator\"\t\t\"{hz}\"");
             sb.AppendLine($"\t\"setting.refreshrate_denominator\"\t\t\"1\"");
-            sb.AppendLine($"\t\"setting.r_texture_stream_max_resolution\"\t\t\"{(textureDetail == "0" ? "1024" : "2048")}\"");
+            sb.AppendLine($"\t\"setting.r_texture_stream_max_resolution\"\t\t\"{texMaxRes}\"");
             sb.AppendLine("}");
             return sb.ToString();
         }

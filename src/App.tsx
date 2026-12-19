@@ -102,12 +102,12 @@ const INITIAL_STEPS: OptimizationStep[] = [
   },
   {
     id: 3,
-    title: 'Сеть без джиттера: TCPNoDelay, QoS DSCP 46 и энергосбережение NIC',
+    title: 'Сеть без джиттера: энергосбережение физ. NIC, QoS DSCP 46 и DNS',
     subtitle: 'Стабильность Sub-Tick регистрации',
     technicalDetails:
-      'Отключение алгоритма Нейгла (TCPNoDelay=1), снятие сна сетевой карты, QoS DSCP 46 для cs2.exe и Flush DNS.',
+      'Снятие сна только с физических сетевых карт (-Physical), QoS DSCP 46 для cs2.exe и Flush DNS.',
     status: 'pending',
-    commandPreview: `Disable-NetAdapterPowerManagement\nNew-NetQosPolicy -Name "CS2_QoS_DSCP46" -AppPathNameMatchCondition "cs2.exe" -DSCPAction 46\nipconfig /flushdns`,
+    commandPreview: `Get-NetAdapter -Physical | Disable-NetAdapterPowerManagement\nNew-NetQosPolicy -Name "CS2_QoS_DSCP46" -AppPathNameMatchCondition "cs2.exe" -DSCPAction 46\nipconfig /flushdns`,
     durationMs: 550,
   },
   {
@@ -928,7 +928,7 @@ jobs:
 
   const handleBoostCs2Direct = () => {
     setCs2Boosted(true);
-    appendLog('[CS2 Boost] Для cs2.exe назначена дискретная GPU (GpuPreference=2;), очищены конфликтные IFEO/AppCompat-флаги и отключён AMD ULPS.');
+    appendLog('[CS2 Boost] Для cs2.exe назначена дискретная GPU (GpuPreference=2;), очищены конфликтные IFEO/AppCompat-флаги без рискованных твиков HAGS/AMD ULPS.');
   };
 
   const handleSwitchDns = (preset: 'cloudflare' | 'google' | 'auto') => {

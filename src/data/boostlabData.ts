@@ -147,7 +147,8 @@ export function buildCs2VideoTxt(
   specs: HardwareSpecs,
   overrideWidth?: number,
   overrideHeight?: number,
-  proLabel?: string
+  proLabel?: string,
+  mode: 'balanced' | 'max_fps' | 'low_end_pc' = 'balanced'
 ): {
   tier: HardwareTier;
   content: string;
@@ -156,13 +157,15 @@ export function buildCs2VideoTxt(
   const gpu = (specs.gpu || '').toUpperCase();
   const isNvidia = gpu.includes('NVIDIA') || gpu.includes('RTX') || gpu.includes('GTX');
 
-  const csmQuality = tier === 'Low-End' ? '0' : '1';
-  const msaa = tier === 'Low-End' ? '0' : '2';
-  const textureStream = tier === 'Low-End' ? '1024' : '2048';
+  const isLowEndMode = mode === 'low_end_pc';
+  const isMaxFps = mode === 'max_fps';
+  const csmQuality = isLowEndMode || isMaxFps || tier === 'Low-End' ? '0' : '1';
+  const msaa = isLowEndMode || isMaxFps || tier === 'Low-End' ? '0' : '2';
+  const textureStream = isLowEndMode ? '512' : isMaxFps || tier === 'Low-End' ? '1024' : '2048';
   const aoQual = '0';
   const lowLatency = '1';
-  const w = overrideWidth && overrideWidth > 0 ? overrideWidth : tier === 'High-End / Pro' ? 1920 : 1280;
-  const h = overrideHeight && overrideHeight > 0 ? overrideHeight : tier === 'High-End / Pro' ? 1080 : 960;
+  const w = overrideWidth && overrideWidth > 0 ? overrideWidth : isLowEndMode ? 1024 : isMaxFps ? 1280 : tier === 'High-End / Pro' ? 1920 : 1280;
+  const h = overrideHeight && overrideHeight > 0 ? overrideHeight : isLowEndMode ? 768 : isMaxFps ? 960 : tier === 'High-End / Pro' ? 1080 : 960;
   const hz = specs.refreshRateHz && specs.refreshRateHz >= 60 ? specs.refreshRateHz : 144;
   void proLabel;
 
@@ -170,15 +173,15 @@ export function buildCs2VideoTxt(
 {
 \t"Version"\t\t"16"
 \t"VendorID"\t\t"${isNvidia ? '4318' : '4098'}"
-\t"setting.cpu_level"\t\t"${tier === 'Low-End' ? '0' : '1'}"
+\t"setting.cpu_level"\t\t"${isLowEndMode || isMaxFps || tier === 'Low-End' ? '0' : '1'}"
 \t"setting.gpu_level"\t\t"0"
 \t"setting.mat_antialias"\t\t"0"
 \t"setting.msaa_samples"\t\t"${msaa}"
-\t"setting.r_csgo_cmaa_enable"\t\t"${msaa === '0' ? '1' : '0'}"
+\t"setting.r_csgo_cmaa_enable"\t\t"${!isLowEndMode && !isMaxFps && msaa === '0' ? '1' : '0'}"
 \t"setting.csm_quality_level"\t\t"${csmQuality}"
 \t"setting.shaderquality"\t\t"0"
 \t"setting.particle_fallback_multiplier"\t\t"0"
-\t"setting.r_texturefilteringquality"\t\t"${tier === 'Low-End' ? '0' : '2'}"
+\t"setting.r_texturefilteringquality"\t\t"${isLowEndMode || isMaxFps || tier === 'Low-End' ? '0' : '2'}"
 \t"setting.r_aoproxy_enable"\t\t"${aoQual}"
 \t"setting.r_low_latency"\t\t"${lowLatency}"
 \t"setting.mat_vsync"\t\t"0"

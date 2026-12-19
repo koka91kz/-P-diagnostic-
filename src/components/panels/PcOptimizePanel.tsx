@@ -13,6 +13,7 @@ import {
   buildPreMatchCleanerPowerShell,
 } from '../../data/optimizationScript';
 import { DriverCenterBlock } from '../DriverCenterBlock';
+import { GitHubToolsCard } from '../GitHubToolsCard';
 import {
   Cpu,
   HardDrive,
@@ -171,7 +172,7 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
   const copyPreMatchPs = () => {
     navigator.clipboard.writeText(buildPreMatchCleanerPowerShell());
     setCopiedPreMatchPs(true);
-    onLog('[Чистый старт] Скопирована PowerShell-команда очистки кэша шейдеров (D3DSCache, NVIDIA DXCache/GLCache, AMD DxCache) и %TEMP%.');
+    onLog('[Чистый старт] Скопирована PowerShell-команда безопасной очистки %TEMP% (кэш шейдеров GPU сохранён для быстрого старта CS2).');
     setTimeout(() => setCopiedPreMatchPs(false), 1800);
   };
 
@@ -513,6 +514,9 @@ export const PcOptimizePanel: React.FC<PcOptimizePanelProps> = ({
         onOpenScriptExport={onOpenScriptExport}
         onLog={onLog}
       />
+
+      {/* 3b. Curated VAC-Safe Open-Source GitHub Tools */}
+      <GitHubToolsCard onLog={onLog} />
 
       {/* 4. Full PC Optimization (Split Independent Restore Point & Optimization Steps) */}
       <div className="glass-panel rounded-2xl p-5 border border-[#2563EB]/35 space-y-4">

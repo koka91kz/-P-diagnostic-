@@ -469,6 +469,8 @@ export interface Cs2AutoexecOptions {
   measuredHz?: number | null;
   cpuCores?: number | null;
   launchFpsMax?: number | null;
+  sndMixahead?: number | null;
+  drawTracers?: boolean;
 }
 
 export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
@@ -491,7 +493,7 @@ export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
     'cl_showfps "1"',
     `engine_low_latency_sleep_after_client_tick "${opts.lowLatencyTick ? 'true' : 'false'}"`,
     `r_player_visibility_mode "${opts.playerContrast ? '1' : '0'}"`,
-    'r_drawtracers_firstperson "1"',
+    `r_drawtracers_firstperson "${opts.drawTracers === false ? '0' : '1'}"`,
     '',
     '// --- Радар и удобство ---',
     'cl_radar_always_centered "0"',
@@ -505,6 +507,7 @@ export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
     '',
     '// --- Звук для позиционирования шагов ---',
     `snd_headphone_eq "${opts.headphoneEq}"`,
+    `snd_mixahead "${opts.sndMixahead ?? 0.025}"`,
     'snd_spatialize_lerp "0.5"',
     'snd_steamaudio_enable_perspective_correction "1"',
     '',
@@ -519,7 +522,7 @@ export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
 
   // Безопасные параметры запуска CS2 Source 2 (без устаревших -high и -threads)
   const launchParts = ['-console', '-nojoy', '+exec autoexec.cfg'];
-  if (opts.launchFpsMax && opts.launchFpsMax > 0) {
+  if (typeof opts.launchFpsMax === 'number' && opts.launchFpsMax >= 0) {
     launchParts.push(`+fps_max ${opts.launchFpsMax}`);
   }
 
@@ -802,7 +805,7 @@ export function insertProCrosshairIntoAutoexec(existingCfg: string, presetKey: P
   return `${cleaned.trimEnd()}\n\n${block}\nhost_writeconfig\n`;
 }
 
-export type AutoexecPresetId = 'best_for_pc' | 'max_fps' | 'faceit_lan' | 'wifi_buffer';
+export type AutoexecPresetId = 'best_for_pc' | 'max_fps' | 'low_end_pc' | 'faceit_lan' | 'wifi_buffer';
 
 export function buildCs2AutoexecPreset(
   presetId: AutoexecPresetId,
@@ -855,11 +858,30 @@ export function buildCs2AutoexecPreset(
       cpuCores: opts?.cpuCores,
     });
   }
+  if (presetId === 'low_end_pc') {
+    return buildCs2AutoexecConfig({
+      fpsMax: 120,
+      fpsMaxUi: 45,
+      rate: 524288,
+      netBufferTicks: 1,
+      lowLatencyTick: true,
+      playerContrast: true,
+      headphoneEq: 0,
+      showTelemetryHud: true,
+      skipIntro: true,
+      measuredHz: opts?.measuredHz,
+      cpuCores: opts?.cpuCores,
+      launchFpsMax: 120,
+      sndMixahead: 0.05,
+      drawTracers: false,
+    });
+  }
+  const isWifi = opts?.isWifi ?? false;
   return buildCs2AutoexecConfig({
     fpsMax: 0,
-    fpsMaxUi: 60,
-    rate: 786432,
-    netBufferTicks: 0,
+    fpsMaxUi: opts?.isLaptop ? 64 : 120,
+    rate: isWifi ? 524288 : 786432,
+    netBufferTicks: isWifi ? 1 : 0,
     lowLatencyTick: true,
     playerContrast: true,
     headphoneEq: 0,
@@ -867,6 +889,7 @@ export function buildCs2AutoexecPreset(
     skipIntro: true,
     measuredHz: opts?.measuredHz,
     cpuCores: opts?.cpuCores,
+    launchFpsMax: 0,
   });
 }
 

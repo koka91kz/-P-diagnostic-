@@ -812,7 +812,8 @@
                                 <TextBlock Text="РЕДАКТОР AUTOEXEC.CFG, ПРЕСЕТЫ И ПРО-КОНФИГИ" TextWrapping="Wrap" Foreground="#F8FAFC" FontSize="13" FontWeight="Bold" Margin="0,0,0,8"/>
                                 <WrapPanel Margin="0,0,0,8">
                                     <Button x:Name="BtnPresetBestForMyPc" Click="BtnPresetBestForMyPc_Click" Content="🔥 Лучший конфиг под мой ПК (Макс. FPS)" Background="#064E3B" Foreground="#34D399" BorderBrush="#059669" BorderThickness="1.5" Padding="11,6" FontWeight="Bold" FontSize="11.5" Margin="0,0,6,4" ToolTip="Определяет процессор, видеокарту, экран и сеть — собирает идеальный соревновательный autoexec.cfg с максимальным FPS"/>
-                                    <Button x:Name="BtnPresetMaxFps" Click="BtnPresetMaxFps_Click" Content="⚡ Макс. FPS" Background="#251F14" Foreground="#FBBF24" Padding="10,5" BorderThickness="0" FontWeight="Bold" FontSize="11" Margin="0,0,6,4"/>
+                                    <Button x:Name="BtnPresetMaxFps" Click="BtnPresetMaxFps_Click" Content="⚡ Макс. FPS (без лимита)" Background="#251F14" Foreground="#FBBF24" Padding="10,5" BorderThickness="0" FontWeight="Bold" FontSize="11" Margin="0,0,6,4" ToolTip="Снимает ограничение FPS (fps_max 0) и подбирает киберспортивные настройки графики без опасных твиков"/>
+                                    <Button x:Name="BtnPresetLowEndPc" Click="BtnPresetLowEndPc_Click" Content="🪶 Слабый ПК (i5 5-го пок.)" Background="#1E1B2E" Foreground="#C4B5FD" BorderBrush="#7C3AED" BorderThickness="1" Padding="10,5" FontWeight="Bold" FontSize="11" Margin="0,0,6,4" ToolTip="Облегчённые настройки под слабые 2-4-ядерные CPU (1024x768, текстуры 512, fps_max 120, увеличенный буфер звука)"/>
                                     <Button x:Name="BtnPresetFaceitLan" Click="BtnPresetFaceitLan_Click" Content="🏆 FACEIT / LAN" Background="#132A22" Foreground="#34D399" Padding="10,5" BorderThickness="0" FontWeight="Bold" FontSize="11" Margin="0,0,6,4"/>
                                     <Button x:Name="BtnPresetWifiBuffer" Click="BtnPresetWifiBuffer_Click" Content="📶 Wi-Fi с буфером тиков" Background="#162235" Foreground="#38BDF8" Padding="10,5" BorderThickness="0" FontWeight="Bold" FontSize="11" Margin="0,0,0,4"/>
                                 </WrapPanel>
@@ -907,6 +908,9 @@
                                     <TextBlock x:Name="TxtCs2BoostStatus" Text="Классифицирует ПК (Low/Mid/High), переводит GPU в режим высокой производительности и запускает CS2 без перезаписи ваших конфигов." Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
                                     <Button x:Name="BtnBoostCs2Direct" Click="BtnBoostCs2Direct_Click" MinHeight="44" Padding="10,8" Background="#D32F2F" Foreground="White" FontWeight="Bold" FontSize="11.5" BorderThickness="0" Margin="0,0,0,6">
                                         <TextBlock Text="🔥 АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)" TextWrapping="Wrap" TextAlignment="Center"/>
+                                    </Button>
+                                    <Button x:Name="BtnLaunchLowEndPc" Click="BtnLaunchLowEndPc_Click" MinHeight="38" Padding="10,6" Background="#2E1B4B" Foreground="#DDD6FE" BorderBrush="#7C3AED" BorderThickness="1" FontWeight="Bold" FontSize="11" Margin="0,0,0,6" ToolTip="Подготавливает облегчённый конфиг для слабых ПК (i5 5-го поколения, 1024x768, fps_max 120) и запускает CS2">
+                                        <TextBlock Text="🪶 Запуск CS2 для слабого ПК (i5 5-го пок.)" TextWrapping="Wrap" TextAlignment="Center"/>
                                     </Button>
                                     <Grid>
                                         <Grid.ColumnDefinitions>

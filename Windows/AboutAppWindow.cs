@@ -55,15 +55,15 @@ namespace CS2CompReady.Windows
             new(
                 "CS2, FACEIT и Про-прицелы",
                 "РАЗДЕЛ 02",
-                "3. «Буст CS2 и FACEIT» — Безопасный запуск, Pro Crosshairs и AMD ULPS",
+                "3. «Буст CS2 и FACEIT» — Безопасный запуск, Макс. FPS, Слабый ПК и Ремонт",
                 "#10B981",
-                "Инструменты под FACEIT Anti-Cheat, Source 2 и быстрый перенос настроек между ПК и ноутбуком.",
+                "Инструменты под FACEIT Anti-Cheat, Source 2 и быстрый перенос настроек между мощным ПК и ноутбуком.",
                 new[]
                 {
                     "• Виджет готовности к FACEIT: проверка Secure Boot (Confirm-SecureBootUEFI), TPM 2.0 (WMI Win32_Tpm) и типа подключения (Ethernet LAN / Wi-Fi).",
-                    "• Редактор autoexec.cfg с пресетами («Макс. FPS», «FACEIT / LAN», «Wi-Fi с буфером тиков») и кнопкой «Прицелы про-игроков» (m0NESY, donk, ZywOo, NiKo + viewmodel_fov 68).",
-                    "• Чистые параметры запуска Steam: ТОЛЬКО -console, -nojoy, +exec autoexec.cfg и опциональный +fps_max (вредные флаги -high и -threads исключены).",
-                    "• «Забустить CS2» работает для NVIDIA и AMD Radeon: ставит GpuPreference=2, отключает Fullscreen Optimizations и отключает AMD ULPS (EnableUlps = 0).",
+                    "• Редактор autoexec.cfg и cs2_video.txt: «Лучший под мой ПК», «Макс. FPS (fps_max 0)», «Слабый ПК (i5 5-го пок., 1024×768, fps_max 120)», «FACEIT / LAN», «Wi-Fi с буфером тиков» и конфиги про-игроков.",
+                    "• Чистые параметры запуска Steam: -console, -nojoy, +exec autoexec.cfg и опциональный +fps_max (вредные флаги -high и -threads исключены).",
+                    "• «Забустить CS2» назначает дискретную GPU (GpuPreference=2) без принудительного отключения HAGS и AMD ULPS; отдельно есть кнопка ремонта вылетов и долгого запуска CS2.",
                     "• Экспорт и Импорт профиля (JSON): мгновенный перенос autoexec.cfg, про-прицела и параметров запуска между компьютерами."
                 }
             ),
@@ -76,9 +76,9 @@ namespace CS2CompReady.Windows
                 new[]
                 {
                     "• Замер «До / После» (Ping, Jitter, Packet Loss) по 15 зондам + быстрый переключатель DNS (Cloudflare 1.1.1.1, Google 8.8.8.8, Авто DHCP).",
-                    "• Сетевые твики (TCPNoDelay=1, TcpAckFrequency=1, откл. энергосбережения NIC, QoS DSCP 46, Flush DNS) вынесены отдельно от «Аварийного сброса сети» (netsh winsock reset с предупреждением о перезагрузке).",
+                    "• Сетевые твики (откл. энергосбережения только физических NIC, QoS DSCP 46, Flush DNS) вынесены отдельно от «Аварийного сброса сети» (netsh winsock reset с предупреждением о перезагрузке).",
                     "• Диагностика WMI/BIOS: на Стационарном ПК проверяет XMP/EXPO ОЗУ и напоминает подключить кабель монитора в дискретную видеокарту.",
-                    "• «Чистый старт перед матчем (Pre-Match Cleaner)»: в 1 клик чистит кэш шейдеров DX/NVIDIA/AMD, Standby RAM, DNS и предупреждает об открытых браузерах/торрентах."
+                    "• «Чистый старт перед матчем (Pre-Match Cleaner)»: чистит %TEMP%, Standby RAM и DNS без удаления кэша шейдеров GPU (быстрый старт CS2 без статтеров)."
                 }
             ),
             new(
@@ -121,7 +121,7 @@ namespace CS2CompReady.Windows
             });
             headerPanel.Children.Add(new TextBlock
             {
-                Text = "Safe-by-Design • Авто-режим ПК/Ноутбук • Anti-Lag Guard • Про-прицелы • AMD ULPS Off • Трей и Центр периферии/обновлений.",
+                Text = "Safe-by-Design • Авто-режим ПК/Ноутбук • Anti-Lag Guard • Макс. FPS / Слабый ПК (i5 5-го пок.) • Ремонт CS2 и Центр периферии/обновлений.",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
                 FontSize = 11.5,
                 Margin = new Thickness(0, 4, 0, 0),

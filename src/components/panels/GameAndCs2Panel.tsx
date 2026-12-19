@@ -38,6 +38,7 @@ import {
   Monitor,
   Wrench,
   Stethoscope,
+  Gauge,
 } from 'lucide-react';
 
 interface GameAndCs2PanelProps {
@@ -130,6 +131,7 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
   const [optConsole, setOptConsole] = useState(true);
   const [optNojoy, setOptNojoy] = useState(true);
   const [optExecAutoexec, setOptExecAutoexec] = useState(true);
+  const [optUncapFps, setOptUncapFps] = useState(false);
   const [launchFpsMax, setLaunchFpsMax] = useState<number>(0);
 
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -162,14 +164,38 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
       next = insertProCrosshairIntoAutoexec(next, selectedProCrosshair as ProCrosshairPreset['key']);
     }
     setEditorText(next);
+    if (preset === 'max_fps') {
+      const maxVideo = buildCs2VideoTxt(specs, undefined, undefined, undefined, 'max_fps');
+      setVideoText(maxVideo.content);
+      setOptUncapFps(true);
+      setLaunchFpsMax(0);
+      setAutoBoostStatus(
+        'Режим «Макс. FPS»: ограничение fps_max 0 снято, видео 1280×960 (MSAA/AO Выкл, Reflex Вкл). В реальных матчах Source 2 итоговый FPS зависит от железа и карты.'
+      );
+    } else if (preset === 'low_end_pc') {
+      const lowVideo = buildCs2VideoTxt(specs, undefined, undefined, undefined, 'low_end_pc');
+      setVideoText(lowVideo.content);
+      setOptUncapFps(false);
+      setLaunchFpsMax(120);
+      setAutoBoostStatus(
+        'Режим «Слабый ПК (i5 5-го поколения)»: видео 1024×768, текстуры 512, лимит 120 FPS (45 в меню), увеличенный буфер звука без треска.'
+      );
+    } else if (preset === 'best_for_pc') {
+      const balVideo = buildCs2VideoTxt(specs);
+      setVideoText(balVideo.content);
+      setOptUncapFps(false);
+      setLaunchFpsMax(0);
+    }
     const label =
       preset === 'best_for_pc'
         ? `Лучший конфиг под действующий ПК (${specs.cpu} | ${specs.gpu} | ${specs.refreshRateHz || 144}Hz)`
         : preset === 'max_fps'
-          ? 'Макс. FPS'
-          : preset === 'faceit_lan'
-            ? 'FACEIT / LAN'
-            : 'Wi-Fi с буфером тиков';
+          ? 'Макс. FPS (без лимита / i9 KF)'
+          : preset === 'low_end_pc'
+            ? 'Слабый ПК (i5 5-го поколения)'
+            : preset === 'faceit_lan'
+              ? 'FACEIT / LAN'
+              : 'Wi-Fi с буфером тиков';
     onLog(`[autoexec.cfg] Загружен пресет «${label}».`);
   };
 
@@ -205,9 +231,10 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
     if (optConsole) parts.push('-console');
     if (optNojoy) parts.push('-nojoy');
     if (optExecAutoexec) parts.push('+exec autoexec.cfg');
-    if (launchFpsMax > 0) parts.push(`+fps_max ${launchFpsMax}`);
+    if (optUncapFps) parts.push('+fps_max 0');
+    else if (launchFpsMax > 0) parts.push(`+fps_max ${launchFpsMax}`);
     return parts.join(' ');
-  }, [optConsole, optNojoy, optExecAutoexec, launchFpsMax]);
+  }, [optConsole, optNojoy, optExecAutoexec, optUncapFps, launchFpsMax]);
 
   const handleSaveToFolder = () => {
     onSaveAutoexecText(editorText);
@@ -232,6 +259,19 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
     onBoostCs2();
     setAutoBoostStatus('Высокая производительность GPU для cs2.exe активна. Запуск CS2...');
     onLog('[АВТО-БУСТ CS2] Применены параметры High-Perf GPU. Запуск Counter-Strike 2 (steam://rungameid/730)...');
+    try {
+      window.location.href = 'steam://rungameid/730';
+    } catch {
+      // handled
+    }
+  };
+
+  const handleLaunchLowEndPc = () => {
+    handleSelectPreset('low_end_pc');
+    setAutoBoostStatus(
+      'Подготовлен облегчённый режим для слабого ПК (i5 5-го пок.): 1024×768, текстуры 512, fps_max 120, snd_mixahead 0.05. Запуск CS2...'
+    );
+    onLog('[Слабый ПК i5 5-го пок.] Загружен лёгкий конфиг (1024×768, fps_max 120) и выполнен запуск CS2...');
     try {
       window.location.href = 'steam://rungameid/730';
     } catch {
@@ -438,6 +478,14 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
+          <button
+            onClick={handleLaunchLowEndPc}
+            data-htip="cs2_btn_launch_low_end"
+            className="py-2.5 px-4 rounded-xl bg-violet-600/25 hover:bg-violet-600/40 text-violet-200 border border-violet-500/50 font-bold text-xs flex items-center gap-2 transition-all cursor-pointer"
+          >
+            <Gauge className="w-3.5 h-3.5 text-violet-300" />
+            <span>Запуск для слабого ПК (i5 5-го пок.)</span>
+          </button>
           <button
             onClick={handleCopyCs2RepairScript}
             data-htip="cs2_btn_repair_cs2"
@@ -669,10 +717,38 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
                 <button
                   onClick={() => handleSelectPreset('best_for_pc')}
                   data-htip="cs2_preset_best"
-                  className="px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer border bg-emerald-900/40 text-emerald-300 border-emerald-600/60 hover:bg-emerald-800/50 flex items-center gap-1.5"
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer border flex items-center gap-1 ${
+                    selectedPreset === 'best_for_pc'
+                      ? 'bg-emerald-700/60 text-emerald-100 border-emerald-400'
+                      : 'bg-emerald-900/40 text-emerald-300 border-emerald-600/60 hover:bg-emerald-800/50'
+                  }`}
                 >
                   <Flame className="w-3.5 h-3.5 text-emerald-300" />
-                  <span>🔥 Лучший конфиг под мой ПК</span>
+                  <span>Лучший под мой ПК</span>
+                </button>
+                <button
+                  onClick={() => handleSelectPreset('max_fps')}
+                  data-htip="cs2_preset_max_fps"
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer border flex items-center gap-1 ${
+                    selectedPreset === 'max_fps'
+                      ? 'bg-amber-600/50 text-amber-100 border-amber-400'
+                      : 'bg-amber-950/50 text-amber-300 border-amber-500/50 hover:bg-amber-900/50'
+                  }`}
+                >
+                  <Zap className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Макс. FPS (без лимита)</span>
+                </button>
+                <button
+                  onClick={() => handleSelectPreset('low_end_pc')}
+                  data-htip="cs2_preset_low_end"
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer border flex items-center gap-1 ${
+                    selectedPreset === 'low_end_pc'
+                      ? 'bg-violet-600/50 text-violet-100 border-violet-400'
+                      : 'bg-violet-950/50 text-violet-300 border-violet-500/50 hover:bg-violet-900/50'
+                  }`}
+                >
+                  <Gauge className="w-3.5 h-3.5 text-violet-300" />
+                  <span>Слабый ПК (i5 5-го пок.)</span>
                 </button>
               </div>
             </div>
@@ -755,6 +831,18 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
               <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
                 <input type="checkbox" checked={optExecAutoexec} onChange={(e) => setOptExecAutoexec(e.target.checked)} className="rounded accent-blue-600" />
                 <span><code className="text-emerald-400 font-mono">+exec autoexec.cfg</code> — автозагрузка конфига</span>
+              </label>
+              <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={optUncapFps}
+                  onChange={(e) => {
+                    setOptUncapFps(e.target.checked);
+                    if (e.target.checked) setLaunchFpsMax(0);
+                  }}
+                  className="rounded accent-amber-500"
+                />
+                <span><code className="text-amber-400 font-mono">+fps_max 0</code> — снять лимит FPS (максимум ПК)</span>
               </label>
             </div>
 

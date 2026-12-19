@@ -58,14 +58,14 @@ const GUIDE_SECTIONS: GuideSection[] = [
   {
     category: 'Игры и CS2',
     badge: 'CS2 / FACEIT / PRO',
-    title: '4. FACEIT, Pro-прицелы, autoexec.cfg и AMD ULPS Off',
+    title: '4. FACEIT, Pro-прицелы, Макс. FPS, Слабый ПК и Ремонт CS2',
     accentClass: 'text-teal-400 border-teal-500/40 bg-teal-500/10',
     summary:
-      'Проверка FACEIT Anti-Cheat, редактор autoexec.cfg, профили про-игроков и экспорт/импорт настроек CS2.',
+      'Проверка FACEIT Anti-Cheat, редактор autoexec.cfg, профили под мощный и слабый ПК и восстановление стабильности.',
     bullets: [
       'Виджет готовности к FACEIT: Secure Boot, TPM 2.0 (Win32_Tpm) и тип сети (Ethernet LAN / Wi-Fi).',
-      'Редактор autoexec.cfg с пресетами («Макс. FPS», «FACEIT / LAN», «Wi-Fi с буфером тиков»), кнопками прицелов Pro-игроков (m0NESY, donk, ZywOo, NiKo + viewmodel_fov 68) и Экспортом/Импортом профиля (.json).',
-      'Безопасный конструктор запуска Steam (-console, -nojoy, +exec autoexec.cfg, опционально +fps_max — строго БЕЗ -high и -threads), плюс «Забустить CS2» (GpuPreference=2, FSO Off, AMD EnableUlps=0).',
+      'Пресеты autoexec.cfg и cs2_video.txt: «Лучший под мой ПК», «Макс. FPS (без лимита, fps_max 0)», «Слабый ПК (i5 5-го пок., 1024×768, fps_max 120)», «FACEIT / LAN» и «Wi-Fi с буфером тиков» + про-конфиги (m0NESY, donk, ZywOo, NiKo, s1mple, ropz).',
+      'Безопасный конструктор запуска Steam (-console, -nojoy, +exec autoexec.cfg, опционально +fps_max 0 — строго БЕЗ -high и -threads), привязка GPU без рискованного отключения HAGS/AMD ULPS и кнопка полного ремонта CS2.',
     ],
   },
   {
@@ -89,8 +89,9 @@ const GUIDE_SECTIONS: GuideSection[] = [
     summary:
       'Замеры пинга и джиттера «До / После», DNS-переключатель и безопасные твики без принудительной перезагрузки.',
     bullets: [
-      'Быстрый переключатель DNS (Cloudflare 1.1.1.1, Google 8.8.8.8, Авто DHCP), отключение алгоритма Нейгла (TCPNoDelay=1), запрет сна NIC, QoS DSCP 46 и ipconfig /flushdns.',
+      'Быстрый переключатель DNS (Cloudflare 1.1.1.1, Google 8.8.8.8, Авто DHCP), запрет сна только для физических сетевых карт (-Physical), QoS DSCP 46 и ipconfig /flushdns.',
       'Кнопка «⚠ Аварийный сброс сети (netsh winsock reset — требует перезагрузки)» вынесена отдельно и никогда не запускается вместе с обычными твиками.',
+      'Блок проверенных open-source утилит с GitHub (WinUtil, CPUSetSetter для P-ядер i9, SophiApp, LibreHardwareMonitor, Intel PresentMon, PC Optimization Hub).',
     ],
   },
   {

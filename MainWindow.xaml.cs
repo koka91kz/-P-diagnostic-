@@ -741,7 +741,33 @@ namespace CS2CompReady
         {
             _activeAutoexecPreset = "max_fps";
             TxtAutoexecEditor.Text = _cs2ConfigService.BuildAutoexecPreset(_activeAutoexecPreset, _lastSpecs, _lastNetwork);
-            AppendLog("[autoexec.cfg] Выбран пресет «Макс. FPS».");
+            AppendLog("[autoexec.cfg] Выбран пресет «Макс. FPS (без лимита кадров, fps_max 0)». Параметры запуска: -console -nojoy +exec autoexec.cfg +fps_max 0.");
+            MessageBox.Show(
+                "Загружен безопасный пресет «Макс. FPS (без лимита кадров)»:\n\n" +
+                "• fps_max 0 (снято искусственное ограничение кадров — максимум возможностей вашего ПК)\n" +
+                "• fps_max_ui ограничен для защиты от перегрева в меню\n" +
+                "• Стабильные параметры Source 2 без вылетов (без -high и -threads)\n\n" +
+                "Важно: в реальном матче Source 2 даже на мощном i9 KF стабильные 1000 FPS недостижимы на максимальной графике — итоговый FPS зависит от разрешения, видеокарты и карты. Для максимального FPS используйте 1280×960, MSAA Выкл и AO Выкл.",
+                "Пресет Макс. FPS",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+
+        private void BtnPresetLowEndPc_Click(object sender, RoutedEventArgs e)
+        {
+            _activeAutoexecPreset = "low_end_pc";
+            TxtAutoexecEditor.Text = _cs2ConfigService.BuildAutoexecPreset(_activeAutoexecPreset, _lastSpecs, _lastNetwork);
+            AppendLog("[autoexec.cfg] Выбран облегчённый пресет «Слабый ПК (i5 5-го поколения)»: 1024x768, текстуры 512, fps_max 120, snd_mixahead 0.05.");
+            MessageBox.Show(
+                "Загружен облегчённый конфиг для слабого ПК (например, Intel Core i5 5-го поколения):\n\n" +
+                "• fps_max 120 (ровный фреймтайм без 100% упора CPU и перегрева)\n" +
+                "• fps_max_ui 45 (лёгкое меню)\n" +
+                "• Буфер звука snd_mixahead 0.05 (без треска и заиканий на 2–4 ядрах)\n" +
+                "• Рекомендуемая графика: 1024×768, MSAA/тени/AO Выкл, текстуры 512\n\n" +
+                "Чтобы сразу применить и запустить CS2, нажмите кнопку «🪶 Запуск CS2 для слабого ПК (i5 5-го пок.)».",
+                "Пресет для слабого ПК",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
         }
 
         private void BtnPresetFaceitLan_Click(object sender, RoutedEventArgs e)
@@ -1006,6 +1032,89 @@ namespace CS2CompReady
             {
                 BtnBoostCs2Direct.IsEnabled = true;
                 SetButtonText(BtnBoostCs2Direct, "🔥 АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)");
+            }
+        }
+
+        private async void BtnLaunchLowEndPc_Click(object sender, RoutedEventArgs e)
+        {
+            var answer = MessageBox.Show(
+                "Режим запуска CS2 для слабого ПК (уровня Intel Core i5 5-го поколения):\n\n" +
+                "• Облегчённый autoexec.cfg (fps_max 120, fps_max_ui 45, snd_mixahead 0.05, без трассеров)\n" +
+                "• Лёгкий cs2_video.txt (1024×768, тени/MSAA/AO Выкл, текстуры 512, Reflex Вкл)\n" +
+                "• Безопасная привязка GPU без рискованных твиков реестра\n\n" +
+                "Сохранить эти лёгкие конфиги (с автоматическим бэкапом прежних) перед запуском?\n\n" +
+                "Да — сохранить с бэкапом и запустить CS2\n" +
+                "Нет — НЕ менять мои файлы, только запустить с лёгким профилем\n" +
+                "Отмена — выйти",
+                "Запуск CS2 для слабого ПК",
+                MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question);
+
+            if (answer == MessageBoxResult.Cancel) return;
+
+            BtnLaunchLowEndPc.IsEnabled = false;
+            SetButtonText(BtnLaunchLowEndPc, "⏳ Подготовка лёгкого режима CS2...");
+            try
+            {
+                _activeAutoexecPreset = "low_end_pc";
+                string lowAutoexec = _cs2ConfigService.BuildAutoexecPreset("low_end_pc", _lastSpecs, _lastNetwork);
+                string lowVideo = _cs2ConfigService.BuildCs2VideoTxt(_lastSpecs, modeOverride: "low_end_pc");
+                TxtAutoexecEditor.Text = lowAutoexec;
+
+                var logs = await Task.Run(() =>
+                {
+                    var list = new List<string>();
+                    if (answer == MessageBoxResult.Yes)
+                    {
+                        string? cfgDir = _cs2ConfigService.DetectCs2CfgDirectory();
+                        if (!string.IsNullOrWhiteSpace(cfgDir))
+                        {
+                            _cs2ConfigService.SaveAutoexecWithBackup(cfgDir, lowAutoexec);
+                            list.Add($"✓ Сохранён лёгкий autoexec.cfg (с бэкапом): {cfgDir}");
+                        }
+                        else
+                        {
+                            list.Add("ℹ Папка game\\csgo\\cfg не найдена автоматически — авто-запись autoexec.cfg пропущена.");
+                        }
+
+                        string? localCfgDir = _cs2ConfigService.DetectActiveSteamUserLocalCfgDirectory();
+                        if (!string.IsNullOrWhiteSpace(localCfgDir))
+                        {
+                            _cs2ConfigService.SaveCs2VideoWithBackup(localCfgDir, lowVideo);
+                            list.Add($"✓ Сохранён лёгкий cs2_video.txt (1024×768, с бэкапом): {localCfgDir}");
+                        }
+                        else
+                        {
+                            list.Add("ℹ Папка userdata\\730\\local\\cfg не найдена — авто-запись cs2_video.txt пропущена.");
+                        }
+                    }
+                    else
+                    {
+                        list.Add("ℹ Ваши файлы конфигов не изменялись. Лёгкий пресет загружен только в редактор.");
+                    }
+
+                    var (_, _, boostLogs) = _optService.BoostCs2ExeDirect();
+                    list.AddRange(boostLogs);
+
+                    bool isLaptop = _lastSpecs?.IsLaptop == true || _lastSpecs?.HasBattery == true;
+                    _optService.ApplyPowerPlanAndUnparkCores(isLaptop, capLaptop99: true);
+                    list.Add("✓ Выбран безопасный режим питания с защитой от перегрева и сброса частот.");
+                    return list;
+                });
+
+                foreach (var l in logs) AppendLog(l);
+                SetButtonText(BtnLaunchLowEndPc, "✓ Запуск CS2 (слабый ПК)...");
+                _optService.LaunchSteamAppNonElevated("730", msg => AppendLog($"[Low-End Launch] {msg}"));
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[Low-End Launch] Ошибка: {ex.Message}");
+                MessageBox.Show($"Ошибка запуска в режиме слабого ПК: {ex.Message}", "CS2 Слабый ПК", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                BtnLaunchLowEndPc.IsEnabled = true;
+                SetButtonText(BtnLaunchLowEndPc, "🪶 Запуск CS2 для слабого ПК (i5 5-го пок.)");
             }
         }
 
