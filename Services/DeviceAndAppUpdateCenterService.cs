@@ -375,6 +375,81 @@ namespace CS2CompReady.Services
                     ActionType = "Browser",
                     IsRecommendedForThisPc = false,
                     IsSelected = false
+                },
+                new()
+                {
+                    Id = "libre_hardware_monitor",
+                    Title = "LibreHardwareMonitor (температуры CPU/GPU)",
+                    Brand = "OpenSource (GitHub)",
+                    Category = "Мониторинг",
+                    Description = "Точные датчики температур процессора, видеокарты, NVMe и VRM в реальном времени (установка через winget).",
+                    WingetId = "LibreHardwareMonitor.LibreHardwareMonitor",
+                    OfficialPageUrl = "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor",
+                    ActionType = "Winget",
+                    IsRecommendedForThisPc = true,
+                    IsSelected = false
+                },
+                new()
+                {
+                    Id = "intel_presentmon",
+                    Title = "Intel PresentMon (честный замер 1% Low FPS)",
+                    Brand = "Intel OpenSource (GitHub)",
+                    Category = "Телеметрия FPS",
+                    Description = "Профессиональный замер среднего FPS, 1% Low и времени кадра в CS2 (установка через winget).",
+                    WingetId = "Intel.PresentMon",
+                    OfficialPageUrl = "https://github.com/GameTechDev/PresentMon",
+                    ActionType = "Winget",
+                    IsRecommendedForThisPc = false,
+                    IsSelected = false
+                },
+                new()
+                {
+                    Id = "sophiapp_github",
+                    Title = "SophiApp (безопасный GUI-твикер Windows)",
+                    Brand = "TeamSophia (GitHub)",
+                    Category = "Оптимизация ОС",
+                    Description = "Открытый твикер Windows 10/11 на русском языке с откатом каждого параметра (установка через winget).",
+                    WingetId = "TeamSophia.SophiApp",
+                    OfficialPageUrl = "https://github.com/farag2/SophiApp",
+                    ActionType = "Winget",
+                    IsRecommendedForThisPc = false,
+                    IsSelected = false
+                },
+                new()
+                {
+                    Id = "cpusetsetter_github",
+                    Title = "CPUSetSetter (P-ядра для i9 KF / X3D)",
+                    Brand = "OpenSource (GitHub)",
+                    Category = "Оптимизация CPU",
+                    Description = "VAC-безопасная привязка cs2.exe к быстрым P-ядрам без вмешательства в файлы игры.",
+                    OfficialPageUrl = "https://github.com/SimonvBez/CPUSetSetter/releases",
+                    ActionType = "Browser",
+                    IsRecommendedForThisPc = false,
+                    IsSelected = false
+                },
+                new()
+                {
+                    Id = "winutil_github",
+                    Title = "Chris Titus Tech WinUtil",
+                    Brand = "OpenSource (GitHub)",
+                    Category = "Оптимизация ОС",
+                    Description = "Открытый инструмент настройки Windows и установки программ (профиль Desktop/Standard).",
+                    OfficialPageUrl = "https://github.com/ChrisTitusTech/winutil",
+                    ActionType = "Browser",
+                    IsRecommendedForThisPc = false,
+                    IsSelected = false
+                },
+                new()
+                {
+                    Id = "pcoh_github",
+                    Title = "PC Optimization Hub (гайд и MSI Mode)",
+                    Brand = "OpenSource (GitHub)",
+                    Category = "База знаний",
+                    Description = "Проверенные обратимые методы снижения DPC-задержек и статтеров в шутерах.",
+                    OfficialPageUrl = "https://github.com/BoringBoredom/PC-Optimization-Hub",
+                    ActionType = "Browser",
+                    IsRecommendedForThisPc = false,
+                    IsSelected = false
                 }
             };
 

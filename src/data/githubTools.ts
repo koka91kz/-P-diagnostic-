@@ -45,6 +45,8 @@ export const GITHUB_OPEN_SOURCE_TOOLS: GitHubToolItem[] = [
     bestFor: 'Слабый и средний ПК',
     description:
       'Наглядная программа с открытым кодом для тонкой очистки фоновых служб, Game Mode и уведомлений Windows без поломки системы.',
+    command: 'winget install --id TeamSophia.SophiApp --exact',
+    commandLabel: 'WinGet',
     safetyNote: 'Каждая настройка объясняется на русском языке и легко откатывается.',
   },
   {
@@ -56,7 +58,7 @@ export const GITHUB_OPEN_SOURCE_TOOLS: GitHubToolItem[] = [
     bestFor: 'Контроль перегрева',
     description:
       'Точный мониторинг температур процессора, видеокарты, NVMe SSD и частот в реальном времени (помогает ловить троттлинг и вылеты).',
-    command: 'winget install LibreHardwareMonitor.LibreHardwareMonitor',
+    command: 'winget install --id LibreHardwareMonitor.LibreHardwareMonitor --exact',
     commandLabel: 'WinGet',
     safetyNote: 'Полностью бесплатный open-source аналог дорогих утилит мониторинга.',
   },
@@ -69,7 +71,7 @@ export const GITHUB_OPEN_SOURCE_TOOLS: GitHubToolItem[] = [
     bestFor: 'Честный замер FPS',
     description:
       'Профессиональный инструмент замера среднего FPS, 1% Low и времени кадра (frametime), чтобы видеть реальный результат настроек CS2.',
-    command: 'winget install Intel.PresentMon',
+    command: 'winget install --id Intel.PresentMon --exact',
     commandLabel: 'WinGet',
     safetyNote: 'Официальный проект Intel с открытым исходным кодом.',
   },
