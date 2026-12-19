@@ -301,9 +301,9 @@ Write-Host "  -> Схема «Максимальная производител�
 Write-Host ""
 Write-Host "[3/5] Сетевая оптимизация против Jitter и потерь пакетов..." -ForegroundColor Yellow
 Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex" -Value 0xffffffff -Type DWord
-Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "SystemResponsiveness" -Value 0 -Type DWord
+Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "SystemResponsiveness" -Value 10 -Type DWord
 
-Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue
+Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue
 
 if (Get-NetQosPolicy -Name "CS2_QoS_DSCP46" -ErrorAction SilentlyContinue) {
     Remove-NetQosPolicy -Name "CS2_QoS_DSCP46" -Confirm:$false
@@ -361,7 +361,7 @@ Write-Host "[CS2 CompReady] Восстановление стандартных 
 if (Get-NetQosPolicy -Name "CS2_QoS_DSCP46" -ErrorAction SilentlyContinue) {
     Remove-NetQosPolicy -Name "CS2_QoS_DSCP46" -Confirm:$false
 }
-Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue
+Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue
 
 Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex" -Value 10 -Type DWord
 Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "SystemResponsiveness" -Value 20 -Type DWord
@@ -484,7 +484,6 @@ export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
     `rate "${opts.rate}"`,
     `cl_net_buffer_ticks "${opts.netBufferTicks}"`,
     'cl_predict "1"',
-    'cq_netgraph "1"',
     '',
     '// --- FPS, фреймтайм и охлаждение ---',
     `fps_max "${opts.fpsMax}"`,
@@ -815,9 +814,9 @@ export function buildCs2AutoexecPreset(
     return buildCs2AutoexecConfig({
       fpsMax: 0,
       fpsMaxUi: opts?.isLaptop ? 64 : 120,
-      rate: isWifi ? 786432 : 1000000,
+      rate: isWifi ? 524288 : 786432,
       netBufferTicks: isWifi ? 1 : 0,
-      lowLatencyTick: false,
+      lowLatencyTick: true,
       playerContrast: true,
       headphoneEq: 0,
       showTelemetryHud: true,
@@ -830,7 +829,7 @@ export function buildCs2AutoexecPreset(
     return buildCs2AutoexecConfig({
       fpsMax: Math.max(240, hz * 2),
       fpsMaxUi: 120,
-      rate: 1000000,
+      rate: 786432,
       netBufferTicks: 0,
       lowLatencyTick: true,
       playerContrast: true,
@@ -872,13 +871,14 @@ export function buildCs2AutoexecPreset(
 }
 
 export function buildDnsSwitchPowerShell(preset: 'cloudflare' | 'google' | 'auto'): string {
+  const filter = `Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' }`;
   if (preset === 'cloudflare') {
-    return `Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' } | Set-DnsClientServerAddress -ServerAddresses ('1.1.1.1','1.0.0.1'); Clear-DnsClientCache`;
+    return `${filter} | Set-DnsClientServerAddress -ServerAddresses ('1.1.1.1','1.0.0.1'); Clear-DnsClientCache`;
   }
   if (preset === 'google') {
-    return `Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' } | Set-DnsClientServerAddress -ServerAddresses ('8.8.8.8','8.8.4.4'); Clear-DnsClientCache`;
+    return `${filter} | Set-DnsClientServerAddress -ServerAddresses ('8.8.8.8','8.8.4.4'); Clear-DnsClientCache`;
   }
-  return `Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' } | Set-DnsClientServerAddress -ResetServerAddresses; Clear-DnsClientCache`;
+  return `${filter} | Set-DnsClientServerAddress -ResetServerAddresses; Clear-DnsClientCache`;
 }
 
 export function buildQuickCleanTempPowerShell(): string {
@@ -895,6 +895,14 @@ export function buildPreMatchCleanerPowerShell(): string {
 
 export function buildSteamCacheCleanPowerShell(): string {
   return `$ErrorActionPreference = 'SilentlyContinue'; $steamExe = (Get-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "SteamExe").SteamExe; if (-not $steamExe) { $sp = (Get-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath").SteamPath; if ($sp) { $steamExe = Join-Path ($sp -replace '/','\\') "steam.exe" } }; $steamDir = if ($steamExe) { Split-Path $steamExe -Parent } else { "" }; if (Get-Process steam,steamwebhelper -ErrorAction SilentlyContinue) { if (-not $steamExe -or -not (Test-Path $steamExe)) { Write-Warning "Закройте Steam вручную через значок в трее и повторите."; exit 1 }; Write-Host "[Steam] Штатное завершение (-shutdown)..." -ForegroundColor Cyan; & $steamExe -shutdown; for ($i=0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 500; if (-not (Get-Process steam,steamwebhelper -ErrorAction SilentlyContinue)) { break } }; if (Get-Process steam,steamwebhelper -ErrorAction SilentlyContinue) { Write-Warning "Steam не завершился за 20с (идёт загрузка/Cloud). Закройте Steam вручную и повторите."; exit 1 } }; $targets = @("$env:LOCALAPPDATA\\Steam\\htmlcache"); if ($steamDir) { $targets += @("$steamDir\\config\\htmlcache","$steamDir\\appcache\\httpcache","$steamDir\\logs","$steamDir\\dumps") }; $freed = 0; foreach ($t in $targets) { if (Test-Path $t) { $freed += (Get-ChildItem $t -Recurse -File | Measure-Object Length -Sum).Sum; Remove-Item "$t\\*" -Recurse -Force } }; Write-Host ("[OK] Кэш веб-браузера Steam очищен (" + [Math]::Round($freed/1MB,1) + " МБ). shadercache и userdata сохранены — можно запускать CS2!") -ForegroundColor Green`;
+}
+
+export function buildSteamRepairAndRestartPowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[Steam Rescue] Поиск и сброс зависшего Steam (игры и userdata сохраняются)..." -ForegroundColor Cyan; $steamExe = (Get-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "SteamExe").SteamExe; if (-not $steamExe) { $sp = (Get-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath").SteamPath; if ($sp) { $steamExe = Join-Path ($sp -replace '/','\\') "steam.exe" } }; if (-not $steamExe -and (Test-Path "\${env:ProgramFiles(x86)}\\Steam\\steam.exe")) { $steamExe = "\${env:ProgramFiles(x86)}\\Steam\\steam.exe" }; $steamDir = if ($steamExe) { Split-Path $steamExe -Parent } else { "" }; if ($steamExe -and (Test-Path $steamExe) -and (Get-Process steam -ErrorAction SilentlyContinue)) { & $steamExe -shutdown; Start-Sleep -Seconds 3 }; Get-Process gameoverlayui,steamwebhelper,steamerrorreporter,steam -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 700; foreach ($n in @("steam.exe","steamwebhelper.exe","cs2.exe")) { Remove-ItemProperty "HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers" -Name "*$n*" -ErrorAction SilentlyContinue; Remove-Item "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\$n" -Recurse -Force -ErrorAction SilentlyContinue }; Set-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "DownloadWhilePlaying" -Value 1 -Type DWord -ErrorAction SilentlyContinue; $targets = @("$env:LOCALAPPDATA\\Steam\\htmlcache"); if ($steamDir) { $targets += @("$steamDir\\config\\htmlcache","$steamDir\\appcache\\httpcache","$steamDir\\logs","$steamDir\\dumps"); Remove-Item "$steamDir\\steam.pid","$steamDir\\.crash" -Force -ErrorAction SilentlyContinue }; foreach ($t in $targets) { if (Test-Path $t) { Remove-Item "$t\\*" -Recurse -Force -ErrorAction SilentlyContinue } }; Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Set-DnsClientServerAddress -ResetServerAddresses -ErrorAction SilentlyContinue; ipconfig /flushdns | Out-Null; if ($steamExe -and (Test-Path $steamExe)) { Start-Process -FilePath $steamExe -ArgumentList "-no-cef-sandbox"; Write-Host "[OK] Steam перезапущен (-no-cef-sandbox), DNS сброшен на Авто (DHCP), кэш CEF очищен!" -ForegroundColor Green } else { Write-Warning "steam.exe не найден автоматически. Запустите Steam вручную." }`;
+}
+
+export function buildCs2FullRepairPowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[CS2 Repair] Полный откат рискованных твиков и восстановление стабильности CS2..." -ForegroundColor Cyan; & powercfg.exe -setactive 381b4222-f694-41f0-9685-ff5bb260df2e; & powercfg.exe -setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 5; & powercfg.exe -setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100; & powercfg.exe -setactive SCHEME_CURRENT; Set-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex" -Value 10 -Type DWord; Set-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "SystemResponsiveness" -Value 20 -Type DWord; $gk = "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games"; Set-ItemProperty $gk -Name "Priority" -Value 2 -Type DWord; Set-ItemProperty $gk -Name "Scheduling Category" -Value "Medium" -Type String; Set-ItemProperty $gk -Name "SFIO Priority" -Value "Normal" -Type String; Set-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl" -Name "Win32PrioritySeparation" -Value 2 -Type DWord; Set-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling" -Name "PowerThrottlingOff" -Value 0 -Type DWord; Remove-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers" -Name "HwSchMode" -ErrorAction SilentlyContinue; foreach ($n in @("cs2.exe","steam.exe","steamwebhelper.exe")) { Remove-Item "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\$n" -Recurse -Force -ErrorAction SilentlyContinue }; $layers = "HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers"; if (Test-Path $layers) { (Get-Item $layers).Property | Where-Object { $_ -match '\\\\(cs2|steam|steamwebhelper)\\.exe$' } | ForEach-Object { Remove-ItemProperty $layers -Name $_ -ErrorAction SilentlyContinue } }; Get-ChildItem "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces" | ForEach-Object { Remove-ItemProperty $_.PSPath -Name "TCPNoDelay","TcpAckFrequency" -ErrorAction SilentlyContinue }; Remove-NetQosPolicy -Name "CS2_QoS_DSCP46" -Confirm:$false -ErrorAction SilentlyContinue; Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue; Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Set-DnsClientServerAddress -ResetServerAddresses -ErrorAction SilentlyContinue; Start-Service WSearch,DiagTrack,wuauserv,BITS -ErrorAction SilentlyContinue; Set-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "DownloadWhilePlaying" -Value 1 -Type DWord -ErrorAction SilentlyContinue; ipconfig /flushdns | Out-Null; Write-Host "[OK] Параметры Windows возвращены к стабильному стандарту! Перезагрузите ПК и проверьте файлы CS2 (steam://validate/730)." -ForegroundColor Green; Start-Process "steam://validate/730"`;
 }
 
 export function buildEmergencyWinsockResetPowerShell(): string {

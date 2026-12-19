@@ -154,9 +154,11 @@ namespace CS2CompReady.Windows
             Grid.SetRow(_logBox, 3);
             root.Children.Add(_logBox);
 
-            // Bottom panel with Red Button, Steam Cache Clean, Backup restore, and Close
+            // Bottom panel with Red Button, Steam Rescue, Steam Cache Clean, Backup restore, and Close
             var bottomPanel = new Grid { Margin = new Thickness(0, 12, 0, 0) };
             bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             bottomPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
@@ -178,9 +180,23 @@ namespace CS2CompReady.Windows
             btnRedBoost.Click += async (_, _) => await ApplySmartAutoBoostAndLaunchAsync();
             Grid.SetColumn(btnRedBoost, 0);
 
+            var btnRepairSteam = new Button
+            {
+                Content = "🛠 Сброс Steam",
+                Background = new SolidColorBrush(Color.FromRgb(0x25, 0x1A, 0x0E)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0xFC, 0xD3, 0x4D)),
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                Padding = new Thickness(11, 10, 11, 10),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x06)),
+                BorderThickness = new Thickness(1)
+            };
+            btnRepairSteam.Click += async (_, _) => await RepairSteamFromDialogAsync(btnRepairSteam);
+            Grid.SetColumn(btnRepairSteam, 2);
+
             var btnCleanSteam = new Button
             {
-                Content = "🧹 Очистить кэш Steam",
+                Content = "🧹 Кэш Steam",
                 Background = new SolidColorBrush(Color.FromRgb(0x16, 0x22, 0x35)),
                 Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)),
                 FontSize = 11,
@@ -190,11 +206,11 @@ namespace CS2CompReady.Windows
                 BorderThickness = new Thickness(1)
             };
             btnCleanSteam.Click += async (_, _) => await CleanSteamCacheSafelyFromDialogAsync(btnCleanSteam);
-            Grid.SetColumn(btnCleanSteam, 2);
+            Grid.SetColumn(btnCleanSteam, 4);
 
             var btnRestoreBackup = new Button
             {
-                Content = "↺ Вернуть старый конфиг",
+                Content = "↺ Бэкап",
                 Background = new SolidColorBrush(Color.FromRgb(0x1F, 0x29, 0x3D)),
                 Foreground = new SolidColorBrush(Color.FromRgb(0x93, 0xC5, 0xFD)),
                 FontSize = 11,
@@ -203,7 +219,7 @@ namespace CS2CompReady.Windows
                 BorderThickness = new Thickness(0)
             };
             btnRestoreBackup.Click += BtnRestoreBackup_Click;
-            Grid.SetColumn(btnRestoreBackup, 4);
+            Grid.SetColumn(btnRestoreBackup, 6);
 
             var btnClose = new Button
             {
@@ -215,9 +231,10 @@ namespace CS2CompReady.Windows
                 BorderThickness = new Thickness(0)
             };
             btnClose.Click += (_, _) => Close();
-            Grid.SetColumn(btnClose, 6);
+            Grid.SetColumn(btnClose, 8);
 
             bottomPanel.Children.Add(btnRedBoost);
+            bottomPanel.Children.Add(btnRepairSteam);
             bottomPanel.Children.Add(btnCleanSteam);
             bottomPanel.Children.Add(btnRestoreBackup);
             bottomPanel.Children.Add(btnClose);
@@ -285,7 +302,32 @@ namespace CS2CompReady.Windows
             finally
             {
                 btn.IsEnabled = true;
-                btn.Content = "🧹 Очистить кэш Steam";
+                btn.Content = "🧹 Кэш Steam";
+            }
+        }
+
+        private async Task RepairSteamFromDialogAsync(Button btn)
+        {
+            btn.IsEnabled = false;
+            btn.Content = "⏳ Сброс Steam...";
+            AppendLog("[Steam Rescue] Закрытие зависших процессов Steam, очистка кэша/флагов и перезапуск (-no-cef-sandbox)...");
+            try
+            {
+                var (ok, msg) = await _optService.RepairAndLaunchSteamAsync(
+                    m => AppendLog(m),
+                    launchCs2After: false,
+                    resetDnsIfBroken: true);
+                _onLog(msg);
+                MessageBox.Show(msg, "Сброс и запуск Steam", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"✕ Ошибка восстановления Steam: {ex.Message}");
+            }
+            finally
+            {
+                btn.IsEnabled = true;
+                btn.Content = "🛠 Сброс Steam";
             }
         }
 

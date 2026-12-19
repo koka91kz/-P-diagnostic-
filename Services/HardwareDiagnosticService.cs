@@ -461,8 +461,7 @@ namespace CS2CompReady.Services
                             using var sub = ifacesKey.OpenSubKey(subName);
                             if (sub == null) continue;
                             int noDelay = Convert.ToInt32(sub.GetValue("TCPNoDelay") ?? 0);
-                            int ackFreq = Convert.ToInt32(sub.GetValue("TcpAckFrequency") ?? 0);
-                            if (noDelay == 1 && ackFreq == 1)
+                            if (noDelay == 1)
                             {
                                 result.IsTcpNoDelayActive = true;
                                 break;

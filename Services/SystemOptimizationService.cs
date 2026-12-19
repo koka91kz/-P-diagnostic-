@@ -101,39 +101,26 @@ namespace CS2CompReady.Services
             HardwareSpecsResult? specs,
             NetworkJitterResult? net,
             int readinessScoreAfter,
-            bool hasBasicGpuDriver)
+            bool hasBasicGpuDriver,
+            bool runSystemBoost = false)
         {
-            var boostResult = BoostPcForGaming(hasBasicGpuDriver);
-            var adaptiveSvc = new AdaptiveProfileService();
-            var adaptiveProfile = adaptiveSvc.BuildProfile(specs, net);
-
-            string? autoexecSaved = null;
-            try
-            {
-                var cs2Cfg = new Cs2ConfigService();
-                string? cfgDir = cs2Cfg.DetectCs2CfgDirectory();
-                if (!string.IsNullOrWhiteSpace(cfgDir))
-                {
-                    autoexecSaved = cs2Cfg.SaveAutoexecWithBackup(cfgDir, adaptiveProfile.Stage5AutoexecContent);
-                    boostResult.AppliedTweaks.Add($"CS2 autoexec.cfg адаптирован под {specs?.Cpu ?? "ПК"} (fps_max {adaptiveProfile.RecommendedFpsMax}, fps_max_ui {adaptiveProfile.RecommendedFpsMaxUi})");
-                }
-            }
-            catch { }
+            var boostResult = runSystemBoost
+                ? BoostPcForGaming(hasBasicGpuDriver)
+                : new PcBoostResult();
 
             try
             {
-                var (updatedCount, launchLogs) = adaptiveSvc.ApplyCs2LaunchOptionsToSteam(adaptiveProfile.SteamLaunchOptions);
-                if (updatedCount > 0)
-                {
-                    boostResult.AppliedTweaks.Add($"Steam Launch Options для CS2 ({adaptiveProfile.SteamLaunchOptions}) записаны с бэкапом");
-                }
+                var adaptiveSvc = new AdaptiveProfileService();
+                var adaptiveProfile = adaptiveSvc.BuildProfile(specs, net);
                 string guidePath = adaptiveSvc.SaveGuideReportToDisk(adaptiveProfile);
-                boostResult.AppliedTweaks.Add($"Персональный 5-этапный гайд для этого ПК сохранён: {guidePath}");
+                boostResult.AppliedTweaks.Add($"Персональный гайд для этого ПК сохранён: {guidePath}");
             }
             catch { }
 
+            // Намеренно НЕ перезаписываем autoexec.cfg и Steam localconfig.vdf автоматически,
+            // чтобы не сбивать конфиги игрока и не блокировать клиент Steam в фоне.
             var profile = SavePcProfileSettings(specs, readinessScoreAfter);
-            return (boostResult, profile, autoexecSaved);
+            return (boostResult, profile, null);
         }
 
         private const int SystemMemoryListInformation = 80;
@@ -234,12 +221,13 @@ namespace CS2CompReady.Services
             {
                 if (!isLaptop)
                 {
-                    // Активируем существующую Максимальную / Высокую производительность без плодящихся дубликатов схемы
+                    // Активируем существующую Максимальную / Высокую производительность без плодящихся дубликатов схемы.
+                    // PROCTHROTTLEMIN оставляем 5% (а не 100%), чтобы CPU мог сбрасывать простой и не перегреваться в долгих катках!
                     string cmd =
                         "powercfg /setactive e9a42b02-d5df-448d-aa00-03f14749eb61 >nul 2>&1 || powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c >nul 2>&1 || powercfg /setactive SCHEME_MIN >nul 2>&1 & " +
                         "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100 >nul 2>&1 & " +
                         "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMAXCORES 100 >nul 2>&1 & " +
-                        "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 100 >nul 2>&1 & " +
+                        "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 5 >nul 2>&1 & " +
                         "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100 >nul 2>&1 & " +
                         "powercfg /setactive SCHEME_CURRENT >nul 2>&1";
                     RunProcess("cmd.exe", $"/c \"{cmd}\"");
@@ -251,6 +239,7 @@ namespace CS2CompReady.Services
                         "powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c >nul 2>&1 || powercfg /setactive SCHEME_MIN >nul 2>&1 & " +
                         "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100 >nul 2>&1 & " +
                         "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMAXCORES 100 >nul 2>&1 & " +
+                        "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 5 >nul 2>&1 & " +
                         $"powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX {maxCap} >nul 2>&1 & " +
                         $"powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX {maxCap} >nul 2>&1 & " +
                         "powercfg /setactive SCHEME_CURRENT >nul 2>&1";
@@ -281,7 +270,7 @@ namespace CS2CompReady.Services
             ApplyNetworkQoSOptimizations();
             ApplyTcpNoDelayTweaks();
             RunProcess("netsh.exe", "int tcp set global autotuninglevel=normal");
-            res.AppliedTweaks.Add("Сеть: NetworkThrottlingIndex=Off, QoS DSCP 46, TCPNoDelay/TcpAckFrequency=1, DNS Flush");
+            res.AppliedTweaks.Add("Сеть: NetworkThrottlingIndex=Off, QoS DSCP 46, TCPNoDelay=1 (только физические адаптеры), DNS Flush");
 
             ApplyMMCSSAndMouseTweaks();
             res.AppliedTweaks.Add("MMCSS Games (GPU 8 / Priority 6), Raw Mouse 1:1, отключение GameDVR");
@@ -290,32 +279,31 @@ namespace CS2CompReady.Services
             {
                 using var gmKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\GameBar");
                 gmKey?.SetValue("AutoGameModeEnabled", 1, RegistryValueKind.DWord);
-                using var hagsKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers");
-                hagsKey?.SetValue("HwSchMode", 2, RegistryValueKind.DWord);
-                res.AppliedTweaks.Add("Активированы Игровой режим Windows и HAGS (аппаратное планирование GPU)");
+                // Намеренно НЕ форсируем HwSchMode=2 (HAGS), т.к. на ряде драйверов NVIDIA/AMD он вызывает вылеты CS2 (DXGI_ERROR_DEVICE_REMOVED) посреди матча.
+                res.AppliedTweaks.Add("Активирован Игровой режим Windows (HAGS оставлен по умолчанию драйвера для стабильности CS2)");
             }
             catch { }
 
             res.GpuPreferenceStatus = SetCs2HighPerformanceGpuPreference();
             res.AppliedTweaks.Add(res.GpuPreferenceStatus);
 
-            var (_, _, ulpsLogs) = DisableAmdUlpsIfPresent();
-            res.AppliedTweaks.AddRange(ulpsLogs);
-
-            // Standby RAM очищаем только при общей оптимизации ПК и когда CS2 НЕ стартует прямо сейчас
+            // Standby RAM очищаем только при общей оптимизации ПК и когда CS2 НЕ запущена
             if (cleanStandbyRam && !IsProcessRunning("cs2"))
             {
                 CleanMemoryStandbyList(Array.Empty<string>());
                 res.AppliedTweaks.Add("Очищен Standby List ОЗУ (без закрытия программ и без влияния на запущенную игру)");
             }
 
-            // Очищаем ТОЛЬКО %TEMP% / Windows\Temp — кэш шейдеров GPU и кэш Steam НЕ трогаем (иначе CS2 будет долго стартовать и вылетать)!
-            var (deleted, freedMb) = QuickCleanTempFolder();
-            res.DeletedCacheFiles = deleted;
-            res.FreedDiskMb = freedMb;
-            if (deleted > 0)
+            // Очищаем %TEMP% / Windows\Temp ТОЛЬКО когда CS2 и Steam не работают с временными файлами компиляции/шейдеров
+            if (!IsProcessRunning("cs2"))
             {
-                res.AppliedTweaks.Add($"Очищен %TEMP%: удалено {deleted} файлов (~{freedMb:F1} МБ), кэш шейдеров GPU и Steam сохранены");
+                var (deleted, freedMb) = QuickCleanTempFolder();
+                res.DeletedCacheFiles = deleted;
+                res.FreedDiskMb = freedMb;
+                if (deleted > 0)
+                {
+                    res.AppliedTweaks.Add($"Очищен %TEMP%: удалено {deleted} файлов (~{freedMb:F1} МБ), кэш шейдеров GPU и Steam сохранены");
+                }
             }
 
             int pausedCount = PauseHeavyBackgroundServices();
@@ -364,12 +352,18 @@ namespace CS2CompReady.Services
                     if (sub == null) continue;
                     string? dhcpIp = sub.GetValue("DhcpIPAddress")?.ToString();
                     var ipObj = sub.GetValue("IPAddress");
+                    string? dhcpGw = sub.GetValue("DhcpDefaultGateway")?.ToString();
+                    var gwObj = sub.GetValue("DefaultGateway");
                     bool hasIp = (!string.IsNullOrWhiteSpace(dhcpIp) && dhcpIp != "0.0.0.0")
                                  || (ipObj is string[] arr && arr.Any(x => !string.IsNullOrWhiteSpace(x) && x != "0.0.0.0"));
-                    if (hasIp)
+                    bool hasGateway = !string.IsNullOrWhiteSpace(dhcpGw)
+                                      || (gwObj is string[] gwArr && gwArr.Any(x => !string.IsNullOrWhiteSpace(x) && x != "0.0.0.0"));
+
+                    // Ставим только TCPNoDelay=1 и только на интерфейсы с реальным шлюзом,
+                    // чтобы не нарушать bulk-соединения Steam / CEF на виртуальных и VPN-интерфейсах.
+                    if (hasIp && hasGateway)
                     {
                         sub.SetValue("TCPNoDelay", 1, RegistryValueKind.DWord);
-                        sub.SetValue("TcpAckFrequency", 1, RegistryValueKind.DWord);
                     }
                 }
             }
@@ -399,16 +393,19 @@ namespace CS2CompReady.Services
 
         public void ApplyNetworkQoSOptimizations()
         {
-            using (var key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"))
+            try
             {
+                using var key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile");
                 key?.SetValue("NetworkThrottlingIndex", unchecked((int)0xffffffff), RegistryValueKind.DWord);
-                key?.SetValue("SystemResponsiveness", 0, RegistryValueKind.DWord);
+                // SystemResponsiveness оставляем 10 (вместо 0), чтобы не душить системные потоки звука, GPU и Steam IPC.
+                key?.SetValue("SystemResponsiveness", 10, RegistryValueKind.DWord);
             }
+            catch { }
 
             string psScript = @"
-                Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue;
-                if (Get-NetQosPolicy -Name 'CS2_QoS_DSCP46' -ErrorAction SilentlyContinue) { Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false };
-                New-NetQosPolicy -Name 'CS2_QoS_DSCP46' -AppPathNameMatchCondition 'cs2.exe' -DSCPAction 46 -ThrottleRateActionBitsPerSecond 0 | Out-Null;
+                Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue;
+                if (Get-NetQosPolicy -Name 'CS2_QoS_DSCP46' -ErrorAction SilentlyContinue) { Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue };
+                New-NetQosPolicy -Name 'CS2_QoS_DSCP46' -AppPathNameMatchCondition 'cs2.exe' -DSCPAction 46 -ThrottleRateActionBitsPerSecond 0 -ErrorAction SilentlyContinue | Out-Null;
                 Clear-DnsClientCache;
             ";
             RunPowerShell(psScript);
@@ -604,20 +601,24 @@ namespace CS2CompReady.Services
 
         public void ApplyMMCSSAndMouseTweaks()
         {
-            using (var key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"))
+            try
             {
+                using var key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games");
                 key?.SetValue("GPU Priority", 8, RegistryValueKind.DWord);
                 key?.SetValue("Priority", 6, RegistryValueKind.DWord);
                 key?.SetValue("Scheduling Category", "High", RegistryValueKind.String);
                 key?.SetValue("SFIO Priority", "High", RegistryValueKind.String);
             }
+            catch { }
 
-            using (var mouseKey = Registry.CurrentUser.CreateSubKey(@"Control Panel\Mouse"))
+            try
             {
+                using var mouseKey = Registry.CurrentUser.CreateSubKey(@"Control Panel\Mouse");
                 mouseKey?.SetValue("MouseSpeed", "0", RegistryValueKind.String);
                 mouseKey?.SetValue("MouseThreshold1", "0", RegistryValueKind.String);
                 mouseKey?.SetValue("MouseThreshold2", "0", RegistryValueKind.String);
             }
+            catch { }
 
             DisableGameDvr();
             SetCs2HighPerformanceGpuPreference();
@@ -697,30 +698,89 @@ namespace CS2CompReady.Services
             return fallbacks.FirstOrDefault(File.Exists);
         }
 
+        private static bool IsSteamProcessHungInBackground(out string diagnosticNote)
+        {
+            diagnosticNote = "";
+            var steamProcs = Process.GetProcessesByName("steam");
+            try
+            {
+                if (steamProcs.Length == 0)
+                    return false;
+
+                bool hasAnyWindow = false;
+                bool anyNotResponding = false;
+                double maxAgeSeconds = 0;
+
+                foreach (var p in steamProcs)
+                {
+                    try
+                    {
+                        if (p.MainWindowHandle != IntPtr.Zero) hasAnyWindow = true;
+                        if (!p.Responding) anyNotResponding = true;
+                        double age = (DateTime.Now - p.StartTime).TotalSeconds;
+                        if (age > maxAgeSeconds) maxAgeSeconds = age;
+                    }
+                    catch { }
+                }
+
+                if (anyNotResponding)
+                {
+                    diagnosticNote = "Процесс steam.exe в диспетчере задач не отвечает.";
+                    return true;
+                }
+
+                // Если steam.exe висит в процессах дольше 12 секунд, но окно так и не появилось (и нет запущенной CS2),
+                // значит завис фоновый IPC/CEF bootstrapper (steamwebhelper).
+                var helpers = Process.GetProcessesByName("steamwebhelper");
+                int helperCount = helpers.Length;
+                foreach (var h in helpers) h.Dispose();
+
+                if (!hasAnyWindow && maxAgeSeconds >= 12 && helperCount == 0 && !IsProcessRunning("cs2"))
+                {
+                    diagnosticNote = $"steam.exe висит в фоне уже {Math.Round(maxAgeSeconds)}с без окна и без steamwebhelper.";
+                    return true;
+                }
+
+                return false;
+            }
+            finally
+            {
+                foreach (var p in steamProcs) p.Dispose();
+            }
+        }
+
         public (bool Started, string MethodNote) LaunchSteamAppNonElevated(string appId = "730", Action<string>? log = null)
         {
             string cleanId = string.IsNullOrWhiteSpace(appId) ? "730" : appId.Trim();
             string steamUrl = $"steam://rungameid/{cleanId}";
 
-            // Возвращаем нормальный приоритет steamwebhelper, если он был снижен — иначе окно "Запуск игры" в Steam подвисает
-            try
+            // Возвращаем нормальный приоритет steam и steamwebhelper — иначе окно "Запуск игры" в Steam подвисает
+            foreach (var procName in new[] { "steam", "steamwebhelper" })
             {
-                var helpers = Process.GetProcessesByName("steamwebhelper");
-                foreach (var hp in helpers)
+                try
                 {
-                    try
+                    var procs = Process.GetProcessesByName(procName);
+                    foreach (var hp in procs)
                     {
-                        if (hp.PriorityClass != ProcessPriorityClass.Normal)
-                            hp.PriorityClass = ProcessPriorityClass.Normal;
+                        try
+                        {
+                            if (hp.PriorityClass != ProcessPriorityClass.Normal)
+                                hp.PriorityClass = ProcessPriorityClass.Normal;
+                        }
+                        catch { }
+                        finally { hp.Dispose(); }
                     }
-                    catch { }
-                    finally { hp.Dispose(); }
                 }
+                catch { }
             }
-            catch { }
 
-            // Если Steam уже запущен с правами обычного пользователя — запускаем через explorer.exe (Medium Integrity),
-            // чтобы не пересекать границу UIPI и не передавать права Администратора в Steam / steamwebhelper / CS2.
+            if (IsSteamProcessHungInBackground(out string hangReason))
+            {
+                log?.Invoke($"⚠ Обнаружен зависший в фоне Steam ({hangReason}) — выполняем автосброс и чистый запуск...");
+                var repairRes = RepairAndLaunchSteamAsync(log, launchCs2After: true, resetDnsIfBroken: true).GetAwaiter().GetResult();
+                return (repairRes.Success, repairRes.Message);
+            }
+
             try
             {
                 string explorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
@@ -732,7 +792,7 @@ namespace CS2CompReady.Services
                         Arguments = steamUrl,
                         UseShellExecute = false
                     });
-                    log?.Invoke($"✓ Запуск {steamUrl} мгновенно передан в Steam через Explorer (без UAC/Admin задержек).");
+                    log?.Invoke($"✓ Запуск {steamUrl} передан в Steam через Explorer (без UAC/Admin конфликта).");
                     return (true, $"Запуск {steamUrl} через Explorer");
                 }
             }
@@ -755,15 +815,216 @@ namespace CS2CompReady.Services
 
         public async Task<(bool Ready, string StatusMessage)> EnsureSteamReadyForLaunchAsync(Action<string>? log = null)
         {
+            if (IsSteamProcessHungInBackground(out string hangReason))
+            {
+                log?.Invoke($"⚠ Обнаружено зависание Steam в диспетчере задач ({hangReason}) — очищаем зависший процесс...");
+                var repair = await RepairAndLaunchSteamAsync(log, launchCs2After: false, resetDnsIfBroken: true);
+                return (repair.Success, repair.Message);
+            }
+
             if (IsProcessRunning("steam"))
             {
-                log?.Invoke("✓ Steam уже запущен — запускаем игру мгновенно через Explorer без перезапуска клиента.");
+                log?.Invoke("✓ Steam уже запущен — запускаем игру через Explorer без перезапуска клиента.");
                 return (true, "Steam уже активен");
             }
 
-            log?.Invoke("⏳ Steam не запущен — передаём запуск в не-привилегированную среду Windows...");
+            log?.Invoke("⏳ Steam не запущен — передаём запуск в обычную пользовательскую среду Windows...");
             await Task.CompletedTask;
             return (true, "Готово к запуску через Steam");
+        }
+
+        public async Task<(bool Success, string Message)> RepairAndLaunchSteamAsync(
+            Action<string>? log = null,
+            bool launchCs2After = false,
+            bool resetDnsIfBroken = false)
+        {
+            string? steamExe = ResolveSteamExePath();
+            string? steamDir = !string.IsNullOrWhiteSpace(steamExe) ? Path.GetDirectoryName(steamExe) : null;
+            if (string.IsNullOrWhiteSpace(steamDir))
+            {
+                try
+                {
+                    string? rawPath = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
+                    if (!string.IsNullOrWhiteSpace(rawPath)) steamDir = rawPath.Replace('/', '\\');
+                }
+                catch { }
+            }
+
+            log?.Invoke("[Steam Rescue] Проверка зависших процессов Steam в диспетчере задач...");
+
+            // 1. Сначала пробуем корректно завершить Steam, затем снимаем зависшие процессы-зомби
+            if ((IsProcessRunning("steam") || IsProcessRunning("steamwebhelper")) && !string.IsNullOrWhiteSpace(steamExe) && File.Exists(steamExe))
+            {
+                try
+                {
+                    using var shutProc = Process.Start(new ProcessStartInfo
+                    {
+                        FileName = steamExe,
+                        Arguments = "-shutdown",
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    });
+                    for (int i = 0; i < 6; i++)
+                    {
+                        await Task.Delay(500);
+                        if (!IsProcessRunning("steam") && !IsProcessRunning("steamwebhelper")) break;
+                    }
+                }
+                catch { }
+            }
+
+            int killed = 0;
+            foreach (var procName in new[] { "gameoverlayui", "steamwebhelper", "steamerrorreporter", "steam" })
+            {
+                var procs = Process.GetProcessesByName(procName);
+                foreach (var p in procs)
+                {
+                    try
+                    {
+                        if (!p.HasExited)
+                        {
+                            p.Kill();
+                            p.WaitForExit(1500);
+                            killed++;
+                        }
+                    }
+                    catch { }
+                    finally { p.Dispose(); }
+                }
+            }
+            if (killed > 0)
+            {
+                log?.Invoke($"[Steam Rescue] Снято зависших процессов Steam в диспетчере задач: {killed}.");
+                await Task.Delay(500);
+            }
+
+            // 2. Убираем возможные конфликтные флаги совместимости / отладчика (RUNASADMIN, Layers, IFEO) на steam.exe и cs2.exe
+            try
+            {
+                using var hkcuLayers = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", writable: true);
+                if (hkcuLayers != null)
+                {
+                    foreach (var valName in hkcuLayers.GetValueNames().ToArray())
+                    {
+                        if (valName.EndsWith(@"\steam.exe", StringComparison.OrdinalIgnoreCase)
+                            || valName.EndsWith(@"\steamwebhelper.exe", StringComparison.OrdinalIgnoreCase)
+                            || valName.EndsWith(@"\cs2.exe", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hkcuLayers.DeleteValue(valName, false);
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                using var ifeoKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options", writable: true);
+                ifeoKey?.DeleteSubKeyTree("steam.exe", false);
+                ifeoKey?.DeleteSubKeyTree("steamwebhelper.exe", false);
+                ifeoKey?.DeleteSubKeyTree("cs2.exe", false);
+            }
+            catch { }
+
+            try
+            {
+                Registry.SetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "DownloadWhilePlaying", 1, RegistryValueKind.DWord);
+            }
+            catch { }
+
+            // 3. Очищаем ТОЛЬКО зависший web-кэш / pid-файлы / краш-дампы Steam (игры, userdata и shadercache не трогаем!)
+            int cleanedFiles = 0;
+            await Task.Run(() =>
+            {
+                string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                var targets = new List<string> { Path.Combine(localAppData, "Steam", "htmlcache") };
+                if (!string.IsNullOrWhiteSpace(steamDir) && Directory.Exists(steamDir))
+                {
+                    targets.Add(Path.Combine(steamDir, "config", "htmlcache"));
+                    targets.Add(Path.Combine(steamDir, "appcache", "httpcache"));
+                    targets.Add(Path.Combine(steamDir, "logs"));
+                    targets.Add(Path.Combine(steamDir, "dumps"));
+
+                    foreach (var lockFile in new[] { ".crash", "steam.pid" })
+                    {
+                        string lf = Path.Combine(steamDir, lockFile);
+                        try { if (File.Exists(lf)) { File.Delete(lf); cleanedFiles++; } } catch { }
+                    }
+                }
+
+                foreach (var target in targets.Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!Directory.Exists(target)) continue;
+                    try
+                    {
+                        foreach (var file in Directory.EnumerateFiles(target, "*", SearchOption.AllDirectories))
+                        {
+                            try { File.Delete(file); cleanedFiles++; } catch { }
+                        }
+                        foreach (var sub in Directory.EnumerateDirectories(target))
+                        {
+                            try { Directory.Delete(sub, true); } catch { }
+                        }
+                    }
+                    catch { }
+                }
+            });
+            log?.Invoke($"[Steam Rescue] Очищено кэша и lock-файлов браузера Steam: {cleanedFiles} (игры и userdata сохранены).");
+
+            // 4. Очистка DNS кэша и сброс DNS на Auto DHCP при необходимости (чтобы Steam не висел 3+ мин на таймауте 1.1.1.1)
+            RunProcess("ipconfig.exe", "/flushdns");
+            if (resetDnsIfBroken)
+            {
+                SetDnsPreset("auto");
+                log?.Invoke("[Steam Rescue] DNS сброшен на Авто (DHCP провайдера) и кэш DNS очищен — устраняет долгое подключение Steam.");
+            }
+
+            // 5. Чистый запуск Steam в обычной пользовательской сессии с -no-cef-sandbox для защиты от зависания steamwebhelper
+            if (string.IsNullOrWhiteSpace(steamExe) || !File.Exists(steamExe))
+            {
+                return (false, "Зависшие процессы и кэш Steam очищены, но steam.exe не найден автоматически. Запустите Steam с ярлыка вручную.");
+            }
+
+            try
+            {
+                string args = launchCs2After ? "-no-cef-sandbox -applaunch 730" : "-no-cef-sandbox";
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = steamExe,
+                    Arguments = args,
+                    WorkingDirectory = Path.GetDirectoryName(steamExe) ?? "",
+                    UseShellExecute = true
+                });
+
+                log?.Invoke($"✓ Steam запущен заново ({steamExe} {args}). Ждём появления окна (до 10с)...");
+                bool appeared = false;
+                for (int i = 0; i < 20; i++)
+                {
+                    await Task.Delay(500);
+                    var nowProcs = Process.GetProcessesByName("steam");
+                    bool hasWin = false;
+                    foreach (var sp in nowProcs)
+                    {
+                        try { if (sp.MainWindowHandle != IntPtr.Zero) hasWin = true; } catch { }
+                        sp.Dispose();
+                    }
+                    if (hasWin || IsProcessRunning("steamwebhelper"))
+                    {
+                        appeared = true;
+                        break;
+                    }
+                }
+
+                return (true, appeared
+                    ? (launchCs2After
+                        ? "✓ Зависший Steam сброшен, запущен заново и передан старт Counter-Strike 2!"
+                        : "✓ Зависший Steam сброшен и успешно запущен заново (процессы и кэш очищены)!")
+                    : "✓ Steam перезапущен в чистом режиме (-no-cef-sandbox). Подождите 5–10 секунд, пока загрузится библиотека.");
+            }
+            catch (Exception ex)
+            {
+                return (false, $"Не удалось запустить Steam после очистки: {ex.Message}");
+            }
         }
 
         public async Task<(bool Success, string Message)> CleanSteamWebCacheSafelyAsync(Action<string>? log = null)
@@ -935,7 +1196,7 @@ namespace CS2CompReady.Services
             if (id == "cloudflare" || id == "1.1.1.1")
             {
                 script = @"
-                    Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' } | ForEach-Object {
+                    Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | ForEach-Object {
                         Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('1.1.1.1','1.0.0.1') -ErrorAction SilentlyContinue
                     };
                     Clear-DnsClientCache;
@@ -945,7 +1206,7 @@ namespace CS2CompReady.Services
             else if (id == "google" || id == "8.8.8.8")
             {
                 script = @"
-                    Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' } | ForEach-Object {
+                    Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | ForEach-Object {
                         Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('8.8.8.8','8.8.4.4') -ErrorAction SilentlyContinue
                     };
                     Clear-DnsClientCache;
@@ -955,7 +1216,7 @@ namespace CS2CompReady.Services
             else
             {
                 script = @"
-                    Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' } | ForEach-Object {
+                    Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | ForEach-Object {
                         Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses -ErrorAction SilentlyContinue
                     };
                     Clear-DnsClientCache;
@@ -978,24 +1239,26 @@ namespace CS2CompReady.Services
             if (disableNagle)
             {
                 ApplyTcpNoDelayTweaks();
-                logs.Add("✓ Алгоритм Нейгла отключён (TCPNoDelay=1, TcpAckFrequency=1)");
+                logs.Add("✓ Алгоритм Нейгла отключён на основном шлюзе (TCPNoDelay=1)");
             }
 
             if (disableNicPower)
             {
-                RunPowerShell("Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue;");
-                logs.Add("✓ Энергосбережение сетевой карты отключено (нет засыпания Wi-Fi/LAN)");
+                RunPowerShell("Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue;");
+                logs.Add("✓ Энергосбережение физического сетевого адаптера отключено (VPN/виртуальные адаптеры не затронуты)");
             }
 
             if (applyQos46)
             {
-                using (var key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"))
+                try
                 {
+                    using var key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile");
                     key?.SetValue("NetworkThrottlingIndex", unchecked((int)0xffffffff), RegistryValueKind.DWord);
-                    key?.SetValue("SystemResponsiveness", 0, RegistryValueKind.DWord);
+                    key?.SetValue("SystemResponsiveness", 10, RegistryValueKind.DWord);
                 }
-                RunPowerShell("if (Get-NetQosPolicy -Name 'CS2_QoS_DSCP46' -ErrorAction SilentlyContinue) { Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false }; New-NetQosPolicy -Name 'CS2_QoS_DSCP46' -AppPathNameMatchCondition 'cs2.exe' -DSCPAction 46 -ThrottleRateActionBitsPerSecond 0 | Out-Null;");
-                logs.Add("✓ Применён игровой приоритет QoS DSCP 46 для cs2.exe и снят NetworkThrottlingIndex");
+                catch { }
+                RunPowerShell("if (Get-NetQosPolicy -Name 'CS2_QoS_DSCP46' -ErrorAction SilentlyContinue) { Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue }; New-NetQosPolicy -Name 'CS2_QoS_DSCP46' -AppPathNameMatchCondition 'cs2.exe' -DSCPAction 46 -ThrottleRateActionBitsPerSecond 0 -ErrorAction SilentlyContinue | Out-Null;");
+                logs.Add("✓ Применён игровой приоритет QoS DSCP 46 для cs2.exe и безопасный профиль MMCSS (SystemResponsiveness=10)");
             }
 
             if (flushDns)
@@ -1109,9 +1372,7 @@ namespace CS2CompReady.Services
             }
             catch { }
 
-            var (_, _, ulpsLogs) = DisableAmdUlpsIfPresent();
-            logs.AddRange(ulpsLogs);
-
+            // Не форсируем EnableUlps=0 автоматически при каждом запуске CS2, чтобы не провоцировать сброс драйвера AMD.
             return (gpuOk, fsoOk, logs);
         }
 
@@ -1324,11 +1585,48 @@ namespace CS2CompReady.Services
             new BackupService().RevertFullBackup();
             SetLaptopThermalProtection(false);
             SetMouseAccelerationDisabled(false);
+            SetDnsPreset("auto");
+            SetGameDvrEnabled(true);
+
+            // Явно возвращаем стандартные значения Windows Scheduler / MMCSS / Питания / Сети,
+            // даже если файл restore.reg не был создан заранее.
+            try
+            {
+                RunProcess("cmd.exe", "/c \"powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e >nul 2>&1 & powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 5 >nul 2>&1 & powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100 >nul 2>&1 & powercfg /setactive SCHEME_CURRENT >nul 2>&1\"");
+            }
+            catch { }
+
+            try
+            {
+                using var sysProf = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile");
+                sysProf?.SetValue("NetworkThrottlingIndex", 10, RegistryValueKind.DWord);
+                sysProf?.SetValue("SystemResponsiveness", 20, RegistryValueKind.DWord);
+
+                using var gamesKey = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games");
+                gamesKey?.SetValue("Priority", 2, RegistryValueKind.DWord);
+                gamesKey?.SetValue("Scheduling Category", "Medium", RegistryValueKind.String);
+                gamesKey?.SetValue("SFIO Priority", "Normal", RegistryValueKind.String);
+            }
+            catch { }
+
+            try
+            {
+                using var prioKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\PriorityControl");
+                prioKey?.SetValue("Win32PrioritySeparation", 2, RegistryValueKind.DWord);
+            }
+            catch { }
 
             try
             {
                 using var ptKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling");
                 ptKey?.SetValue("PowerThrottlingOff", 0, RegistryValueKind.DWord);
+            }
+            catch { }
+
+            try
+            {
+                using var hagsKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", writable: true);
+                hagsKey?.DeleteValue("HwSchMode", false);
             }
             catch { }
 
@@ -1350,17 +1648,103 @@ namespace CS2CompReady.Services
             try
             {
                 string? cs2Exe = new Cs2ConfigService().DetectCs2ExePath();
-                if (!string.IsNullOrWhiteSpace(cs2Exe))
+                using var fsoKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", writable: true);
+                if (fsoKey != null)
                 {
-                    using var fsoKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", writable: true);
-                    fsoKey?.DeleteValue(cs2Exe, false);
+                    if (!string.IsNullOrWhiteSpace(cs2Exe)) fsoKey.DeleteValue(cs2Exe, false);
+                    foreach (var valName in fsoKey.GetValueNames().ToArray())
+                    {
+                        if (valName.EndsWith(@"\cs2.exe", StringComparison.OrdinalIgnoreCase)
+                            || valName.EndsWith(@"\steam.exe", StringComparison.OrdinalIgnoreCase)
+                            || valName.EndsWith(@"\steamwebhelper.exe", StringComparison.OrdinalIgnoreCase))
+                        {
+                            fsoKey.DeleteValue(valName, false);
+                        }
+                    }
                 }
                 using var ifeoKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options", writable: true);
                 ifeoKey?.DeleteSubKeyTree("cs2.exe", false);
+                ifeoKey?.DeleteSubKeyTree("steam.exe", false);
+                ifeoKey?.DeleteSubKeyTree("steamwebhelper.exe", false);
             }
             catch { }
 
+            RunPowerShell("Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue; Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue; Start-Service -Name WSearch,DiagTrack,wuauserv,BITS -ErrorAction SilentlyContinue");
+
             new SteamDiscordPriorityService().RevertPriorityOptimizations();
+        }
+
+        public async Task<(bool Success, string Message)> RepairCs2StabilityAsync(
+            Action<string>? log = null,
+            bool verifyGameFilesInSteam = false)
+        {
+            var notes = new List<string>();
+            log?.Invoke("[CS2 Repair] Запуск комплексного устранения вылетов и долгого старта CS2...");
+
+            await Task.Run(() =>
+            {
+                // 1. Откатываем агрессивные твики планировщика, HAGS, питания, сети и приоритетов
+                RevertAllToWindowsDefaults();
+                notes.Add("• Откатаны рискованные твики реестра: SystemResponsiveness=20, NetworkThrottlingIndex=10, Win32PrioritySeparation=2, PROCTHROTTLEMIN=5%, HAGS сброшен на стандарт драйвера.");
+                log?.Invoke("[CS2 Repair] ✓ Системные твики (MMCSS, HAGS, питание, TCPNoDelay, QoS) возвращены в безопасное состояние Windows.");
+
+                // 2. Сбрасываем нормальный приоритет для cs2/steam/steamwebhelper/Discord
+                foreach (var pName in new[] { "cs2", "steam", "steamwebhelper", "Discord", "DiscordHookHelper64" })
+                {
+                    var procs = Process.GetProcessesByName(pName);
+                    foreach (var p in procs)
+                    {
+                        try { if (p.PriorityClass != ProcessPriorityClass.Normal) p.PriorityClass = ProcessPriorityClass.Normal; } catch { }
+                        finally { p.Dispose(); }
+                    }
+                }
+                notes.Add("• Приоритеты CS2, Steam и Discord сброшены на стандартный Normal.");
+                log?.Invoke("[CS2 Repair] ✓ Приоритеты процессов сброшены на Normal.");
+
+                // 3. Восстанавливаем резервные копии autoexec.cfg / cs2_video.txt, если они были созданы программой
+                var cfgSvc = new Cs2ConfigService();
+                var restoredLogs = cfgSvc.RestoreAllConfigBackups();
+                if (restoredLogs.Count > 0)
+                {
+                    foreach (var rl in restoredLogs)
+                    {
+                        notes.Add($"• {rl}");
+                        log?.Invoke($"[CS2 Repair] {rl}");
+                    }
+                }
+                else
+                {
+                    notes.Add("• Резервных копий autoexec.cfg / cs2_video.txt не найдено — ваши текущие конфиги оставлены без изменений.");
+                }
+
+                // 4. Очищаем кэш DNS (без принудительной смены DNS на сторонний сервер)
+                RunProcess("ipconfig.exe", "/flushdns");
+            });
+
+            if (verifyGameFilesInSteam)
+            {
+                try
+                {
+                    string explorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                    if (File.Exists(explorerPath))
+                    {
+                        Process.Start(new ProcessStartInfo(explorerPath, "steam://validate/730") { UseShellExecute = false });
+                    }
+                    else
+                    {
+                        Process.Start(new ProcessStartInfo("steam://validate/730") { UseShellExecute = true });
+                    }
+                    notes.Add("• Запущена проверка целостности файлов CS2 в Steam (steam://validate/730).");
+                    log?.Invoke("[CS2 Repair] ✓ В Steam отправлена проверка целостности файлов CS2 (steam://validate/730).");
+                }
+                catch (Exception ex)
+                {
+                    notes.Add($"• Не удалось автоматически открыть проверку файлов CS2: {ex.Message}");
+                }
+            }
+
+            notes.Add("\nВАЖНО: Перезагрузите компьютер один раз, чтобы Windows применила сброс HAGS, планировщика и сетевых параметров. После перезагрузки первый запуск CS2 может занять на 10–15 сек дольше, пока компилируются шейдеры.");
+            return (true, "✓ Комплексное восстановление CS2 выполнено!\n\n" + string.Join("\n", notes));
         }
 
         private static bool EnablePrivilege(string privilegeName)
@@ -1380,15 +1764,23 @@ namespace CS2CompReady.Services
 
         private static void RunProcess(string filename, string args)
         {
-            using var p = Process.Start(new ProcessStartInfo(filename, args) { CreateNoWindow = true, UseShellExecute = false });
-            p?.WaitForExit(3000);
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo(filename, args) { CreateNoWindow = true, UseShellExecute = false });
+                p?.WaitForExit(3000);
+            }
+            catch { }
         }
 
         private static void RunPowerShell(string script)
         {
-            string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
-            using var p = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -EncodedCommand {encoded}") { CreateNoWindow = true, UseShellExecute = false });
-            p?.WaitForExit(5000);
+            try
+            {
+                string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+                using var p = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -EncodedCommand {encoded}") { CreateNoWindow = true, UseShellExecute = false });
+                p?.WaitForExit(5000);
+            }
+            catch { }
         }
     }
 }

@@ -148,7 +148,7 @@ namespace CS2CompReady
         private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
             TxtQuickCommand.Text = "отключи gamedvr";
-            TxtHeaderSubtitle.Text = $"{AppInstallService.InstallDir} • Safe-by-Design • Права Администратора";
+            TxtHeaderSubtitle.Text = $"{AppInstallService.InstallDir} • Safe-by-Design";
 
             _isSyncingUi = true;
             ChkAutoBoostWatcher.IsChecked = _autoBoostService.IsEnabled;
@@ -1043,6 +1043,115 @@ namespace CS2CompReady
             }
         }
 
+        private async void BtnRepairSteam_Click(object sender, RoutedEventArgs e)
+        {
+            BtnRepairSteam.IsEnabled = false;
+            BtnCleanSteamCache.IsEnabled = false;
+            BtnBoostCs2Direct.IsEnabled = false;
+            SetButtonText(BtnRepairSteam, "⏳ Сброс зависшего Steam...");
+            TxtCs2BoostStatus.Text = "Закрытие зависших процессов Steam, очистка htmlcache/IFEO/AppCompat, сброс DNS на Auto DHCP и запуск Steam...";
+            AppendLog("[Steam Rescue] Запуск аварийного сброса и запуска Steam...");
+
+            try
+            {
+                var (success, message) = await _optService.RepairAndLaunchSteamAsync(
+                    msg => Dispatcher.Invoke(() => AppendLog(msg)),
+                    launchCs2After: false,
+                    resetDnsIfBroken: true);
+
+                TxtCs2BoostStatus.Text = success
+                    ? "✓ Steam успешно перезапущен (-no-cef-sandbox; игры и userdata сохранены)."
+                    : "⚠ Проверьте статус Steam в сообщении и журнале.";
+
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var fresh = await _diagService.GetHardwareSpecsAsync();
+                        Dispatcher.Invoke(() =>
+                        {
+                            _lastSpecs = fresh;
+                            ApplySpecsToUi(fresh);
+                            UpdateReadinessDisplay();
+                        });
+                    }
+                    catch { }
+                });
+
+                MessageBox.Show(
+                    message,
+                    "Сброс и запуск Steam",
+                    MessageBoxButton.OK,
+                    success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[Steam Rescue] Ошибка: {ex.Message}");
+                MessageBox.Show($"Ошибка восстановления Steam: {ex.Message}", "Сброс и запуск Steam", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                BtnRepairSteam.IsEnabled = true;
+                BtnCleanSteamCache.IsEnabled = true;
+                BtnBoostCs2Direct.IsEnabled = true;
+                SetButtonText(BtnRepairSteam, "🛠 Завис Steam? Сбросить и запустить");
+            }
+        }
+
+        private async void BtnRepairCs2Stability_Click(object sender, RoutedEventArgs e)
+        {
+            var verifyChoice = MessageBox.Show(
+                "Будут откатаны рискованные системные твики (HAGS, SystemResponsiveness, Win32PrioritySeparation, PROCTHROTTLEMIN, IFEO, AppCompat, TCPNoDelay, QoS), возвращены резервные конфиги CS2 и сброшены приоритеты процессов на Normal.\n\n" +
+                "Запустить после этого проверку целостности файлов CS2 в Steam (steam://validate/730)?",
+                "Починить вылеты и долгий запуск CS2",
+                MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question);
+
+            if (verifyChoice == MessageBoxResult.Cancel) return;
+            bool verifyFiles = verifyChoice == MessageBoxResult.Yes;
+
+            BtnRepairCs2Stability.IsEnabled = false;
+            BtnRepairSteam.IsEnabled = false;
+            BtnCleanSteamCache.IsEnabled = false;
+            BtnBoostCs2Direct.IsEnabled = false;
+            SetButtonText(BtnRepairCs2Stability, "⏳ Восстановление CS2...");
+            TxtCs2BoostStatus.Text = "Откат рискованных твиков, возврат конфигов и стабилизация CS2...";
+
+            try
+            {
+                var (ok, message) = await _optService.RepairCs2StabilityAsync(
+                    msg => Dispatcher.Invoke(() => AppendLog(msg)),
+                    verifyGameFilesInSteam: verifyFiles);
+
+                TxtCs2BoostStatus.Text = ok
+                    ? "✓ Стабильные параметры Windows восстановлены. Перезагрузите ПК 1 раз."
+                    : "⚠ Проверьте журнал восстановления CS2.";
+
+                _lastSpecs = await _diagService.GetHardwareSpecsAsync();
+                ApplySpecsToUi(_lastSpecs);
+                UpdateReadinessDisplay();
+
+                MessageBox.Show(
+                    message,
+                    "Восстановление CS2 завершено",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[CS2 Repair] Ошибка: {ex.Message}");
+                MessageBox.Show($"Ошибка восстановления CS2: {ex.Message}", "Восстановление CS2", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                BtnRepairCs2Stability.IsEnabled = true;
+                BtnRepairSteam.IsEnabled = true;
+                BtnCleanSteamCache.IsEnabled = true;
+                BtnBoostCs2Direct.IsEnabled = true;
+                SetButtonText(BtnRepairCs2Stability, "🩺 Починить вылеты и долгий запуск CS2");
+            }
+        }
+
         private void BtnRestoreCs2Backup_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -1379,13 +1488,11 @@ namespace CS2CompReady
 
             int scoreAfter = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
             
-            // Автоматически генерируем и сохраняем autoexec.cfg (fps_max 0) и параметры запуска Steam
-            await Task.Run(() => _optService.SaveAndPersistAllForPc(_lastSpecs, _lastNetwork, scoreAfter, hasBasicGpu));
-            AppendLog("[CS2] Автоматически записан autoexec.cfg (fps_max 0) и параметры запуска Steam.");
+            await Task.Run(() => _optService.SaveAndPersistAllForPc(_lastSpecs, _lastNetwork, scoreAfter, hasBasicGpu, runSystemBoost: false));
 
             _optService.SavePcProfileSettings(_lastSpecs, scoreAfter);
-            TxtFullOptStepStatus.Text = $"✓ Оптимизация системы завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%. Autoexec.cfg создан.";
-            AppendLog($"[Оптимизация] Завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%.");
+            TxtFullOptStepStatus.Text = $"✓ Оптимизация системы завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%.";
+            AppendLog($"[Оптимизация] Завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%. Ваши конфиги CS2 не перезаписывались.");
 
             if (BtnCreateRestorePoint != null) BtnCreateRestorePoint.IsEnabled = true;
             BtnExecuteOptimization.IsEnabled = true;
@@ -1427,12 +1534,12 @@ namespace CS2CompReady
             if (_lastSpecs == null) return;
             bool hasBasicGpu = _lastSpecs.HasBasicMicrosoftAdapter || _lastSpecs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase);
 
-            AppendLog("[Save & Exit] Сохранение профиля ПК, autoexec.cfg и завершение работы (0% нагрузки в фоне)...");
+            AppendLog("[Save & Exit] Сохранение профиля ПК и завершение работы (0% нагрузки в фоне)...");
             var savedTuple = await Task.Run(() =>
             {
                 _backupService.CreateFullBackup();
                 new SteamDiscordPriorityService().ApplyGamePriorityOptimizations(true, true, true, true, false);
-                return _optService.SaveAndPersistAllForPc(_lastSpecs, _lastNetwork, 0, hasBasicGpu);
+                return _optService.SaveAndPersistAllForPc(_lastSpecs, _lastNetwork, 0, hasBasicGpu, runSystemBoost: false);
             });
 
             _lastSpecs = await _diagService.GetHardwareSpecsAsync();
@@ -1546,8 +1653,8 @@ namespace CS2CompReady
             string amdNote = specs.IsAmdGpu ? (specs.IsAmdUlpsEnabled ? " + отключит AMD ULPS" : " + AMD ULPS уже Off ✓") : "";
             string tierNow = _cs2ConfigService.ClassifyHardwareTier(specs);
             TxtCs2BoostStatus.Text = specs.IsCs2HighPerfGpuSet
-                ? $"✓ Класс ПК: {tierNow} · Дискретная GPU (GpuPreference=2) активна{amdNote}. Нажмите для авто-настройки конфигов и запуска CS2."
-                : $"Класс ПК: {tierNow} · Настроит autoexec.cfg + cs2_video.txt с бэкапом, дискретную GPU и стабильный запуск CS2.";
+                ? $"✓ Класс ПК: {tierNow} · Дискретная GPU (GpuPreference=2) активна{amdNote}. Нажмите для буста питания и запуска CS2 (ваши конфиги не трогаются)."
+                : $"Класс ПК: {tierNow} · Переведёт GPU в высокий режим и стабильно запустит CS2 без перезаписи ваших конфигов.";
 
             // DNS индикация
             TxtActiveDnsStatus.Text = $"Текущий DNS: {specs.CurrentDnsPreset}";
@@ -2763,8 +2870,7 @@ namespace CS2CompReady
                  _lastSpecs.ActivePowerSchemeName.Contains("High", StringComparison.OrdinalIgnoreCase)));
             bool autoBoostOk = _autoBoostService.IsEnabled && _autoBoostService.AntiLagGuardEnabled;
             bool dvrOff = _lastSpecs?.GameDvrEnabled == false;
-            bool pingDnsOk = _lastNetwork != null && _lastNetwork.SuccessfulProbes > 0 &&
-                !string.Equals(_lastSpecs?.CurrentDnsPreset, "Авто (DHCP)", StringComparison.OrdinalIgnoreCase);
+            bool pingDnsOk = _lastNetwork != null && _lastNetwork.SuccessfulProbes > 0;
             bool mouseOk = _lastSpecs?.IsMouseAccelerationDisabled == true;
 
             return new PreMatchLiveContext
@@ -3044,7 +3150,22 @@ namespace CS2CompReady
 
                 case "measure_and_dns":
                     await RunNetworkTestAsync(saveAsBeforeIfNull: true, forceOverwriteBefore: _beforeNetwork == null);
-                    await SwitchDnsAsync("cloudflare");
+                    await Task.Run(() =>
+                    {
+                        try
+                        {
+                            using var p = Process.Start(new ProcessStartInfo("ipconfig.exe", "/flushdns")
+                            {
+                                CreateNoWindow = true,
+                                UseShellExecute = false
+                            });
+                            p?.WaitForExit(2000);
+                        }
+                        catch { }
+                    });
+                    AppendLog("[Шаги] Замер сети выполнен и кэш DNS очищен (текущий DNS сохранён без принудительного переключения).");
+                    UpdateReadinessDisplay();
+                    RefreshRoadmapUi();
                     return;
 
                 case "apply_network_tweaks":

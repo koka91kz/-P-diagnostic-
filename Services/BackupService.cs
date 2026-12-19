@@ -45,31 +45,39 @@ namespace CS2CompReady.Services
 
         public void RevertFullBackup()
         {
-            if (File.Exists(RestoreRegSystem)) RunReg($"import \"{RestoreRegSystem}\"");
-            if (File.Exists(RestoreRegMouse)) RunReg($"import \"{RestoreRegMouse}\"");
-            if (File.Exists(RestoreRegPriority)) RunReg($"import \"{RestoreRegPriority}\"");
-
-            string targetGuid = "381b4222-f694-41f0-9685-ff5bb260df2e";
-            if (File.Exists(RestoreMetaJson))
+            try
             {
-                var meta = JsonSerializer.Deserialize<RestoreStateMeta>(File.ReadAllText(RestoreMetaJson));
-                if (meta != null && Guid.TryParse(meta.OriginalPowerSchemeGuid, out _))
-                    targetGuid = meta.OriginalPowerSchemeGuid;
+                if (File.Exists(RestoreRegSystem)) RunReg($"import \"{RestoreRegSystem}\"");
+                if (File.Exists(RestoreRegMouse)) RunReg($"import \"{RestoreRegMouse}\"");
+                if (File.Exists(RestoreRegPriority)) RunReg($"import \"{RestoreRegPriority}\"");
+
+                string targetGuid = "381b4222-f694-41f0-9685-ff5bb260df2e";
+                if (File.Exists(RestoreMetaJson))
+                {
+                    var meta = JsonSerializer.Deserialize<RestoreStateMeta>(File.ReadAllText(RestoreMetaJson));
+                    if (meta != null && Guid.TryParse(meta.OriginalPowerSchemeGuid, out _))
+                        targetGuid = meta.OriginalPowerSchemeGuid;
+                }
+
+                using var pPower = Process.Start(new ProcessStartInfo("powercfg.exe", $"-setactive {targetGuid}") { CreateNoWindow = true, UseShellExecute = false });
+                pPower?.WaitForExit(2000);
+
+                using var pNet = Process.Start(new ProcessStartInfo("powershell.exe",
+                    "-NoProfile -Command \"Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue; Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue; Start-Service -Name WSearch -ErrorAction SilentlyContinue\"")
+                { CreateNoWindow = true, UseShellExecute = false });
+                pNet?.WaitForExit(3000);
             }
-
-            using var pPower = Process.Start(new ProcessStartInfo("powercfg.exe", $"-setactive {targetGuid}") { CreateNoWindow = true, UseShellExecute = false });
-            pPower?.WaitForExit(2000);
-
-            using var pNet = Process.Start(new ProcessStartInfo("powershell.exe",
-                "-NoProfile -Command \"Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue; Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue; Start-Service -Name WSearch -ErrorAction SilentlyContinue\"")
-            { CreateNoWindow = true, UseShellExecute = false });
-            pNet?.WaitForExit(3000);
+            catch { }
         }
 
         private static void RunReg(string args)
         {
-            using var p = Process.Start(new ProcessStartInfo("reg.exe", args) { CreateNoWindow = true, UseShellExecute = false });
-            p?.WaitForExit(2000);
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo("reg.exe", args) { CreateNoWindow = true, UseShellExecute = false });
+                p?.WaitForExit(2000);
+            }
+            catch { }
         }
     }
 }

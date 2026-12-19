@@ -447,18 +447,17 @@ namespace CS2CompReady.Services
             sb.AppendLine("// --- Сеть и соединение ---");
             sb.AppendLine(unstableNet
                 ? "rate 524288                    // Сбалансировано для Wi-Fi / нестабильного канала"
-                : "rate 786432                    // Макс. пропускная способность для стабильного LAN/оптики");
+                : "rate 786432                    // Стабильная пропускная способность по умолчанию CS2");
             sb.AppendLine(unstableNet
                 ? "cl_net_buffer_ticks 1          // Компенсация джиттера/Wi-Fi (1 тик)"
                 : "cl_net_buffer_ticks 0          // Минимальная задержка (LAN / 0% потерь)");
             sb.AppendLine($"mm_dedicated_search_maxping {maxPing}");
-            sb.AppendLine("cq_netgraph 1                  // Компактный индикатор потерь пакетов и сети в углу");
             sb.AppendLine();
             sb.AppendLine("// --- FPS, фреймтайм и охлаждение ---");
             sb.AppendLine($"fps_max {fpsMax}                    // Подобрано под ваш экран и железо (0 = без ограничения)");
             sb.AppendLine($"fps_max_ui {effectiveFpsUi}                  // Ограничение FPS в главном меню против нагрева");
             sb.AppendLine("cl_showfps 1                   // Счетчик FPS");
-            sb.AppendLine("engine_low_latency_sleep_after_client_tick false // Отключает лишний сон потока и просадку P1%");
+            sb.AppendLine("engine_low_latency_sleep_after_client_tick true // Стабильный фреймтайм Source 2 без микростаттеров");
             sb.AppendLine("r_player_visibility_mode 1     // Повышенный контраст моделей игроков");
             sb.AppendLine("cl_hud_telemetry_frametime_show 2");
             sb.AppendLine("cl_hud_telemetry_ping_show 2");
@@ -563,30 +562,29 @@ namespace CS2CompReady.Services
         {
             var sb = new StringBuilder();
             bool isWifi = specs?.NetworkType == "Wi-Fi" || (net?.Jitter ?? 0) > 3.0 || (net?.PacketLossPercent ?? 0) > 0;
-            int rate = isWifi ? 786432 : 1000000;
+            int rate = isWifi ? 524288 : 786432;
             int buffer = isWifi ? 1 : 0;
             int hz = specs?.ScreenRefreshRateHz > 0 ? specs.ScreenRefreshRateHz : 144;
             int recMax = GetRecommendedFpsMax(specs);
             int recUi = specs?.IsLaptop == true ? 64 : 120;
 
             sb.AppendLine("// ===============================================================================");
-            sb.AppendLine("// 🔥 CS2 CompReady // ЛУЧШИЙ КОНФИГ ПОД ВАШ ПК (МАКСИМАЛЬНЫЙ FPS И МИН. ЗАДЕРЖКА)");
+            sb.AppendLine("// 🔥 CS2 CompReady // ЛУЧШИЙ КОНФИГ ПОД ВАШ ПК (СТАБИЛЬНЫЙ FPS И МИН. ЗАДЕРЖКА)");
             sb.AppendLine($"// Процессор: {specs?.Cpu ?? "Авто"} ({specs?.CpuCores ?? 6} ядер / {specs?.LogicalProcessors ?? 12} потоков)");
             sb.AppendLine($"// Видеокарта: {specs?.Gpu ?? "Авто"} ({specs?.Vram ?? "VRAM"}) | Платформа: {(specs?.IsLaptop == true ? "Ноутбук" : "ПК")}");
             sb.AppendLine($"// Экран: {hz} Hz | Сеть: {specs?.NetworkType ?? "Ethernet"} (Буфер тиков: {buffer})");
             sb.AppendLine("// ===============================================================================");
             sb.AppendLine();
             sb.AppendLine("// --- СЕТЬ, HITREG И СУБ-ТИК ---");
-            sb.AppendLine($"rate {rate}                       // Максимальный сетевой битрейт под ваш канал");
-            sb.AppendLine($"cl_net_buffer_ticks {buffer}              // {(buffer == 0 ? "0 = нулевая задержка тиков для оптики/LAN" : "1 = сглаживание скачков Wi-Fi и джиттера")}");
+            sb.AppendLine($"rate {rate}                       // Стабильный сетевой битрейт без потерь пакетов");
+            sb.AppendLine($"cl_net_buffer_ticks {buffer}              // {(buffer == 0 ? "0 = минимальная задержка тиков для оптики/LAN" : "1 = сглаживание скачков Wi-Fi и джиттера")}");
             sb.AppendLine("mm_dedicated_search_maxping 50");
-            sb.AppendLine("cq_netgraph 1                      // Визуальный индикатор потерь пакетов и сети");
             sb.AppendLine();
             sb.AppendLine("// --- FPS И СТАБИЛЬНОСТЬ ВРЕМЕНИ КАДРА ---");
-            sb.AppendLine($"fps_max {(recMax > 0 ? recMax : 0)}                          // 0 = максимальная частота кадров без задержки");
+            sb.AppendLine($"fps_max {(recMax > 0 ? recMax : 0)}                          // 0 = без ограничения FPS");
             sb.AppendLine($"fps_max_ui {recUi}                     // Ограничение FPS в главном меню для сбережения температур");
-            sb.AppendLine("engine_low_latency_sleep_after_client_tick false // Устраняет микрозадержки рендера кадров");
-            sb.AppendLine("r_player_visibility_mode 1         // Высокий контраст контуров игроков для мгновенной реакции");
+            sb.AppendLine("engine_low_latency_sleep_after_client_tick true // Стабильный фреймтайм Source 2");
+            sb.AppendLine("r_player_visibility_mode 1         // Высокий контраст контуров игроков");
             sb.AppendLine();
             sb.AppendLine("// --- ТЕЛЕМЕТРИЯ FACEIT & СОСТЯЗАНИЙ ---");
             sb.AppendLine("cl_hud_telemetry_frametime_show 2  // Мониторинг времени кадра (ms)");
@@ -600,8 +598,7 @@ namespace CS2CompReady.Services
             sb.AppendLine("cl_radar_icon_scale_min 0.6");
             sb.AppendLine("cl_use_opens_buy_menu 0            // Запрет случайного открытия магазина на E");
             sb.AppendLine("snd_headphone_eq 0                 // Чистый нейтральный звук без искажения шагов");
-            sb.AppendLine("snd_mixahead 0.011                 // Минимальная задержка звука (Ultra-low latency audio)");
-            sb.AppendLine("vprof_off 1                        // Отключение внутреннего профилировщика");
+            sb.AppendLine("snd_mixahead 0.025                 // Стабильный буфер звука без треска и заиканий");
             sb.AppendLine("cl_autohelp 0                      // Отключение всплывающих подсказок");
             sb.AppendLine("gameinstructor_enable 0");
             sb.AppendLine("r_drawtracers_firstperson 1        // Трассеры от первого лица для контроля спрея");
@@ -1067,15 +1064,10 @@ namespace CS2CompReady.Services
                 }
             }
 
-            string commentHeader = string.IsNullOrWhiteSpace(proLabel)
-                ? $"// CS2 CompReady Auto-Video Config [{tier} Competitive]"
-                : $"// CS2 CompReady Pro-Video Config [{proLabel} | {tier}]";
-
             var sb = new StringBuilder();
-            sb.AppendLine(commentHeader);
             sb.AppendLine("\"video.cfg\"");
             sb.AppendLine("{");
-            sb.AppendLine($"\t\"Version\"\t\t\"13\"");
+            sb.AppendLine($"\t\"Version\"\t\t\"16\"");
             sb.AppendLine($"\t\"VendorID\"\t\t\"{(isNvidia ? "4318" : "4098")}\"");
             sb.AppendLine($"\t\"setting.cpu_level\"\t\t\"{(tier == "Low-End" ? "0" : "1")}\"");
             sb.AppendLine($"\t\"setting.gpu_level\"\t\t\"0\"");

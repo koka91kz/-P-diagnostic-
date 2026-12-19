@@ -45,7 +45,7 @@
                         <TextBlock Text=" v1.5" Foreground="#10B981" FontWeight="Bold" FontSize="12" Margin="4,2,8,0"/>
                         <TextBlock Text="· CS2 CompReady Engine" Foreground="{DynamicResource TextMuted}" FontSize="11.5" VerticalAlignment="Center"/>
                     </WrapPanel>
-                    <TextBlock x:Name="TxtHeaderSubtitle" Text="C:\CS2CompReady • Safe-by-Design • Права Администратора" Foreground="{DynamicResource TextMuted}" FontSize="10" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                    <TextBlock x:Name="TxtHeaderSubtitle" Text="C:\CS2CompReady • Safe-by-Design" Foreground="{DynamicResource TextMuted}" FontSize="10" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 </StackPanel>
             </Grid>
 
@@ -904,7 +904,7 @@
                             <Border Background="{DynamicResource SurfaceDark}" BorderBrush="#D32F2F" BorderThickness="1" CornerRadius="10" Padding="16">
                                 <StackPanel>
                                     <TextBlock Text="УМНЫЙ АВТО-БУСТ ПОД ВАШЕ ЖЕЛЕЗО + ЗАПУСК CS2" TextWrapping="Wrap" Foreground="#FCA5A5" FontSize="12" FontWeight="Bold" Margin="0,0,0,4"/>
-                                    <TextBlock x:Name="TxtCs2BoostStatus" Text="Классифицирует ПК (Low/Mid/High), сохранит autoexec.cfg + cs2_video.txt с бэкапом, очистит ОЗУ и стабильно запустит CS2." Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                    <TextBlock x:Name="TxtCs2BoostStatus" Text="Классифицирует ПК (Low/Mid/High), переводит GPU в режим высокой производительности и запускает CS2 без перезаписи ваших конфигов." Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
                                     <Button x:Name="BtnBoostCs2Direct" Click="BtnBoostCs2Direct_Click" MinHeight="44" Padding="10,8" Background="#D32F2F" Foreground="White" FontWeight="Bold" FontSize="11.5" BorderThickness="0" Margin="0,0,0,6">
                                         <TextBlock Text="🔥 АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)" TextWrapping="Wrap" TextAlignment="Center"/>
                                     </Button>
@@ -921,6 +921,12 @@
                                             <TextBlock Text="🧹 Очистить кэш Steam" TextWrapping="Wrap" TextAlignment="Center"/>
                                         </Button>
                                     </Grid>
+                                    <Button x:Name="BtnRepairSteam" Click="BtnRepairSteam_Click" MinHeight="34" Margin="0,6,0,0" Padding="10,6" Background="#251A0E" Foreground="#FCD34D" BorderBrush="#D97706" BorderThickness="1" FontWeight="Bold" FontSize="11" ToolTip="Снимает зависшие процессы steam.exe/steamwebhelper.exe, очищает сбойные флаги и кэш браузера, сбрасывает DNS на Auto DHCP и запускает Steam заново">
+                                        <TextBlock Text="🛠 Завис Steam? Сбросить и запустить" TextWrapping="Wrap" TextAlignment="Center"/>
+                                    </Button>
+                                    <Button x:Name="BtnRepairCs2Stability" Click="BtnRepairCs2Stability_Click" MinHeight="34" Margin="0,6,0,0" Padding="10,6" Background="#0D241C" Foreground="#34D399" BorderBrush="#10B981" BorderThickness="1" FontWeight="Bold" FontSize="11" ToolTip="Откатывает рискованные твики реестра (HAGS, MMCSS, планировщик, питание, IFEO, TCPNoDelay, QoS), возвращает резервные конфиги и запускает проверку файлов CS2 в Steam">
+                                        <TextBlock Text="🩺 Починить вылеты и долгий запуск CS2" TextWrapping="Wrap" TextAlignment="Center"/>
+                                    </Button>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -1031,7 +1037,7 @@
                                 <TextBlock Text="НИЗКОУРОВНЕВАЯ ОПТИМИЗАЦИЯ СЕТИ WINDOWS" TextWrapping="Wrap" Foreground="#F8FAFC" FontSize="13" FontWeight="Bold" Margin="0,0,0,10"/>
 
                                 <CheckBox x:Name="ChkNetNagle" IsChecked="True" Margin="0,0,0,7">
-                                    <TextBlock Text="Отключить алгоритм Нейгла (TCPNoDelay=1, TcpAckFrequency=1 — мгновенная отправка пакетов)" TextWrapping="Wrap" Foreground="#E2E8F0" FontSize="11.5"/>
+                                    <TextBlock Text="Отключить алгоритм Нейгла (TCPNoDelay=1 — мгновенная отправка пакетов на шлюзе)" TextWrapping="Wrap" Foreground="#E2E8F0" FontSize="11.5"/>
                                 </CheckBox>
                                 <CheckBox x:Name="ChkNetNicPower" IsChecked="True" Margin="0,0,0,7">
                                     <TextBlock Text="Запретить энергосбережение сетевой карты (убирает микрофризы и отвалы адаптера)" TextWrapping="Wrap" Foreground="#E2E8F0" FontSize="11.5"/>

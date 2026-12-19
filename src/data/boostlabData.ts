@@ -164,14 +164,11 @@ export function buildCs2VideoTxt(
   const w = overrideWidth && overrideWidth > 0 ? overrideWidth : tier === 'High-End / Pro' ? 1920 : 1280;
   const h = overrideHeight && overrideHeight > 0 ? overrideHeight : tier === 'High-End / Pro' ? 1080 : 960;
   const hz = specs.refreshRateHz && specs.refreshRateHz >= 60 ? specs.refreshRateHz : 144;
-  const headerComment = proLabel
-    ? `// CS2 CompReady Pro-Video Config [${proLabel} | ${tier}]`
-    : `// CS2 CompReady Auto-Video Config [${tier} Competitive]`;
+  void proLabel;
 
-  const content = `${headerComment}
-"video.cfg"
+  const content = `"video.cfg"
 {
-\t"Version"\t\t"13"
+\t"Version"\t\t"16"
 \t"VendorID"\t\t"${isNvidia ? '4318' : '4098'}"
 \t"setting.cpu_level"\t\t"${tier === 'Low-End' ? '0' : '1'}"
 \t"setting.gpu_level"\t\t"0"

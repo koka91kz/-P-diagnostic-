@@ -6,6 +6,8 @@ import {
   ProCrosshairPreset,
   buildCs2AutoexecPreset,
   buildSteamCacheCleanPowerShell,
+  buildSteamRepairAndRestartPowerShell,
+  buildCs2FullRepairPowerShell,
   buildAntiLagGuardPowerShell,
   insertProCrosshairIntoAutoexec,
 } from '../../data/optimizationScript';
@@ -34,6 +36,8 @@ import {
   Activity,
   Laptop,
   Monitor,
+  Wrench,
+  Stethoscope,
 } from 'lucide-react';
 
 interface GameAndCs2PanelProps {
@@ -131,6 +135,8 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [copiedLaunch, setCopiedLaunch] = useState(false);
   const [copiedSteamCleanPs, setCopiedSteamCleanPs] = useState(false);
+  const [copiedSteamRepairPs, setCopiedSteamRepairPs] = useState(false);
+  const [copiedCs2RepairPs, setCopiedCs2RepairPs] = useState(false);
   const [steamCacheBusy, setSteamCacheBusy] = useState(false);
   const [steamCacheStatus, setSteamCacheStatus] = useState<string | null>(null);
   const [autoBoostStatus, setAutoBoostStatus] = useState<string | null>(null);
@@ -253,6 +259,26 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
     setCopiedSteamCleanPs(true);
     onLog('[Steam Cache] Скопирована PowerShell-команда безопасной очистки кэша Steam.');
     setTimeout(() => setCopiedSteamCleanPs(false), 2000);
+  };
+
+  const handleRepairSteamScript = () => {
+    navigator.clipboard.writeText(buildSteamRepairAndRestartPowerShell());
+    setCopiedSteamRepairPs(true);
+    setSteamCacheStatus(
+      'Команда сброса зависшего Steam (kill zombie + очистка htmlcache/IFEO + DNS Авто + -no-cef-sandbox) скопирована. Вставьте в PowerShell на ПК (Win+X → Терминал).'
+    );
+    onLog('[Steam Rescue] Скопирован PowerShell-скрипт снятия зависшего Steam из диспетчера задач и перезапуска без песочницы CEF.');
+    setTimeout(() => setCopiedSteamRepairPs(false), 2500);
+  };
+
+  const handleCopyCs2RepairScript = () => {
+    navigator.clipboard.writeText(buildCs2FullRepairPowerShell());
+    setCopiedCs2RepairPs(true);
+    setSteamCacheStatus(
+      'Скрипт полного ремонта CS2 (откат твиков Windows/GPU/сети + очистка IFEO/AppCompat + сброс DNS + проверка файлов steam://validate/730) скопирован. Вставьте в PowerShell (Win+X → Терминал (администратор)) и один раз перезагрузите ПК.'
+    );
+    onLog('[CS2 Repair] Скопирован PowerShell-скрипт полного отката рискованных твиков и проверки файлов CS2.');
+    setTimeout(() => setCopiedCs2RepairPs(false), 2800);
   };
 
   const handleRestoreConfigBackup = () => {
@@ -411,9 +437,51 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <button
+            onClick={handleCopyCs2RepairScript}
+            data-htip="cs2_btn_repair_cs2"
+            className="py-2.5 px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 font-bold text-xs flex items-center gap-2 transition-all cursor-pointer"
+          >
+            {copiedCs2RepairPs ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Stethoscope className="w-3.5 h-3.5" />}
+            <span>
+              {copiedCs2RepairPs
+                ? 'Скрипт ремонта CS2 скопирован — вставьте в PowerShell!'
+                : 'Починить вылеты и долгий запуск CS2 (PS1)'}
+            </span>
+          </button>
+
+          <button
+            onClick={handleRepairSteamScript}
+            data-htip="cs2_btn_repair_steam"
+            className="py-2.5 px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 font-bold text-xs flex items-center gap-2 transition-all cursor-pointer"
+          >
+            {copiedSteamRepairPs ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Wrench className="w-3.5 h-3.5" />}
+            <span>
+              {copiedSteamRepairPs
+                ? 'Скрипт сброса Steam скопирован — вставьте в PowerShell!'
+                : 'Завис Steam в диспетчере задач? Сбросить и запустить (PS1)'}
+            </span>
+          </button>
+
+          <button
+            onClick={handleCopySteamCleanPs}
+            data-htip="cs2_btn_copy_repair_steam"
+            className="py-2.5 px-3.5 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-300 border border-white/10 font-mono text-[11px] flex items-center gap-1.5 transition-all cursor-pointer"
+          >
+            {copiedSteamCleanPs ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copiedSteamCleanPs ? 'PS1 кэша скопирован' : 'Копировать PS1 очистки кэша'}</span>
+          </button>
+        </div>
+
         {autoBoostStatus && (
           <div className="text-xs font-mono text-emerald-400 bg-emerald-950/30 border border-emerald-500/30 rounded-xl px-3.5 py-2">
             ✓ {autoBoostStatus}
+          </div>
+        )}
+        {steamCacheStatus && (
+          <div className="text-xs font-mono text-amber-300 bg-amber-950/30 border border-amber-500/30 rounded-xl px-3.5 py-2">
+            ℹ {steamCacheStatus}
           </div>
         )}
       </div>
@@ -707,7 +775,7 @@ export const GameAndCs2Panel: React.FC<GameAndCs2PanelProps> = ({
           <div className="glass-panel rounded-2xl p-5 space-y-3">
             <div>
               <h3 className="text-sm font-bold text-slate-100">Видеокарта High Performance (cs2.exe)</h3>
-              <p className="text-xs text-slate-400">Привязывает игру к дискретной GPU и отключает AMD ULPS.</p>
+              <p className="text-xs text-slate-400">Привязывает игру к дискретной GPU без рискованных твиков драйвера.</p>
             </div>
             <button
               onClick={onBoostCs2}

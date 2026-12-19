@@ -1005,7 +1005,7 @@ jobs:
       autoBoostAndAntiLagOn: autoBoostEnabled && antiLagGuardEnabled,
       gameDvrOff: disableGameDvr,
       steamDiscordDeprioritized: steamDiscordPriorityApplied,
-      pingAndDnsDone: network.statusRating !== 'untested' && activeDnsPreset !== 'auto',
+      pingAndDnsDone: network.statusRating !== 'untested',
       networkTweaksApplied,
       mouseAccelOff: mouseAccelDisabled,
       autoexecSaved: Boolean(customAutoexecCfg || cs2Boosted),
@@ -1139,8 +1139,8 @@ jobs:
         handleApplySteamDiscordPriority();
         break;
       case 'measure_and_dns':
-        handleSwitchDns('cloudflare');
         await handleRetestNetwork();
+        appendLog('[Шаги] Замер сети выполнен и кэш DNS сброшен (текущий DNS сохранён без принудительного переключения).');
         break;
       case 'apply_network_tweaks':
         await handleApplyNetworkTweaks({

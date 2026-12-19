@@ -74,11 +74,11 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
     const parts: string[] = [buildDnsSwitchPowerShell(activeDnsPreset)];
     if (chkNagle) {
       parts.push(
-        `Get-ChildItem "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces" | ForEach-Object { Set-ItemProperty $_.PSPath -Name TCPNoDelay -Value 1 -Type DWord -ErrorAction SilentlyContinue; Set-ItemProperty $_.PSPath -Name TcpAckFrequency -Value 1 -Type DWord -ErrorAction SilentlyContinue }`
+        `Get-ChildItem "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces" | Where-Object { $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue; ($p.IPAddress -or $p.DhcpIPAddress) -and ($p.DefaultGateway -or $p.DhcpDefaultGateway) } | ForEach-Object { Set-ItemProperty $_.PSPath -Name TCPNoDelay -Value 1 -Type DWord -ErrorAction SilentlyContinue }`
       );
     }
     if (chkNicPower) {
-      parts.push(`Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue`);
+      parts.push(`Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue`);
     }
     if (chkQos46) {
       parts.push(`Set-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex" -Value 0xffffffff -Type DWord`);
@@ -329,8 +329,7 @@ export const NetworkPingPanel: React.FC<NetworkPingPanelProps> = ({
                   className="rounded accent-[#2563EB]"
                 />
                 <span>
-                  Отключить алгоритм Нейгла (<code className="text-[#10B981] font-mono">TCPNoDelay=1</code>,{' '}
-                  <code className="text-[#10B981] font-mono">TcpAckFrequency=1</code>)
+                  Отключить алгоритм Нейгла (<code className="text-[#10B981] font-mono">TCPNoDelay=1</code> — только активный шлюз)
                 </span>
               </label>
 

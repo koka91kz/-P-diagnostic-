@@ -147,13 +147,8 @@ namespace CS2CompReady.Services
                             catch { }
                         }
                         dict["BACKGROUND_THROTTLING"] = true;
-                        dict["IS_MAXIMIZED"] = false;
-                        if (disableDiscordOverlayForCs2)
-                        {
-                            dict["enableHardwareAcceleration"] = false;
-                        }
                         File.WriteAllText(settingsJson, JsonSerializer.Serialize(dict, new JsonSerializerOptions { WriteIndented = true }));
-                        logs.Add("[Discord] Включено энергосбережение, отключено аппаратное ускорение GPU (освобождает до 800 МБ VRAM) и троттлинг фонового рендера Discord.");
+                        logs.Add("[Discord] Включено энергосбережение фонового рендера Discord (аппаратное ускорение и размер окна сохранены).");
                     }
                     catch { }
 
