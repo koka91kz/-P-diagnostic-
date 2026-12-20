@@ -7,7 +7,6 @@ import {
   MemoryStick,
   Plus,
   Check,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 
@@ -20,10 +19,12 @@ interface ProfileTelemetryBarProps {
   selectedPc: BoundPcDevice;
   tempCleanedMb: number | null;
   onQuickCleanTemp: () => void;
-  liveCoreClockMhz: number;
-  liveGpuTemp: number;
-  liveCpuTemp: number;
-  liveWatts: number;
+  liveCoreClockMhz: number | null;
+  liveGpuTemp: number | null;
+  liveCpuTemp: number | null;
+  liveWatts: number | null;
+  measuredFps?: number | null;
+  measuredHz?: number | null;
 }
 
 export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
@@ -39,6 +40,8 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
   liveGpuTemp,
   liveCpuTemp,
   liveWatts,
+  measuredFps = null,
+  measuredHz = null,
 }) => {
   const [creatingProfile, setCreatingProfile] = useState(false);
   const [newProfileName, setNewProfileName] = useState('');
@@ -52,9 +55,10 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
     setCreatingProfile(false);
   };
 
-  const freeRamDisplay = (
-    selectedPc.baseFreeRamGb + (tempCleanedMb ? Math.min(2.4, tempCleanedMb / 250) : 0)
-  ).toFixed(1);
+  const freeRamDisplay =
+    selectedPc.baseFreeRamGb !== null
+      ? (selectedPc.baseFreeRamGb + (tempCleanedMb ? Math.min(2.4, tempCleanedMb / 250) : 0)).toFixed(1)
+      : null;
 
   return (
     <div className="space-y-3">
@@ -153,51 +157,69 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
         </div>
       </div>
 
-      {/* 4 Compact Live Telemetry Cards */}
+      {/* 4 Compact Honest Telemetry Cards (real measurements only) */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-        {/* 1. GPU / CPU Temp */}
+        {/* 1. CPU / GPU Temp */}
         <div
           data-htip="tile_temp"
           className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2"
         >
           <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
-            <span>GPU / CPU Темп.</span>
+            <span>Температура (датчик)</span>
             <Thermometer className="w-4 h-4 text-[#10B981]" />
           </div>
           <div className="flex items-baseline justify-between gap-2">
-            <span
-              className={`text-2xl font-extrabold tracking-tight tabular-nums ${
-                liveGpuTemp >= 85 || liveCpuTemp >= 88
-                  ? 'text-rose-400'
-                  : 'text-[#10B981]'
-              }`}
-            >
-              {liveGpuTemp}°C
-            </span>
-            <span className="text-xs font-mono text-slate-300 tabular-nums">
-              CPU {liveCpuTemp}°C
-            </span>
+            {liveCpuTemp !== null || liveGpuTemp !== null ? (
+              <>
+                <span
+                  className={`text-2xl font-extrabold tracking-tight tabular-nums ${
+                    (liveGpuTemp ?? 0) >= 85 || (liveCpuTemp ?? 0) >= 88
+                      ? 'text-rose-400'
+                      : 'text-[#10B981]'
+                  }`}
+                >
+                  {liveCpuTemp !== null ? `${liveCpuTemp}°C` : `${liveGpuTemp}°C`}
+                </span>
+                <span className="text-xs font-mono text-slate-300 tabular-nums">
+                  {liveGpuTemp !== null ? `GPU ${liveGpuTemp}°C` : 'CPU ACPI'}
+                </span>
+              </>
+            ) : (
+              <span className="text-base font-extrabold tracking-tight text-slate-400">
+                Нет датчика
+              </span>
+            )}
           </div>
           <div className="text-[11px] text-slate-400 truncate">
-            {liveCpuTemp < 80 ? 'Статус: Оптимально · Безопасно' : 'Повышенная нагрузка'}
+            {liveCpuTemp !== null
+              ? liveCpuTemp < 80
+                ? 'Реальный ACPI-датчик · Норма'
+                : 'Высокая температура CPU'
+              : 'Нужен WMI-отчёт / LHM в Windows'}
           </div>
         </div>
 
-        {/* 2. Power TDP */}
+        {/* 2. Power / Mode */}
         <div
           data-htip="tile_watts"
           className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2"
         >
           <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
-            <span>Потребление</span>
+            <span>Питание / TDP</span>
             <Zap className="w-4 h-4 text-[#2563EB]" />
           </div>
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-2xl font-extrabold tracking-tight text-white tabular-nums">
-              {liveWatts} <span className="text-sm font-bold text-slate-400">Вт</span>
-            </span>
+            {liveWatts !== null ? (
+              <span className="text-2xl font-extrabold tracking-tight text-white tabular-nums">
+                {liveWatts} <span className="text-sm font-bold text-slate-400">Вт</span>
+              </span>
+            ) : (
+              <span className="text-base font-extrabold tracking-tight text-slate-300">
+                {selectedPc.isLaptop ? 'Ноутбук' : 'ПК / WMI'}
+              </span>
+            )}
             <span className="text-[11px] font-mono text-[#3B82F6] tabular-nums">
-              {selectedPc.isLaptop ? 'AC Питание' : 'TDP Норма'}
+              {liveWatts !== null ? 'Реальный' : 'Нет сенсора'}
             </span>
           </div>
           <div className="text-[11px] text-slate-400 truncate">
@@ -205,27 +227,40 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
           </div>
         </div>
 
-        {/* 3. Core Clock */}
+        {/* 3. Real FPS / Refresh Rate or Clock */}
         <div
           data-htip="tile_clock"
           className="glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-2"
         >
           <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
-            <span>Частота ядра</span>
+            <span>{liveCoreClockMhz !== null ? 'Частота ядра' : 'Реальный Hz / FPS'}</span>
             <Cpu className="w-4 h-4 text-[#2563EB]" />
           </div>
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-2xl font-extrabold tracking-tight text-white tabular-nums">
-              {liveCoreClockMhz}{' '}
-              <span className="text-sm font-bold text-slate-400">МГц</span>
-            </span>
-            <span className="text-[11px] font-mono text-[#10B981] flex items-center gap-0.5 tabular-nums">
-              <Sparkles className="w-3 h-3" />
-              <span>Boost</span>
-            </span>
+            {liveCoreClockMhz !== null ? (
+              <span className="text-2xl font-extrabold tracking-tight text-white tabular-nums">
+                {liveCoreClockMhz}{' '}
+                <span className="text-sm font-bold text-slate-400">МГц</span>
+              </span>
+            ) : measuredFps !== null ? (
+              <>
+                <span className="text-2xl font-extrabold tracking-tight text-[#10B981] tabular-nums">
+                  {measuredFps} <span className="text-sm font-bold text-slate-400">FPS</span>
+                </span>
+                {measuredHz && (
+                  <span className="text-[11px] font-mono text-slate-300 tabular-nums">
+                    ~{measuredHz} Hz
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className="text-base font-extrabold tracking-tight text-slate-400">
+                Не измерено
+              </span>
+            )}
           </div>
           <div className="text-[11px] text-slate-400 truncate">
-            V/F Lock · Стабильный буст
+            {measuredFps !== null ? 'Измерено Frame-Pacing тестом' : 'Запустите тест в «Буст ПК»'}
           </div>
         </div>
 
@@ -239,20 +274,26 @@ export const ProfileTelemetryBar: React.FC<ProfileTelemetryBarProps> = ({
             <MemoryStick className="w-4 h-4 text-[#10B981]" />
           </div>
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-2xl font-extrabold tracking-tight text-[#10B981] tabular-nums">
-              {freeRamDisplay}{' '}
-              <span className="text-sm font-bold text-slate-400">ГБ</span>
-            </span>
+            {freeRamDisplay !== null ? (
+              <span className="text-2xl font-extrabold tracking-tight text-[#10B981] tabular-nums">
+                {freeRamDisplay}{' '}
+                <span className="text-sm font-bold text-slate-400">ГБ</span>
+              </span>
+            ) : (
+              <span className="text-base font-extrabold tracking-tight text-slate-400">
+                Нет WMI
+              </span>
+            )}
             <button
               onClick={onQuickCleanTemp}
               data-htip="tile_clean_ram_btn"
               className="px-2 py-1 rounded-lg bg-[#2563EB]/20 hover:bg-[#2563EB] text-[#60A5FA] hover:text-white border border-[#2563EB]/40 text-[10.5px] font-bold transition-colors cursor-pointer whitespace-nowrap"
             >
-              Очистить ОЗУ
+              PS1 %TEMP%
             </button>
           </div>
           <div className="text-[11px] text-slate-400 truncate tabular-nums">
-            {tempCleanedMb
+            {tempCleanedMb && tempCleanedMb > 0
               ? `Очищено ${tempCleanedMb.toFixed(1)} МБ кэша`
               : `Память: ${selectedPc.ram}`}
           </div>

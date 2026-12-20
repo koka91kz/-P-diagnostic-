@@ -38,6 +38,16 @@ namespace CS2CompReady.Services
         public List<string> RunningHeavyApps { get; set; } = new();
     }
 
+    public sealed class PreMatchCrashShieldReport
+    {
+        public List<string> ConflictingOverlays { get; set; } = new();
+        public int PagefileMb { get; set; } = -1;
+        public bool LowPagefileWarning { get; set; }
+        public double ShaderCacheMb { get; set; }
+        public List<string> Warnings { get; set; } = new();
+        public bool HasCriticalHazard => ConflictingOverlays.Count > 0 || LowPagefileWarning;
+    }
+
     public sealed class SavedPcProfile
     {
         public string SavedAtLocal { get; set; } = "";
@@ -267,10 +277,10 @@ namespace CS2CompReady.Services
             ApplyWin32PriorityAndPowerThrottling();
             res.AppliedTweaks.Add("Win32PrioritySeparation = 0x26 (приоритет отклика CS2) + отключение PowerThrottling");
 
-            ApplyNetworkQoSOptimizations();
+            ApplyNetworkQoSOptimizations(applyDscp46: false);
             ApplyTcpNoDelayTweaks();
             RunProcess("netsh.exe", "int tcp set global autotuninglevel=normal");
-            res.AppliedTweaks.Add("Сеть: NetworkThrottlingIndex=Off, QoS DSCP 46, TCPNoDelay=1 (только физические адаптеры), DNS Flush");
+            res.AppliedTweaks.Add("Сеть: NetworkThrottlingIndex=Off, без DSCP 46 (защита от пинга 1000мс в Premier SDR), TCPNoDelay=1, DNS Flush");
 
             ApplyMMCSSAndMouseTweaks();
             res.AppliedTweaks.Add("MMCSS Games (GPU 8 / Priority 6), Raw Mouse 1:1, отключение GameDVR");
@@ -286,6 +296,8 @@ namespace CS2CompReady.Services
 
             res.GpuPreferenceStatus = SetCs2HighPerformanceGpuPreference();
             res.AppliedTweaks.Add(res.GpuPreferenceStatus);
+
+            res.AppliedTweaks.Add(DisableUsbSelectiveSuspend());
 
             // Standby RAM очищаем только при общей оптимизации ПК и когда CS2 НЕ запущена
             if (cleanStandbyRam && !IsProcessRunning("cs2"))
@@ -391,7 +403,7 @@ namespace CS2CompReady.Services
             return stopped;
         }
 
-        public void ApplyNetworkQoSOptimizations()
+        public void ApplyNetworkQoSOptimizations(bool applyDscp46 = false)
         {
             try
             {
@@ -402,10 +414,13 @@ namespace CS2CompReady.Services
             }
             catch { }
 
-            string psScript = @"
-                Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue;
-                if (Get-NetQosPolicy -Name 'CS2_QoS_DSCP46' -ErrorAction SilentlyContinue) { Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue };
-                New-NetQosPolicy -Name 'CS2_QoS_DSCP46' -AppPathNameMatchCondition 'cs2.exe' -DSCPAction 46 -ThrottleRateActionBitsPerSecond 0 -ErrorAction SilentlyContinue | Out-Null;
+            string qosSnippet = applyDscp46
+                ? "if (Get-NetQosPolicy -Name 'CS2_QoS_DSCP46' -ErrorAction SilentlyContinue) { Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue }; New-NetQosPolicy -Name 'CS2_QoS_DSCP46' -AppPathNameMatchCondition 'cs2.exe' -DSCPAction 46 -ThrottleRateActionBitsPerSecond 0 -ErrorAction SilentlyContinue | Out-Null;"
+                : "Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue;";
+
+            string psScript = $@"
+                Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object {{ $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' }} | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue;
+                {qosSnippet}
                 Clear-DnsClientCache;
             ";
             RunPowerShell(psScript);
@@ -642,11 +657,175 @@ namespace CS2CompReady.Services
             }
         }
 
+        public string DisableUsbSelectiveSuspend()
+        {
+            try
+            {
+                string cmd =
+                    "powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 >nul 2>&1 & " +
+                    "powercfg /setdcvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 >nul 2>&1 & " +
+                    "powercfg /setactive SCHEME_CURRENT >nul 2>&1";
+                RunProcess("cmd.exe", $"/c \"{cmd}\"");
+                using var usbKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Services\USB");
+                usbKey?.SetValue("DisableSelectiveSuspend", 1, RegistryValueKind.DWord);
+                return "USB Selective Suspend отключён (стабильные 1000–8000 Hz мыши и USB Wi-Fi без микро-отвалов)";
+            }
+            catch (Exception ex)
+            {
+                return $"USB Selective Suspend: {ex.Message}";
+            }
+        }
+
+        public void RestoreUsbSelectiveSuspend()
+        {
+            try
+            {
+                string cmd =
+                    "powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 1 >nul 2>&1 & " +
+                    "powercfg /setdcvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 1 >nul 2>&1 & " +
+                    "powercfg /setactive SCHEME_CURRENT >nul 2>&1";
+                RunProcess("cmd.exe", $"/c \"{cmd}\"");
+                using var usbKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\USB", writable: true);
+                usbKey?.DeleteValue("DisableSelectiveSuspend", false);
+            }
+            catch { }
+        }
+
         public int CleanGpuShaderCachesSafe()
         {
-            // Кэш шейдеров GPU (D3DSCache, NVIDIA DXCache/GLCache, AMD DxCache) намеренно НЕ удаляется:
-            // его удаление заставляет Source 2 перекомпилировать все шейдеры с нуля, вызывая чёрный экран и вылеты на старте.
+            // Кэш шейдеров GPU (D3DSCache, NVIDIA DXCache/GLCache, AMD DxCache) намеренно НЕ удаляется автоматически
+            // при ежедневном бусте: используйте явную кнопку RebuildGpuShaderCachesAsync при статтерах после обновления драйвера/CS2.
             return 0;
+        }
+
+        public PreMatchCrashShieldReport RunPreMatchCrashShield()
+        {
+            var report = new PreMatchCrashShieldReport();
+            try
+            {
+                foreach (var ov in new[] { "RTSS", "MSIAfterburner", "DiscordHookHelper64", "NVIDIA Overlay" })
+                {
+                    if (IsProcessRunning(ov))
+                    {
+                        report.ConflictingOverlays.Add(ov);
+                    }
+                }
+                if (report.ConflictingOverlays.Count > 0)
+                {
+                    report.Warnings.Add($"Активны конфликтные оверлеи ({string.Join(", ", report.ConflictingOverlays)}): в связке с FACEIT AC и DX11 могут вызывать вылет посреди матча.");
+                }
+
+                string psPf = "$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; if ($os) { [Math]::Round(($os.TotalVirtualMemorySize - $os.TotalVisibleMemorySize) / 1024) }";
+                string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(psPf));
+                using var proc = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -EncodedCommand {encoded}")
+                {
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                string stdout = proc?.StandardOutput.ReadToEnd()?.Trim() ?? "";
+                proc?.WaitForExit(3500);
+                if (int.TryParse(stdout, out int pfMb))
+                {
+                    report.PagefileMb = pfMb;
+                    if (pfMb >= 0 && pfMb < 8192)
+                    {
+                        report.LowPagefileWarning = true;
+                        report.Warnings.Add($"Файл подкачки всего ~{pfMb} МБ (< 8 ГБ): Source 2 может молча закрывать CS2. Рекомендуется «По выбору системы» (16+ ГБ).");
+                    }
+                }
+
+                double totalBytes = 0;
+                foreach (var dir in GetGpuShaderCacheDirectories())
+                {
+                    try
+                    {
+                        if (!Directory.Exists(dir)) continue;
+                        foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                        {
+                            try { totalBytes += new FileInfo(f).Length; } catch { }
+                        }
+                    }
+                    catch { }
+                }
+                report.ShaderCacheMb = Math.Round(totalBytes / (1024.0 * 1024.0), 1);
+            }
+            catch { }
+
+            return report;
+        }
+
+        private static List<string> GetGpuShaderCacheDirectories()
+        {
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var dirs = new List<string>
+            {
+                Path.Combine(localAppData, "NVIDIA", "DXCache"),
+                Path.Combine(localAppData, "NVIDIA", "GLCache"),
+                Path.Combine(localAppData, "D3DSCache"),
+                Path.Combine(localAppData, "AMD", "DxCache"),
+                Path.Combine(localAppData, "AMD", "GLCache"),
+            };
+
+            try
+            {
+                foreach (var lib in Cs2ConfigService.GetAllSteamLibraryPaths())
+                {
+                    dirs.Add(Path.Combine(lib, "steamapps", "shadercache", "730"));
+                }
+            }
+            catch { }
+
+            return dirs.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        public async Task<(bool Success, int DeletedFiles, double FreedMb, string Message)> RebuildGpuShaderCachesAsync(Action<string>? log = null)
+        {
+            if (IsProcessRunning("cs2"))
+            {
+                return (false, 0, 0, "⚠ Сначала закройте Counter-Strike 2 (cs2.exe) — файлы шейдеров сейчас заняты игрой.");
+            }
+
+            int deleted = 0;
+            double freedBytes = 0;
+            var clearedFolders = new List<string>();
+            log?.Invoke("[Shader Cache] Запуск целевой пересборки кэша шейдеров DX11 / NVIDIA / AMD / CS2 (730)...");
+
+            await Task.Run(() =>
+            {
+                foreach (var dir in GetGpuShaderCacheDirectories())
+                {
+                    if (!Directory.Exists(dir)) continue;
+                    int dirDeleted = 0;
+                    foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                    {
+                        try
+                        {
+                            long len = new FileInfo(file).Length;
+                            File.SetAttributes(file, FileAttributes.Normal);
+                            File.Delete(file);
+                            freedBytes += len;
+                            deleted++;
+                            dirDeleted++;
+                        }
+                        catch { }
+                    }
+                    if (dirDeleted > 0)
+                    {
+                        clearedFolders.Add($"{dir} ({dirDeleted} ф.)");
+                    }
+                }
+            });
+
+            double freedMb = Math.Round(freedBytes / (1024.0 * 1024.0), 1);
+            if (deleted > 0)
+            {
+                log?.Invoke($"[Shader Cache] ✓ Удалено {deleted} файлов кэша шейдеров (~{freedMb:F1} МБ). Первый запуск CS2 пересоберёт чистые шейдеры.");
+                return (true, deleted, freedMb, $"✓ Кэш шейдеров DX11/GPU очищен ({deleted} файлов, ~{freedMb:F1} МБ).\n\nПервый запуск CS2 займёт на 10–20 сек дольше, пока драйвер перекомпилирует свежие шейдеры без старых фризов.");
+            }
+
+            log?.Invoke("[Shader Cache] Папки кэша шейдеров уже чистые или заблокированы драйвером.");
+            return (true, 0, 0, "ℹ Кэш шейдеров уже чист или открытые файлы заблокированы текущим сеансом видеодрайвера.");
         }
 
         public (int DeletedFiles, double FreedMb) CleanCs2AndSystemCaches(bool cleanSteamCache = false)
@@ -1248,17 +1427,23 @@ namespace CS2CompReady.Services
                 logs.Add("✓ Энергосбережение физического сетевого адаптера отключено (VPN/виртуальные адаптеры не затронуты)");
             }
 
+            try
+            {
+                using var key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile");
+                key?.SetValue("NetworkThrottlingIndex", unchecked((int)0xffffffff), RegistryValueKind.DWord);
+                key?.SetValue("SystemResponsiveness", 10, RegistryValueKind.DWord);
+            }
+            catch { }
+
             if (applyQos46)
             {
-                try
-                {
-                    using var key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile");
-                    key?.SetValue("NetworkThrottlingIndex", unchecked((int)0xffffffff), RegistryValueKind.DWord);
-                    key?.SetValue("SystemResponsiveness", 10, RegistryValueKind.DWord);
-                }
-                catch { }
                 RunPowerShell("if (Get-NetQosPolicy -Name 'CS2_QoS_DSCP46' -ErrorAction SilentlyContinue) { Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue }; New-NetQosPolicy -Name 'CS2_QoS_DSCP46' -AppPathNameMatchCondition 'cs2.exe' -DSCPAction 46 -ThrottleRateActionBitsPerSecond 0 -ErrorAction SilentlyContinue | Out-Null;");
-                logs.Add("✓ Применён игровой приоритет QoS DSCP 46 для cs2.exe и безопасный профиль MMCSS (SystemResponsiveness=10)");
+                logs.Add("✓ Применён QoS DSCP 46 для cs2.exe (если в Premier начнёт скакать пинг до 1000мс — снимите галочку или нажмите фикс Premier SDR)");
+            }
+            else
+            {
+                RunPowerShell("Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue;");
+                logs.Add("✓ NetworkThrottlingIndex отключён; политика QoS DSCP 46 удалена (защита от 1000мс пинга в Premier SDR)");
             }
 
             if (flushDns)
@@ -1585,6 +1770,7 @@ namespace CS2CompReady.Services
             new BackupService().RevertFullBackup();
             SetLaptopThermalProtection(false);
             SetMouseAccelerationDisabled(false);
+            RestoreUsbSelectiveSuspend();
             SetDnsPreset("auto");
             SetGameDvrEnabled(true);
 
@@ -1620,6 +1806,16 @@ namespace CS2CompReady.Services
             {
                 using var ptKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling");
                 ptKey?.SetValue("PowerThrottlingOff", 0, RegistryValueKind.DWord);
+                using var kernelKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel", writable: true);
+                kernelKey?.DeleteValue("GlobalTimerResolutionRequests", false);
+                using var expPol = Registry.CurrentUser.OpenSubKey(@"Software\Policies\Microsoft\Windows\Explorer", writable: true);
+                expPol?.DeleteValue("DisableSearchBoxSuggestions", false);
+                using var srch = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Search", writable: true);
+                srch?.SetValue("BingSearchEnabled", 1, RegistryValueKind.DWord);
+                using var copilot = Registry.CurrentUser.OpenSubKey(@"Software\Policies\Microsoft\Windows\WindowsCopilot", writable: true);
+                copilot?.DeleteValue("TurnOffWindowsCopilot", false);
+                using var dsh = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Dsh", writable: true);
+                dsh?.DeleteValue("AllowNewsAndInterests", false);
             }
             catch { }
 
@@ -1674,6 +1870,165 @@ namespace CS2CompReady.Services
             new SteamDiscordPriorityService().RevertPriorityOptimizations();
         }
 
+        public async Task<(bool Success, string Message)> RepairPremierSdrPingAsync(Action<string>? log = null)
+        {
+            var notes = new List<string>();
+            log?.Invoke("[Premier SDR Fix] Устранение скачков пинга до 1000 мс в Valve Premier...");
+
+            await Task.Run(() =>
+            {
+                string ps = @"
+                    Remove-NetQosPolicy -Name 'CS2_QoS_DSCP46' -Confirm:$false -ErrorAction SilentlyContinue
+                    netsh interface teredo set state disabled | Out-Null
+                    netsh interface 6to4 set state disabled | Out-Null
+                    netsh interface isatap set state disabled | Out-Null
+                    Set-ItemProperty 'HKCU:\Software\Valve\Steam' -Name 'InGameServerBrowserMaxPings' -Value 250 -Type DWord -ErrorAction SilentlyContinue
+                    Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | ForEach-Object {
+                        Disable-NetAdapterPowerManagement -Name $_.Name -NoRestart -ErrorAction SilentlyContinue
+                        Set-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword '*EEE' -RegistryValue 0 -NoRestart -ErrorAction SilentlyContinue
+                        Set-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword 'GreenEthernet' -RegistryValue 0 -NoRestart -ErrorAction SilentlyContinue
+                    }
+                    Clear-DnsClientCache
+                ";
+                RunPowerShell(ps);
+                notes.Add("• Удалена политика QoS DSCP 46 (частая причина троттлинга и пинга 1000 мс на ретрансляторах Valve SDR при нормальном FACEIT).");
+                notes.Add("• Отключены туннели IPv6 (Teredo / 6to4 / ISATAP), мешающие маршрутизации Steam Datagram Relay.");
+                notes.Add("• Лимит опроса серверов Steam (InGameServerBrowserMaxPings) снижен до 250/мин — роутер больше не захлёбывается таблицей NAT при поиске Premier.");
+                notes.Add("• Отключено энергосбережение EEE / Green Ethernet сетевой карты и очищен кэш DNS.");
+                log?.Invoke("[Premier SDR Fix] ✓ Удалён DSCP 46, отключён Teredo, ограничен Steam MaxPings=250.");
+            });
+
+            notes.Add("\nТакже в autoexec.cfg / консоли CS2 для Premier задайте:\n  rate 393216\n  net_maxroutable 1100\n  cl_net_buffer_ticks 1\n  mm_dedicated_search_maxping 65");
+            return (true, "✓ Фикс скачков пинга в Premier (Valve SDR) выполнен!\n\n" + string.Join("\n", notes));
+        }
+
+        public async Task<List<string>> ApplyPcPowerToolsAsync(bool enableGlobalTimer, bool enableWeakPcDebloat, bool enableMsiMode, Action<string>? log = null)
+        {
+            var logs = new List<string>();
+            await Task.Run(() =>
+            {
+                if (enableGlobalTimer)
+                {
+                    try
+                    {
+                        using var kernelKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel");
+                        kernelKey?.SetValue("GlobalTimerResolutionRequests", 1, RegistryValueKind.DWord);
+                        logs.Add("✓ TimerResolution (Win11): GlobalTimerResolutionRequests = 1 (без bcdedit).");
+                        log?.Invoke("[PowerTools] ✓ Включён GlobalTimerResolutionRequests=1 для 0.5 ms таймера игр.");
+                    }
+                    catch (Exception ex)
+                    {
+                        logs.Add($"⚠ TimerResolution: {ex.Message}");
+                    }
+                }
+
+                if (enableWeakPcDebloat)
+                {
+                    try
+                    {
+                        using var expPol = Registry.CurrentUser.CreateSubKey(@"Software\Policies\Microsoft\Windows\Explorer");
+                        expPol?.SetValue("DisableSearchBoxSuggestions", 1, RegistryValueKind.DWord);
+                        using var srch = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Search");
+                        srch?.SetValue("BingSearchEnabled", 0, RegistryValueKind.DWord);
+                        using var copilot = Registry.CurrentUser.CreateSubKey(@"Software\Policies\Microsoft\Windows\WindowsCopilot");
+                        copilot?.SetValue("TurnOffWindowsCopilot", 1, RegistryValueKind.DWord);
+                        using var dsh = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Policies\Microsoft\Dsh");
+                        dsh?.SetValue("AllowNewsAndInterests", 0, RegistryValueKind.DWord);
+                        using var pt = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling");
+                        pt?.SetValue("PowerThrottlingOff", 1, RegistryValueKind.DWord);
+                        RunPowerShell("Stop-Service DiagTrack -Force -ErrorAction SilentlyContinue; Set-Service DiagTrack -StartupType Disabled -ErrorAction SilentlyContinue; powercfg -h off | Out-Null");
+                        logs.Add("✓ Анти-блоат (Hellzerg Optimizer): Bing/Виджеты/Copilot/DiagTrack отключены, гибернация снята.");
+                        log?.Invoke("[PowerTools] ✓ Применена безопасная очистка фона для слабого ПК.");
+                    }
+                    catch (Exception ex)
+                    {
+                        logs.Add($"⚠ Анти-блоат: {ex.Message}");
+                    }
+                }
+
+                if (enableMsiMode)
+                {
+                    try
+                    {
+                        string psMsi = @"
+                            $targets = @()
+                            $targets += Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.PNPDeviceID -like 'PCI*' } | Select-Object @{n='Kind';e={'GPU'}}, Name, PNPDeviceID
+                            $targets += Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.PnpDeviceID -like 'PCI*' } | Select-Object @{n='Kind';e={'NIC'}}, @{n='Name';e={$_.InterfaceDescription}}, @{n='PNPDeviceID';e={$_.PnpDeviceID}}
+                            foreach ($t in $targets) {
+                                $msiPath = ""HKLM:\SYSTEM\CurrentControlSet\Enum\$($t.PNPDeviceID)\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties""
+                                if (!(Test-Path $msiPath)) { New-Item -Path $msiPath -Force | Out-Null }
+                                Set-ItemProperty -Path $msiPath -Name 'MSISupported' -Value 1 -Type DWord -Force
+                            }
+                        ";
+                        RunPowerShell(psMsi);
+                        logs.Add("✓ MSI Mode (GoInterruptPolicy): MSISupported=1 установлен для PCI GPU и сетевого адаптера (действует после перезагрузки).");
+                        log?.Invoke("[PowerTools] ✓ Включён MSI Mode для видеокарты и сетевой карты.");
+                    }
+                    catch (Exception ex)
+                    {
+                        logs.Add($"⚠ MSI Mode: {ex.Message}");
+                    }
+                }
+            });
+            return logs;
+        }
+
+        public async Task<(bool Success, string Message)> OptimizeMtuAndTcpAdapterAsync(Action<string>? log = null)
+        {
+            string summary = "";
+            log?.Invoke("[MTU & TCP-Optimizer] Поиск оптимального MTU (1500/1492/1480 без фрагментации) и отключение *EEE...");
+            await Task.Run(() =>
+            {
+                string ps = @"
+                    $nic = Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Select-Object -First 1
+                    if (-not $nic) { Write-Output 'ERR:NO_NIC'; exit }
+                    $bestMtu = 1500
+                    foreach ($payload in @(1472, 1464, 1452)) {
+                        $out = & ping.exe 1.1.1.1 -f -l $payload -n 1 -w 1200 2>&1 | Out-String
+                        if ($LASTEXITCODE -eq 0 -and $out -notmatch 'fragmented|фрагментац') { $bestMtu = $payload + 28; break }
+                    }
+                    & netsh.exe interface ipv4 set subinterface ""$($nic.Name)"" mtu=$bestMtu store=persistent | Out-Null
+                    Disable-NetAdapterPowerManagement -Name $nic.Name -NoRestart -ErrorAction SilentlyContinue
+                    Set-NetAdapterAdvancedProperty -Name $nic.Name -RegistryKeyword '*EEE' -RegistryValue 0 -NoRestart -ErrorAction SilentlyContinue
+                    Set-NetAdapterAdvancedProperty -Name $nic.Name -RegistryKeyword 'GreenEthernet' -RegistryValue 0 -NoRestart -ErrorAction SilentlyContinue
+                    Set-NetAdapterAdvancedProperty -Name $nic.Name -RegistryKeyword '*InterruptModeration' -RegistryValue 0 -NoRestart -ErrorAction SilentlyContinue
+                    Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.IPv4DefaultGateway -ne $null } | ForEach-Object {
+                        $p = ""HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$($_.NetAdapter.InterfaceGuid)""
+                        if (Test-Path $p) {
+                            Set-ItemProperty $p -Name 'TCPNoDelay' -Value 1 -Type DWord -ErrorAction SilentlyContinue
+                            Set-ItemProperty $p -Name 'TcpAckFrequency' -Value 1 -Type DWord -ErrorAction SilentlyContinue
+                        }
+                    }
+                    Clear-DnsClientCache
+                    Write-Output ""OK:$($nic.Name)|$bestMtu""
+                ";
+                string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(ps));
+                using var proc = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -EncodedCommand {encoded}")
+                {
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                string stdout = proc?.StandardOutput.ReadToEnd() ?? "";
+                proc?.WaitForExit(8000);
+                var okLine = stdout.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                    .FirstOrDefault(l => l.StartsWith("OK:", StringComparison.Ordinal));
+                if (!string.IsNullOrWhiteSpace(okLine))
+                {
+                    var parts = okLine.Substring(3).Split('|');
+                    string nicName = parts.Length > 0 ? parts[0] : "Ethernet";
+                    string mtu = parts.Length > 1 ? parts[1] : "1500";
+                    summary = $"✓ Адаптер «{nicName}» оптимизирован:\n• Подобран чистый MTU без фрагментации: {mtu}\n• Отключены *EEE, GreenEthernet и InterruptModeration\n• Включён TCPNoDelay=1 и очищен DNS-кэш";
+                    log?.Invoke($"[MTU & TCP-Optimizer] ✓ {nicName}: MTU={mtu}, *EEE=0, TCPNoDelay=1.");
+                }
+                else
+                {
+                    summary = "ℹ Не удалось определить активный физический сетевой адаптер. Применены базовые настройки TCP.";
+                }
+            });
+            return (!string.IsNullOrWhiteSpace(summary), summary);
+        }
+
         public List<string> AnalyzeCs2CrashDiagnostics(Action<string>? log = null)
         {
             var findings = new List<string>();
@@ -1721,26 +2076,43 @@ namespace CS2CompReady.Services
                     findings.Add("• Свежих мини-дампов вылета cs2_*.mdmp в папке Steam\\dumps за 14 дней не обнаружено.");
                 }
 
-                // 2. Анализ журнала Windows (Application / System за 7 дней: cs2.exe, TDR nvlddmkm/amdkmdag 4101, Kernel-Power)
+                // 2. Анализ журнала Windows (Application 1000/1001, модули/коды исключений, TDR 4101, WHEA CPU/RAM, Kernel-Power 41, SDR QoS, Pagefile, CPU)
                 string psDiag = @"
                     $cutoff = (Get-Date).AddDays(-7)
                     $appCrashes = 0
+                    $lastCrashDetail = ''
                     $tdrCount = 0
+                    $wheaCount = 0
                     $kernelPower = 0
                     try {
-                        $appEvents = Get-WinEvent -FilterHashtable @{ LogName='Application'; Id=1000,1001; StartTime=$cutoff } -MaxEvents 80 -ErrorAction SilentlyContinue
+                        $appEvents = Get-WinEvent -FilterHashtable @{ LogName='Application'; Id=1000,1001; StartTime=$cutoff } -MaxEvents 100 -ErrorAction SilentlyContinue
                         if ($appEvents) {
-                            $appCrashes = @($appEvents | Where-Object { $_.Message -match 'cs2\.exe|steamwebhelper\.exe|tier0\.dll|rendersystemdx11\.dll' }).Count
+                            $csEvents = @($appEvents | Where-Object { $_.Message -match 'cs2\.exe|steamwebhelper\.exe|tier0\.dll|rendersystemdx11\.dll|client\.dll' })
+                            $appCrashes = $csEvents.Count
+                            if ($appCrashes -gt 0) {
+                                $msg = $csEvents[0].Message -replace '\r?\n', ' '
+                                $mod = if ($msg -match '(?:Faulting module name|Имя сбойного модуля)[^:]*:\s*([^\s,]+)') { $Matches[1] } else { '' }
+                                $exc = if ($msg -match '(?:Exception code|Код исключения)[^:]*:\s*(0x[0-9a-fA-F]+)') { $Matches[1] } else { '' }
+                                if ($mod -or $exc) { $lastCrashDetail = ""$mod $exc"".Trim() }
+                            }
                         }
                     } catch {}
                     try {
-                        $sysEvents = Get-WinEvent -FilterHashtable @{ LogName='System'; Id=4101,41; StartTime=$cutoff } -MaxEvents 60 -ErrorAction SilentlyContinue
+                        $sysEvents = Get-WinEvent -FilterHashtable @{ LogName='System'; Id=4101,41,18,19,20; StartTime=$cutoff } -MaxEvents 80 -ErrorAction SilentlyContinue
                         if ($sysEvents) {
                             $tdrCount = @($sysEvents | Where-Object { $_.Id -eq 4101 -or $_.ProviderName -match 'Display|nvlddmkm|amdkmdag' }).Count
+                            $wheaCount = @($sysEvents | Where-Object { $_.ProviderName -match 'WHEA-Logger' }).Count
                             $kernelPower = @($sysEvents | Where-Object { $_.Id -eq 41 }).Count
                         }
                     } catch {}
-                    Write-Output ""DIAG:$appCrashes|$tdrCount|$kernelPower""
+                    $cpuName = (Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Name)
+                    $biosVer = (Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty SMBIOSBIOSVersion)
+                    $biosDate = (Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue | Select-Object -First 1).ReleaseDate
+                    $biosStr = if ($biosDate) { $biosDate.ToString('yyyy-MM-dd') } else { '' }
+                    $csMem = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+                    $pageTotalMb = if ($csMem) { [Math]::Round(($csMem.TotalVirtualMemorySize - $csMem.TotalVisibleMemorySize) / 1024) } else { -1 }
+                    $hasDscp46 = [bool](Get-NetQosPolicy -Name 'CS2_QoS_DSCP46' -ErrorAction SilentlyContinue)
+                    Write-Output ""DIAG:$appCrashes|$tdrCount|$kernelPower|$wheaCount|$lastCrashDetail|$cpuName|$biosVer ($biosStr)|$pageTotalMb|$hasDscp46""
                 ";
                 string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(psDiag));
                 using var proc = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -EncodedCommand {encoded}")
@@ -1750,36 +2122,72 @@ namespace CS2CompReady.Services
                     UseShellExecute = false
                 });
                 string stdout = proc?.StandardOutput.ReadToEnd() ?? "";
-                proc?.WaitForExit(4500);
+                proc?.WaitForExit(5000);
 
                 foreach (var line in stdout.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (!line.StartsWith("DIAG:", StringComparison.Ordinal)) continue;
                     var parts = line.Substring(5).Split('|');
-                    if (parts.Length == 3
+                    if (parts.Length >= 9
                         && int.TryParse(parts[0], out int appCrashes)
                         && int.TryParse(parts[1], out int tdrCount)
-                        && int.TryParse(parts[2], out int kernelPower))
+                        && int.TryParse(parts[2], out int kernelPower)
+                        && int.TryParse(parts[3], out int wheaCount))
                     {
+                        string crashDetail = parts[4].Trim();
+                        string cpuName = parts[5].Trim();
+                        string biosInfo = parts[6].Trim();
+                        int.TryParse(parts[7].Trim(), out int pagefileMb);
+                        bool.TryParse(parts[8].Trim(), out bool hasDscp46);
+
+                        if (hasDscp46)
+                        {
+                            findings.Add("• В Windows была активна политика QoS DSCP 46 для cs2.exe — она часто вызывает скачки пинга до 1000 мс на ретрансляторах Valve Premier (сейчас будет удалена).");
+                        }
                         if (tdrCount > 0)
                         {
-                            findings.Add($"• Журнал Windows: зафиксировано {tdrCount} сбросов видеодрайвера (Event ID 4101 TDR). Рекомендуется чистая установка драйвера GPU (DDU) и отказ от разгона VRAM/ядра.");
+                            findings.Add($"• Журнал Windows: зафиксировано {tdrCount} сбросов видеодрайвера (Event ID 4101 TDR). Сделайте чистую переустановку драйвера GPU через DDU и снимите разгон VRAM/ядра.");
                             log?.Invoke($"[CS2 Diag] ⚠ EventLog: обнаружено {tdrCount} сбросов видеодрайвера (TDR 4101).");
+                        }
+                        if (wheaCount > 0)
+                        {
+                            findings.Add($"• КРИТИЧНО (WHEA-Logger): {wheaCount} аппаратных ошибок CPU/кэша/ОЗУ за 7 дней! На системах i9-13900K/KF и 14900K/KF это главная причина вылета из CS2 без ошибки.");
+                            log?.Invoke($"[CS2 Diag] ⚠ WHEA-Logger: {wheaCount} аппаратных ошибок CPU/RAM!");
                         }
                         if (appCrashes > 0)
                         {
-                            findings.Add($"• Журнал Windows: зафиксировано {appCrashes} сбоев модулей CS2/Steam за 7 дней (проверьте целостность файлов и XMP/EXPO).");
-                            log?.Invoke($"[CS2 Diag] ⚠ EventLog: {appCrashes} сбоев cs2.exe/rendersystemdx11 за 7 дней.");
+                            string detailText = string.IsNullOrWhiteSpace(crashDetail) ? "" : $" [модуль/код: {crashDetail}]";
+                            findings.Add($"• Журнал Windows: зафиксировано {appCrashes} сбоев CS2 за 7 дней{detailText}. Код 0xc0000005 указывает на нестабильный буст CPU / XMP ОЗУ или повреждённый кэш шейдеров DX11.");
+                            log?.Invoke($"[CS2 Diag] ⚠ EventLog: {appCrashes} сбоев cs2.exe ({crashDetail}).");
                         }
                         if (kernelPower > 0)
                         {
-                            findings.Add($"• Журнал Windows: {kernelPower} внезапных отключений питания (Kernel-Power 41) — проверьте БП, кабели GPU и температуры.");
+                            findings.Add($"• Журнал Windows: {kernelPower} внезапных перезагрузок/отключений питания (Kernel-Power 41).");
                         }
-                        if (tdrCount == 0 && appCrashes == 0 && kernelPower == 0)
+                        if (pagefileMb >= 0 && pagefileMb < 8192)
                         {
-                            findings.Add("• Журнал Windows (Application/System): критических сбоев драйвера GPU (TDR 4101) и cs2.exe за 7 дней не найдено.");
+                            findings.Add($"• Файл подкачки Windows (Pagefile) сейчас всего ~{pagefileMb} МБ — Source 2 может молча закрывать CS2 посреди матча при нехватке виртуальной памяти! Поставьте «По выбору системы» (минимум 16384 МБ).");
+                        }
+                        if (!string.IsNullOrWhiteSpace(cpuName) && (cpuName.Contains("13900") || cpuName.Contains("14900") || cpuName.Contains("13700") || cpuName.Contains("14700")))
+                        {
+                            findings.Add($"• Обнаружен {cpuName} (BIOS: {biosInfo}): для 13/14-го поколения i9 KF критично обновить BIOS с микрокодом Intel 0x129/0x12B, включить Intel Default Settings (отключить Asus MCE / авторазгон платы) или снизить P-Core Ratio на -1/-2 — иначе CS2 вылетает в Premier и FACEIT при скачке буста.");
+                        }
+                        if (tdrCount == 0 && appCrashes == 0 && kernelPower == 0 && wheaCount == 0)
+                        {
+                            findings.Add("• Журнал Windows (Application/System): критических сбоев драйвера GPU (TDR 4101), WHEA и cs2.exe за 7 дней не найдено.");
                         }
                     }
+                }
+
+                // 2.5 Проверка активных конфликтующих оверлеев (RTSS, Afterburner, NVIDIA/Discord Hook)
+                var activeOverlays = new List<string>();
+                foreach (var ov in new[] { "RTSS", "MSIAfterburner", "DiscordHookHelper64", "NVIDIA Overlay" })
+                {
+                    if (IsProcessRunning(ov)) activeOverlays.Add(ov);
+                }
+                if (activeOverlays.Count > 0)
+                {
+                    findings.Add($"• Обнаружены активные оверлеи/мониторинг ({string.Join(", ", activeOverlays)}): в связке с FACEIT Anti-Cheat и DX11 они нередко вызывают вылет посреди катки. Отключите оверлеи на время игры.");
                 }
 
                 // 3. Проверка конфигурации CS2 (// внутри KeyValues cs2_video.txt и -high/-threads в localconfig.vdf)

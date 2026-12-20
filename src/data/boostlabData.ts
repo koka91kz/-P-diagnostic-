@@ -22,12 +22,12 @@ export function buildLocalBoundPc(specs: HardwareSpecs, liveFps?: number): Bound
     cpu: specs.cpu || `${specs.cpuCores} потоков (браузер)`,
     gpu: specs.gpu || 'Определяется через WebGL/WMI',
     ram: ramLabel,
-    baseCoreClockMhz: 2650,
-    baseTempGpu: 56,
-    baseTempCpu: specs.cpuTempCelsius || 58,
-    baseWatts: specs.isLaptop ? 120 : 200,
-    baseFreeRamGb: specs.ramFreeGb || 12.0,
-    baseFps: liveFps || 300,
+    baseCoreClockMhz: null,
+    baseTempGpu: null,
+    baseTempCpu: typeof specs.cpuTempCelsius === 'number' && specs.cpuTempCelsius > 0 ? specs.cpuTempCelsius : null,
+    baseWatts: null,
+    baseFreeRamGb: typeof specs.ramFreeGb === 'number' && specs.ramFreeGb > 0 ? specs.ramFreeGb : null,
+    baseFps: typeof liveFps === 'number' && liveFps > 0 ? liveFps : null,
     isLiveLocal: true,
   };
 }

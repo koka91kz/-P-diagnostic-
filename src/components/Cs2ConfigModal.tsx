@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { X, Copy, Check, Download, Sliders, ShieldCheck } from 'lucide-react';
 import { HardwareSpecs, NetworkHealth } from '../types';
 import { buildCs2AutoexecConfig, Cs2AutoexecOptions } from '../data/optimizationScript';
+import { copyToClipboard } from '../utils/clipboard';
 
 interface Cs2ConfigModalProps {
   isOpen: boolean;
@@ -45,13 +46,13 @@ export const Cs2ConfigModal: React.FC<Cs2ConfigModalProps> = ({
   if (!isOpen) return null;
 
   const handleCopyLaunch = () => {
-    navigator.clipboard.writeText(launchOptions);
+    void copyToClipboard(launchOptions);
     setCopiedLaunch(true);
     setTimeout(() => setCopiedLaunch(false), 1800);
   };
 
   const handleCopyCfg = () => {
-    navigator.clipboard.writeText(cfgContent);
+    void copyToClipboard(cfgContent);
     setCopiedCfg(true);
     onSaveAutoexecText?.(cfgContent);
     setTimeout(() => setCopiedCfg(false), 1800);

@@ -28,12 +28,16 @@ namespace CS2CompReady
         private readonly Cs2ConfigService _cs2ConfigService = new();
         private readonly GameAutoBoostService _autoBoostService = new();
         private readonly AccountAuthService _authService = new();
+        private readonly MetricsHistoryService _metricsHistoryService = new();
+        private readonly ChangeLedgerService _changeLedgerService = new();
         private SavedUserAccount? _currentAccount;
 
         private HardwareSpecsResult? _lastSpecs;
         private NetworkJitterResult? _beforeNetwork;
         private NetworkJitterResult? _lastNetwork;
+        private BufferbloatAndRelaysResult? _lastBufferbloat;
         private ReleaseCheckResult? _latestReleaseCache;
+        private bool _crosshairLightBg;
 
         private List<DetectedDeviceInfo> _lastDevices = new();
         private List<string> _pendingWhqlNames = new();
@@ -74,9 +78,11 @@ namespace CS2CompReady
         private bool _isVfTabActive = true;
         private bool _fpsBoostPreviewActive = true;
         private double? _lastTempCleanedMb;
-        private int _liveGpuTemp = 54;
-        private int _liveCpuTemp = 48;
-        private int _liveWatts = 195;
+        private int? _liveGpuTemp;
+        private int? _liveCpuTemp;
+        private int? _liveWatts;
+        private int? _liveCoreClockMhz;
+        private bool _isPollingSensors;
         private int _telemetryTick = 1;
         private bool _isSyncingVfSliders;
 
@@ -153,11 +159,14 @@ namespace CS2CompReady
             _isSyncingUi = true;
             ChkAutoBoostWatcher.IsChecked = _autoBoostService.IsEnabled;
             ChkAntiLagGuard.IsChecked = _autoBoostService.AntiLagGuardEnabled;
+            if (ChkPinCs2PCores != null) ChkPinCs2PCores.IsChecked = _autoBoostService.PinCs2ToPerformanceCores;
             _isSyncingUi = false;
-            if (_autoBoostService.IsEnabled || _autoBoostService.AntiLagGuardEnabled)
+            if (_autoBoostService.IsEnabled || _autoBoostService.AntiLagGuardEnabled || _autoBoostService.PinCs2ToPerformanceCores)
             {
                 _autoBoostService.StartMonitoring();
             }
+            RefreshMetricsHistoryUi();
+            RefreshChangeLedgerUi();
 
             _trayService = new TrayIconService(
                 () => _autoBoostService.IsEnabled,
@@ -464,6 +473,102 @@ namespace CS2CompReady
         private void NavTabRoadmap_Click(object sender, RoutedEventArgs e) => SwitchSection(5);
         private void BtnOpenPcPanelDirect_Click(object sender, RoutedEventArgs e) => SwitchSection(4);
 
+        private async void BtnBoostAllInOne_Click(object sender, RoutedEventArgs e)
+        {
+            if (BtnBoostAllInOne == null) return;
+            if (_lastSpecs == null)
+            {
+                _lastSpecs = await _diagService.GetHardwareSpecsAsync();
+            }
+
+            BtnBoostAllInOne.IsEnabled = false;
+            BtnBoostAllInOne.Content = "⏳ Буст ПК + CS2 + Сеть...";
+            int scoreBefore = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
+            bool hasBasicGpu = _lastSpecs.HasBasicMicrosoftAdapter || _lastSpecs.Gpu.Contains("нужен драйвер", StringComparison.OrdinalIgnoreCase);
+            bool isLaptop = _lastSpecs.IsLaptop;
+            bool cap99 = isLaptop && (ChkLaptopThermal?.IsChecked == true);
+
+            try
+            {
+                AppendLog("[Буст Всё в 1 клик] Запуск комплексной оптимизации: Буст ПК + Буст CS2 + Буст Сети...");
+
+                var summary = await Task.Run(() =>
+                {
+                    // 1. Буст ПК (питание, ядра, MMCSS, мышь 1:1, GameDVR Off, Steam/Discord priority, %TEMP% без удаления шейдеров)
+                    _optService.ApplyPowerPlanAndUnparkCores(isLaptop, cap99);
+                    _optService.ApplyMMCSSAndMouseTweaks();
+                    var pcRes = _optService.BoostPcForGaming(hasBasicGpu);
+                    new SteamDiscordPriorityService().ApplyGamePriorityOptimizations(true, true, true, true, false);
+                    var cleanRes = _optService.QuickCleanTempFolder();
+
+                    // 2. Буст CS2 (High-Perf GPU, IFEO/AppCompat cleanup, Anti-Crash проверка, без перезаписи пользовательских конфигов)
+                    var (_, _, cs2Logs) = _optService.BoostCs2ExeDirect();
+                    var shield = _optService.RunPreMatchCrashShield();
+                    foreach (var w in shield.Warnings) cs2Logs.Add($"[Anti-Crash Shield] {w}");
+
+                    // 3. Буст Сети (TCPNoDelay, NIC Power Off, DNS flush; DSCP 46 выключен для защиты Premier SDR)
+                    var netLogs = _optService.ApplySelectedNetworkTweaks(nagle: true, disableNicPowerSaving: true, flushDns: true, applyDscp46: false);
+
+                    return (pcRes, cleanRes, cs2Logs, netLogs);
+                });
+
+                _autoBoostService.SetEnabled(true);
+                _autoBoostService.SetAntiLagGuardEnabled(true);
+                _autoBoostService.SetPinCs2ToPerformanceCores(true);
+                _isSyncingUi = true;
+                if (ChkAutoBoostWatcher != null) ChkAutoBoostWatcher.IsChecked = true;
+                if (ChkAntiLagGuard != null) ChkAntiLagGuard.IsChecked = true;
+                if (ChkPinCs2PCores != null) ChkPinCs2PCores.IsChecked = true;
+                _isSyncingUi = false;
+
+                foreach (var l in summary.pcRes.AppliedTweaks) AppendLog($"  [ПК] {l}");
+                foreach (var l in summary.cs2Logs) AppendLog($"  [CS2] {l}");
+                foreach (var l in summary.netLogs) AppendLog($"  [Сеть] {l}");
+                AppendLog($"  [Очистка] %TEMP%: удалено {summary.cleanRes.DeletedFiles} файлов (~{summary.cleanRes.FreedMb:F1} МБ), кэш шейдеров сохранён.");
+
+                _roadmapNetTweaksApplied = true;
+                _roadmapSteamDiscordApplied = true;
+                _roadmapPreMatchCleaned = true;
+
+                _lastSpecs = await _diagService.GetHardwareSpecsAsync();
+                ApplySpecsToUi(_lastSpecs);
+                await RunNetworkTestAsync(saveAsBeforeIfNull: false);
+                UpdateReadinessDisplay();
+
+                int scoreAfter = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
+                await Task.Run(() => _optService.SaveAndPersistAllForPc(_lastSpecs, _lastNetwork, scoreAfter, hasBasicGpu, runSystemBoost: false));
+                _optService.SavePcProfileSettings(_lastSpecs, scoreAfter);
+                RecordCurrentMetricsSnapshot("Всё в 1 клик", scoreAfter);
+                _changeLedgerService.RecordChange(
+                    "all_in_one",
+                    "Буст Всё в 1 клик (ПК + CS2 + Сеть)",
+                    $"Готовность {scoreBefore}%",
+                    $"Готовность {scoreAfter}% (DSCP 46 выкл., Auto-Mode вкл.)");
+                RefreshChangeLedgerUi();
+
+                MessageBox.Show(
+                    $"Комплексный буст «Всё в 1 клик» выполнен!\n\n" +
+                    $"• Индекс готовности: {scoreBefore}% → {scoreAfter}%\n" +
+                    $"• Буст ПК: Питание, ядра, мышь 1:1, GameDVR Выкл, очищено %TEMP% (~{summary.cleanRes.FreedMb:F1} МБ)\n" +
+                    $"• Буст CS2: GPU High-Perf, Anti-Lag Guard Вкл (ваши конфиги не тронуты)\n" +
+                    $"• Буст Сети: TCPNoDelay, NIC без сна, DSCP 46 снят (защита от пинга 1000 мс в Premier SDR)\n\n" +
+                    $"Теперь можете запускать CS2 через кнопку «▶ Запустить CS2 (В трей)» внизу окна.",
+                    "Буст Всё в 1 клик завершён",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[Буст Всё в 1 клик] Ошибка: {ex.Message}");
+                MessageBox.Show($"Ошибка комплексного буста: {ex.Message}", "Буст Всё в 1 клик", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                BtnBoostAllInOne.IsEnabled = true;
+                BtnBoostAllInOne.Content = "🚀 БУСТ ВСЁ В 1 КЛИК (ПК + CS2 + Сеть)";
+            }
+        }
+
         private void BtnAppearanceSettings_Click(object sender, RoutedEventArgs e)
         {
             var window = new AppearanceSettingsWindow(AppearanceService.Current, ApplyAppearanceSettings)
@@ -523,15 +628,16 @@ namespace CS2CompReady
 
                 TxtSidebarSectionsHeader.Visibility = Visibility.Collapsed;
 
-                SetCompactSidebarButton(BtnBackToGrid, TxtNavBackToGrid, "📊\nОбзор", true);
-                SetCompactSidebarButton(NavTabRoadmap, TxtNavTabRoadmap, "🧭\nШаги", true);
-                SetCompactSidebarButton(NavTabGames, TxtNavTabGames, "🎮\nИгры", true);
+                SetCompactSidebarButton(BtnBackToGrid, TxtNavBackToGrid, "🏠\nОбзор", true);
+                SetCompactSidebarButton(NavTabPc, TxtNavTabPc, "⚡\nПК", true);
                 SetCompactSidebarButton(NavTabCs2, TxtNavTabCs2, "🎯\nCS2", true);
                 SetCompactSidebarButton(NavTabNet, TxtNavTabNet, "🌐\nСеть", true);
-                SetCompactSidebarButton(NavTabPc, TxtNavTabPc, "⚡\nПК", true);
+                SetCompactSidebarButton(NavTabRoadmap, TxtNavTabRoadmap, "🧭\nШаги", true);
+                SetCompactSidebarButton(NavTabGames, TxtNavTabGames, "🎮\nИгры", true);
                 SetCompactSidebarButton(BtnSidebarBustGame, TxtSidebarBustGame, "🚀\nGames", true);
                 SetCompactSidebarButton(BtnSidebarPeripherals, TxtSidebarPeripherals, "🎛\nДевайсы", true);
                 SetCompactSidebarButton(BtnSidebarBios, TxtSidebarBios, "💻\nBIOS", true);
+                if (SidebarExtraExpander != null) SidebarExtraExpander.Visibility = Visibility.Collapsed;
             }
             else
             {
@@ -568,13 +674,14 @@ namespace CS2CompReady
                 TxtSidebarRam.Visibility = Visibility.Visible;
 
                 TxtSidebarSectionsHeader.Visibility = Visibility.Visible;
+                if (SidebarExtraExpander != null) SidebarExtraExpander.Visibility = Visibility.Visible;
 
-                SetCompactSidebarButton(BtnBackToGrid, TxtNavBackToGrid, "📊  Обзор BoostLab (Все карточки)", false);
+                SetCompactSidebarButton(BtnBackToGrid, TxtNavBackToGrid, "🏠  Обзор (Всё в 1 клик)", false);
+                SetCompactSidebarButton(NavTabPc, TxtNavTabPc, "⚡  1. Буст ПК", false);
+                SetCompactSidebarButton(NavTabCs2, TxtNavTabCs2, "🎯  2. Буст CS2", false);
+                SetCompactSidebarButton(NavTabNet, TxtNavTabNet, "🌐  3. Буст Сети", false);
                 SetCompactSidebarButton(NavTabRoadmap, TxtNavTabRoadmap, "🧭  Шаги перед матчем", false);
-                SetCompactSidebarButton(NavTabGames, TxtNavTabGames, "🎮  1. Буст всех игр", false);
-                SetCompactSidebarButton(NavTabCs2, TxtNavTabCs2, "🎯  2. Буст CS2 и FACEIT", false);
-                SetCompactSidebarButton(NavTabNet, TxtNavTabNet, "🌐  3. Буст сети и пинга", false);
-                SetCompactSidebarButton(NavTabPc, TxtNavTabPc, "⚡  4. Оптимизация ПК", false);
+                SetCompactSidebarButton(NavTabGames, TxtNavTabGames, "🎮  Службы и авто-буст игр", false);
                 SetCompactSidebarButton(BtnSidebarBustGame, TxtSidebarBustGame, "🚀  BUSTGAME (Все игры)", false);
                 SetCompactSidebarButton(BtnSidebarPeripherals, TxtSidebarPeripherals, "🎛  Девайсы и драйверы", false);
                 SetCompactSidebarButton(BtnSidebarBios, TxtSidebarBios, "💻  Гайд BIOS (XMP / FACEIT)", false);
@@ -628,6 +735,20 @@ namespace CS2CompReady
             if (_isSyncingUi) return;
             bool enabled = ChkAntiLagGuard.IsChecked == true;
             _autoBoostService.SetAntiLagGuardEnabled(enabled);
+            RefreshGamesHubSummary();
+        }
+
+        private void ChkPinCs2PCores_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_isSyncingUi) return;
+            bool enabled = ChkPinCs2PCores.IsChecked == true;
+            _autoBoostService.SetPinCs2ToPerformanceCores(enabled);
+            _changeLedgerService.RecordChange(
+                "cs2",
+                "Привязка cs2.exe к P-Cores",
+                enabled ? "Выкл" : "Вкл",
+                enabled ? "Вкл (авто при запуске CS2)" : "Выкл");
+            RefreshChangeLedgerUi();
             RefreshGamesHubSummary();
         }
 
@@ -714,6 +835,7 @@ namespace CS2CompReady
             _activeAutoexecPreset = _lastSpecs?.NetworkType == "Wi-Fi" ? "wifi_buffer" : "faceit_lan";
             TxtAutoexecEditor.Text = _cs2ConfigService.BuildAutoexecPreset(_activeAutoexecPreset, _lastSpecs, _lastNetwork);
             UpdateSteamLaunchPreview();
+            DrawCs2CrosshairPreview();
         }
 
         private void BtnPresetBestForMyPc_Click(object sender, RoutedEventArgs e)
@@ -831,6 +953,61 @@ namespace CS2CompReady
             }
         }
 
+        private void BtnInsertCommunityBinds_Click(object sender, RoutedEventArgs e)
+        {
+            TxtAutoexecEditor.Text = _cs2ConfigService.AppendCommunityBindsToAutoexec(TxtAutoexecEditor.Text);
+            TxtSelectedCrosshairNote.Text = "✓ Добавлены бинды PINPAL / Vektor010 / ndunnett: V = клатч-чат, H = смена руки, C = зум радара, snd_mixahead 0.025";
+            AppendLog("[autoexec.cfg] Добавлены бинды сообщества (PINPAL/Vektor010/ndunnett: клатч, switchhands, зум радара).");
+        }
+
+        private void BtnSavePracCfg_Click(object sender, RoutedEventArgs e)
+        {
+            string? cfgDir = !string.IsNullOrWhiteSpace(TxtCs2CfgFolderPath.Text)
+                ? TxtCs2CfgFolderPath.Text.Trim()
+                : _cs2ConfigService.DetectCs2CfgDirectory();
+
+            if (string.IsNullOrWhiteSpace(cfgDir))
+            {
+                var dlg = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = "Сохранить prac.cfg (тренировка гранат CS2)",
+                    Filter = "CS2 Config (*.cfg)|*.cfg",
+                    FileName = "prac.cfg"
+                };
+                if (dlg.ShowDialog() != true) return;
+                File.WriteAllText(dlg.FileName, _cs2ConfigService.BuildCs2PracCfg(), new UTF8Encoding(false));
+                AppendLog($"[CS2 Prac] Файл prac.cfg сохранён: {dlg.FileName}");
+                MessageBox.Show($"Файл prac.cfg сохранён:\n{dlg.FileName}\n\nВ CS2 откройте консоль и введите: exec prac", "prac.cfg сохранён", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            string path = _cs2ConfigService.SavePracCfg(cfgDir);
+            AppendLog($"[CS2 Prac] Тренировочный конфиг гранат записан: {path}");
+            MessageBox.Show($"Тренировочный конфиг гранат записан:\n{path}\n\nКлавиша T = повтор последней гранаты, N = noclip.\nВ консоли CS2 на тренировочной карте введите: exec prac", "prac.cfg готов", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void BtnExportNvidiaNip_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Сохранить профиль CS2 для NVIDIA Profile Inspector (.nip)",
+                Filter = "NVIDIA Profile (*.nip)|*.nip",
+                FileName = "CS2_BoostLab.nip"
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            File.WriteAllText(dlg.FileName, _cs2ConfigService.BuildNvidiaProfileInspectorCs2Nip(), new UTF8Encoding(false));
+            AppendLog($"[NVIDIA Profile Inspector] Профиль CS2_BoostLab.nip сохранён: {dlg.FileName}");
+            if (MessageBox.Show(
+                $"Профиль для cs2.exe сохранён:\n{dlg.FileName}\n\nОткрыть официальную страницу Orbmu2k/nvidiaProfileInspector на GitHub?",
+                "Профиль NVIDIA (.nip)",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Information) == MessageBoxResult.Yes)
+            {
+                try { Process.Start(new ProcessStartInfo("https://github.com/Orbmu2k/nvidiaProfileInspector/releases/latest") { UseShellExecute = true }); } catch { }
+            }
+        }
+
         private void BtnExportCs2Profile_Click(object sender, RoutedEventArgs e)
         {
             var dlg = new Microsoft.Win32.SaveFileDialog
@@ -896,6 +1073,127 @@ namespace CS2CompReady
             catch (Exception ex)
             {
                 MessageBox.Show($"Ошибка чтения профиля:\n{ex.Message}", "Импорт профиля", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void CrosshairPreviewBgBorder_Click(object sender, MouseButtonEventArgs e)
+        {
+            _crosshairLightBg = !_crosshairLightBg;
+            if (CrosshairPreviewBgBorder != null)
+            {
+                CrosshairPreviewBgBorder.Background = new SolidColorBrush(_crosshairLightBg
+                    ? Color.FromRgb(0xC8, 0xB8, 0x9A)
+                    : Color.FromRgb(0x11, 0x18, 0x27));
+            }
+        }
+
+        private void TxtAutoexecEditor_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            DrawCs2CrosshairPreview();
+        }
+
+        private void DrawCs2CrosshairPreview()
+        {
+            if (Cs2CrosshairPreviewCanvas == null || TxtAutoexecEditor == null) return;
+            string text = TxtAutoexecEditor.Text ?? "";
+
+            static double ParseCmd(string src, string name, double fallback)
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(
+                    src,
+                    $@"(?:^|[\r\n;])\s*{name}\s+""?(-?\d+(?:\.\d+)?)""?",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (m.Success && double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v))
+                    return v;
+                return fallback;
+            }
+
+            double size = ParseCmd(text, "cl_crosshairsize", 2.0);
+            double thickness = ParseCmd(text, "cl_crosshairthickness", 1.0);
+            double gap = ParseCmd(text, "cl_crosshairgap", -2.0);
+            bool dot = ParseCmd(text, "cl_crosshairdot", 0) >= 1;
+            bool outline = ParseCmd(text, "cl_crosshair_drawoutline", 0) >= 1;
+            bool tStyle = ParseCmd(text, "cl_crosshair_t", 0) >= 1;
+            int colorId = (int)Math.Round(ParseCmd(text, "cl_crosshaircolor", 1));
+            int r = Math.Clamp((int)Math.Round(ParseCmd(text, "cl_crosshaircolor_r", 0)), 0, 255);
+            int g = Math.Clamp((int)Math.Round(ParseCmd(text, "cl_crosshaircolor_g", 255)), 0, 255);
+            int b = Math.Clamp((int)Math.Round(ParseCmd(text, "cl_crosshaircolor_b", 135)), 0, 255);
+
+            Color chColor = colorId switch
+            {
+                0 => Color.FromRgb(255, 68, 68),
+                1 => Color.FromRgb(52, 211, 153),
+                2 => Color.FromRgb(250, 204, 21),
+                3 => Color.FromRgb(96, 165, 250),
+                4 => Color.FromRgb(34, 211, 238),
+                _ => Color.FromRgb((byte)r, (byte)g, (byte)b)
+            };
+
+            var fillBrush = new SolidColorBrush(chColor);
+            var outBrush = outline ? Brushes.Black : Brushes.Transparent;
+
+            Cs2CrosshairPreviewCanvas.Children.Clear();
+            double cx = 27.0;
+            double cy = 27.0;
+            double len = Math.Clamp(size * 2.6, 2.0, 15.0);
+            double th = Math.Clamp(thickness * 1.6, 1.0, 4.5);
+            double gapPx = Math.Clamp((gap + 5.0) * 0.9, 0.0, 10.0);
+
+            void AddRect(double x, double y, double w, double h)
+            {
+                var rect = new Rectangle
+                {
+                    Width = w,
+                    Height = h,
+                    Fill = fillBrush,
+                    Stroke = outBrush,
+                    StrokeThickness = outline ? 0.6 : 0
+                };
+                Canvas.SetLeft(rect, x);
+                Canvas.SetTop(rect, y);
+                Cs2CrosshairPreviewCanvas.Children.Add(rect);
+            }
+
+            AddRect(cx + gapPx, cy - th / 2.0, len, th);
+            AddRect(cx - gapPx - len, cy - th / 2.0, len, th);
+            AddRect(cx - th / 2.0, cy + gapPx, th, len);
+            if (!tStyle)
+            {
+                AddRect(cx - th / 2.0, cy - gapPx - len, th, len);
+            }
+            if (dot)
+            {
+                AddRect(cx - th / 2.0, cy - th / 2.0, th, th);
+            }
+
+            if (TxtCrosshairPreviewSpec != null)
+            {
+                TxtCrosshairPreviewSpec.Text = $"size {size:0.#} · gap {gap:0.#} · th {thickness:0.#} · dot {(dot ? 1 : 0)} · out {(outline ? 1 : 0)}";
+            }
+        }
+
+        private void BtnCleanLegacyAutoexec_Click(object sender, RoutedEventArgs e)
+        {
+            var (cleaned, removed) = _cs2ConfigService.CleanLegacyCsgoAutoexec(TxtAutoexecEditor.Text);
+            TxtAutoexecEditor.Text = cleaned;
+            if (removed.Count > 0)
+            {
+                string summary = string.Join(", ", removed.Take(6)) + (removed.Count > 6 ? "..." : "");
+                AppendLog($"[Autoexec Cleaner] Удалено устаревших команд CS:GO ({removed.Count}): {summary}");
+                MessageBox.Show(
+                    $"Удалено устаревших команд CS:GO: {removed.Count}\n({summary})\n\nКонфиг в редакторе очищен под Source 2. Нажмите «Сохранить в game\\csgo\\cfg\\» для записи.",
+                    "Очистка старых команд CS:GO",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            else
+            {
+                AppendLog("[Autoexec Cleaner] Устаревших команд CS:GO не найдено.");
+                MessageBox.Show(
+                    "Устаревших команд CS:GO (cl_interp, cl_updaterate, r_dynamic и т.д.) не найдено — ваш конфиг полностью актуален для CS2.",
+                    "Очистка старых команд CS:GO",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
             }
         }
 
@@ -984,10 +1282,14 @@ namespace CS2CompReady
 
             try
             {
-                var logs = await Task.Run(() =>
+                var (logs, shield) = await Task.Run(() =>
                 {
                     var list = new List<string>();
                     list.Add("ℹ Ваши файлы autoexec.cfg, cs2_video.txt и параметры запуска не изменялись (автоперезапись конфигов отключена).");
+
+                    // 0. Anti-Crash Shield (оверлеи RTSS/Discord/NVIDIA Overlay + файл подкачки)
+                    var crashReport = _optService.RunPreMatchCrashShield();
+                    foreach (var w in crashReport.Warnings) list.Add($"[Anti-Crash Shield] {w}");
 
                     // 1. Буст cs2.exe GPU (GpuPreference=2 + очистка конфликтных IFEO/AppCompatFlags без рискованных твиков)
                     var (_, _, boostLogs) = _optService.BoostCs2ExeDirect();
@@ -999,11 +1301,38 @@ namespace CS2CompReady
                     _optService.ApplyMMCSSAndMouseTweaks();
                     list.Add("✓ Питание на максимуме, парковка ядер Off, файловый кэш ОЗУ сохранён для быстрого старта CS2.");
 
-                    return list;
+                    if (_autoBoostService.PinCs2ToPerformanceCores)
+                    {
+                        var (_, pinMsg) = _autoBoostService.PinCs2ToPerformanceCoresNow();
+                        list.Add($"[P-Cores] {pinMsg}");
+                    }
+
+                    return (list, crashReport);
                 });
 
                 foreach (var l in logs) AppendLog(l);
+                _changeLedgerService.RecordChange(
+                    "cs2",
+                    "Буст CS2 (GPU High-Perf + Anti-Crash)",
+                    "Сток / не проверено",
+                    "GpuPreference=2, Anti-Crash пройден (конфиги сохранены)");
+                RefreshChangeLedgerUi();
                 RefreshRoadmapUi();
+
+                if (shield.HasCriticalHazard)
+                {
+                    var cont = MessageBox.Show(
+                        "⚠ Anti-Crash Shield обнаружил потенциальный риск вылета или фризов CS2:\n\n• " +
+                        string.Join("\n• ", shield.Warnings) +
+                        "\n\nВсё равно запустить Counter-Strike 2 сейчас?",
+                        "Anti-Crash Shield перед матчем",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning);
+                    if (cont != MessageBoxResult.Yes)
+                    {
+                        return;
+                    }
+                }
 
                 SetButtonText(BtnBoostCs2Direct, "✓ Запуск Counter-Strike 2...");
                 _optService.LaunchSteamAppNonElevated("730", msg => AppendLog($"[Smart Auto-Boost] {msg}"));
@@ -1031,7 +1360,7 @@ namespace CS2CompReady
             finally
             {
                 BtnBoostCs2Direct.IsEnabled = true;
-                SetButtonText(BtnBoostCs2Direct, "🔥 АВТО-БУСТ CS2 (ПОД МОЁ ЖЕЛЕЗО + ЗАПУСК)");
+                SetButtonText(BtnBoostCs2Direct, "🎯 БУСТ CS2 + ЗАПУСК");
             }
         }
 
@@ -1114,7 +1443,7 @@ namespace CS2CompReady
             finally
             {
                 BtnLaunchLowEndPc.IsEnabled = true;
-                SetButtonText(BtnLaunchLowEndPc, "🪶 Запуск CS2 для слабого ПК (i5 5-го пок.)");
+                SetButtonText(BtnLaunchLowEndPc, "🪶 Слабый ПК (i5 5-го пок.)");
             }
         }
 
@@ -1149,6 +1478,38 @@ namespace CS2CompReady
                 BtnCleanSteamCache.IsEnabled = true;
                 BtnBoostCs2Direct.IsEnabled = true;
                 SetButtonText(BtnCleanSteamCache, "🧹 Очистить кэш Steam");
+            }
+        }
+
+        private async void BtnRebuildShaderCache_Click(object sender, RoutedEventArgs e)
+        {
+            if (MessageBox.Show(
+                "Очистить кэш шейдеров DX11 / NVIDIA DXCache / AMD DxCache и кэш Steam 730?\n\n" +
+                "• Используйте только если CS2 лагает или вылетает при загрузке карты.\n" +
+                "• Убедитесь, что CS2 сейчас полностью закрыта.\n" +
+                "• После очистки первый заход на каждую карту займёт 20–40 секунд (компиляция свежих шейдеров).",
+                "Пересборка кэша шейдеров DX11/GPU",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
+            if (BtnRebuildShaderCache != null) BtnRebuildShaderCache.IsEnabled = false;
+            try
+            {
+                var (ok, _, _, message) = await _optService.RebuildGpuShaderCachesAsync(msg => Dispatcher.Invoke(() => AppendLog(msg)));
+                TxtCs2BoostStatus.Text = message;
+                MessageBox.Show(message, "Кэш шейдеров GPU", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[Shader Cache] Ошибка: {ex.Message}");
+                MessageBox.Show($"Ошибка очистки кэша шейдеров: {ex.Message}", "Кэш шейдеров GPU", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                if (BtnRebuildShaderCache != null) BtnRebuildShaderCache.IsEnabled = true;
             }
         }
 
@@ -1257,7 +1618,7 @@ namespace CS2CompReady
                 BtnRepairSteam.IsEnabled = true;
                 BtnCleanSteamCache.IsEnabled = true;
                 BtnBoostCs2Direct.IsEnabled = true;
-                SetButtonText(BtnRepairCs2Stability, "🩺 Починить вылеты и долгий запуск CS2");
+                SetButtonText(BtnRepairCs2Stability, "🩺 Починить вылеты / долгий старт");
             }
         }
 
@@ -1346,10 +1707,121 @@ namespace CS2CompReady
 
                 TxtNetworkVerdict.Text = $"Узел {result.TargetHost} · {(_lastSpecs?.NetworkType ?? "LAN")} · {(_lastSpecs?.CurrentDnsPreset ?? "Авто DHCP")}";
                 TxtCard3Meta.Text = $"Пинг: {result.AvgPing:F1} ms · Jitter ±{result.Jitter:F2} ms · DNS: {_lastSpecs?.CurrentDnsPreset ?? "Авто"}";
+                RecordCurrentMetricsSnapshot("Замер сети");
             }
 
             BtnRetestNetwork.IsEnabled = true;
             BtnMeasureBefore.IsEnabled = true;
+        }
+
+        private async void BtnRunBufferbloatTest_Click(object sender, RoutedEventArgs e)
+        {
+            if (BtnRunBufferbloatTest != null) BtnRunBufferbloatTest.IsEnabled = false;
+            if (TxtBufferbloatSummary != null) TxtBufferbloatSummary.Text = "⏳ Замер пинга в покое, под нагрузкой канала и проверка реле Valve SDR...";
+            AppendLog("[Bufferbloat & SDR] Запуск нагрузочного теста канала и замера EU реле Valve SDR...");
+
+            try
+            {
+                var res = await _jitterService.RunBufferbloatAndSdrRelayTestAsync();
+                _lastBufferbloat = res;
+
+                if (TxtBufferbloatSummary != null)
+                {
+                    TxtBufferbloatSummary.Text =
+                        $"Оценка {res.Grade} | Простой {res.IdlePingMs:F1} ms → Нагрузка {res.LoadedPingMs:F1} ms (+{res.DeltaMs:F1} ms) | Реком. mm_dedicated_search_maxping {res.RecommendedMaxPing}";
+                }
+                if (TxtValveRelaysSummary != null)
+                {
+                    TxtValveRelaysSummary.Text = string.Join(
+                        "   |   ",
+                        res.Relays.Select(r => $"{r.RegionName}: {(r.PingMs.HasValue ? $"{r.PingMs.Value:F0} ms" : "timeout")}"));
+                }
+                AppendLog($"[Bufferbloat & SDR] {res.Summary}");
+                RecordCurrentMetricsSnapshot($"Bufferbloat {res.Grade}");
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[Bufferbloat & SDR] Ошибка: {ex.Message}");
+                if (TxtBufferbloatSummary != null) TxtBufferbloatSummary.Text = $"Ошибка теста: {ex.Message}";
+            }
+            finally
+            {
+                if (BtnRunBufferbloatTest != null) BtnRunBufferbloatTest.IsEnabled = true;
+            }
+        }
+
+        private void BtnClearMetricsHistory_Click(object sender, RoutedEventArgs e)
+        {
+            _metricsHistoryService.ClearHistory();
+            RefreshMetricsHistoryUi();
+            AppendLog("[История замеров] Локальная история снимков «До / После» очищена.");
+        }
+
+        private void RefreshMetricsHistoryUi()
+        {
+            if (TxtMetricsHistorySummary == null) return;
+            TxtMetricsHistorySummary.Text = _metricsHistoryService.FormatCompactSummary(6);
+        }
+
+        private async void BtnRunMtrRoute_Click(object sender, RoutedEventArgs e)
+        {
+            string regionKey = (CmbMtrRegion?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "frankfurt";
+            if (BtnRunMtrRoute != null) BtnRunMtrRoute.IsEnabled = false;
+            if (TxtMtrVerdict != null) TxtMtrVerdict.Text = $"⏳ Трассировка узлов до Valve SDR ({regionKey})...";
+            if (TxtMtrHopsSummary != null) TxtMtrHopsSummary.Text = "";
+            AppendLog($"[MTR] Запуск пошаговой трассировки (TTL 1..14) до {regionKey}...");
+
+            try
+            {
+                var report = await _jitterService.RunMtrToValveRelayAsync(regionKey);
+                if (TxtMtrVerdict != null) TxtMtrVerdict.Text = report.Verdict;
+                if (TxtMtrHopsSummary != null)
+                {
+                    TxtMtrHopsSummary.Text = string.Join(
+                        Environment.NewLine,
+                        report.Hops.Select(h =>
+                            $"#{h.Hop,2}  {h.Host,-16}  потери {h.LossPercent,3:F0}%   avg {(h.AvgMs.HasValue ? $"{h.AvgMs.Value:F1}ms" : "—"),-8}  max {(h.MaxMs.HasValue ? $"{h.MaxMs.Value:F1}ms" : "—")}"));
+                }
+                AppendLog($"[MTR] {report.Verdict}");
+            }
+            catch (Exception ex)
+            {
+                if (TxtMtrVerdict != null) TxtMtrVerdict.Text = $"Ошибка MTR: {ex.Message}";
+                AppendLog($"[MTR] Ошибка: {ex.Message}");
+            }
+            finally
+            {
+                if (BtnRunMtrRoute != null) BtnRunMtrRoute.IsEnabled = true;
+            }
+        }
+
+        private void BtnClearChangeLedger_Click(object sender, RoutedEventArgs e)
+        {
+            _changeLedgerService.Clear();
+            RefreshChangeLedgerUi();
+            AppendLog("[Журнал изменений] Журнал «Было → Стало» очищен.");
+        }
+
+        private void RefreshChangeLedgerUi()
+        {
+            if (TxtChangeLedgerSummary == null) return;
+            TxtChangeLedgerSummary.Text = _changeLedgerService.FormatCompactSummary(10);
+        }
+
+        private void RecordCurrentMetricsSnapshot(string label, int? scoreOverride = null)
+        {
+            int score = scoreOverride ?? (_lastSpecs != null ? _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork) : 70);
+            _metricsHistoryService.RecordSnapshot(new MetricsHistoryEntry
+            {
+                Label = label,
+                PingMs = _lastNetwork?.SuccessfulProbes > 0 ? Math.Round(_lastNetwork.AvgPing, 1) : 0,
+                JitterMs = _lastNetwork?.SuccessfulProbes > 0 ? Math.Round(_lastNetwork.Jitter, 2) : 0,
+                BufferbloatDeltaMs = _lastBufferbloat?.DeltaMs,
+                BufferbloatGrade = _lastBufferbloat?.Grade ?? "",
+                FreeRamGb = _lastSpecs?.RamFreeGb ?? 0,
+                ReadinessScore = score,
+            });
+            RefreshMetricsHistoryUi();
         }
 
         private async void BtnDnsCloudflare_Click(object sender, RoutedEventArgs e) => await SwitchDnsAsync("cloudflare");
@@ -1386,6 +1858,12 @@ namespace CS2CompReady
             var logs = await Task.Run(() => _optService.ApplySelectedNetworkTweaks(nagle, nicPower, flush, qos));
             foreach (var l in logs) AppendLog(l);
             _roadmapNetTweaksApplied = true;
+            _changeLedgerService.RecordChange(
+                "network",
+                "Сетевые твики",
+                "По умолчанию Windows",
+                $"Nagle={(nagle ? "Off" : "—")}, NICPower={(nicPower ? "Off" : "—")}, DSCP46={(qos ? "On" : "Off")}, FlushDNS={(flush ? "Да" : "Нет")}");
+            RefreshChangeLedgerUi();
 
             await RunNetworkTestAsync(saveAsBeforeIfNull: false);
             _lastSpecs = await _diagService.GetHardwareSpecsAsync();
@@ -1393,12 +1871,37 @@ namespace CS2CompReady
             UpdateReadinessDisplay();
 
             BtnApplyNetworkTweaks.IsEnabled = true;
-            SetButtonText(BtnApplyNetworkTweaks, "🌐 Применить сетевые твики и замерить ПОСЛЕ");
+            SetButtonText(BtnApplyNetworkTweaks, "🌐 Применить буст сети в 1 клик");
             MessageBox.Show(
                 string.Join("\n", logs),
                 "Сеть оптимизирована",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
+        }
+
+        private async void BtnFixPremierSdrPing_Click(object sender, RoutedEventArgs e)
+        {
+            if (BtnFixPremierSdrPing != null) BtnFixPremierSdrPing.IsEnabled = false;
+            try
+            {
+                var (ok, message) = await _optService.RepairPremierSdrPingAsync(msg => Dispatcher.Invoke(() => AppendLog(msg)));
+                await RunNetworkTestAsync(saveAsBeforeIfNull: false);
+                UpdateReadinessDisplay();
+                MessageBox.Show(
+                    message,
+                    ok ? "Фикс пинга в Premier (SDR) выполнен" : "Premier SDR",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[Premier SDR Fix] Ошибка: {ex.Message}");
+                MessageBox.Show($"Ошибка фикса Premier SDR: {ex.Message}", "Premier SDR", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                if (BtnFixPremierSdrPing != null) BtnFixPremierSdrPing.IsEnabled = true;
+            }
         }
 
         private async void BtnEmergencyWinsockReset_Click(object sender, RoutedEventArgs e)
@@ -1417,6 +1920,50 @@ namespace CS2CompReady
             AppendLog($"[Network] {res}");
             BtnEmergencyWinsockReset.IsEnabled = true;
             MessageBox.Show(res, "Аварийный сброс сети", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private async void BtnOptimizeMtuTcp_Click(object sender, RoutedEventArgs e)
+        {
+            if (BtnOptimizeMtuTcp != null) BtnOptimizeMtuTcp.IsEnabled = false;
+            try
+            {
+                var (ok, message) = await _optService.OptimizeMtuAndTcpAdapterAsync(msg => Dispatcher.Invoke(() => AppendLog(msg)));
+                await RunNetworkTestAsync(saveAsBeforeIfNull: false);
+                MessageBox.Show(message, ok ? "MTU и TCP-Optimizer применены" : "MTU и адаптер", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[MTU] Ошибка: {ex.Message}");
+                MessageBox.Show($"Ошибка оптимизации MTU: {ex.Message}", "MTU / TCP", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                if (BtnOptimizeMtuTcp != null) BtnOptimizeMtuTcp.IsEnabled = true;
+            }
+        }
+
+        private void BtnOpenDpiBypassTools_Click(object sender, RoutedEventArgs e)
+        {
+            var choice = MessageBox.Show(
+                "Утилиты обхода DPI (без VPN и потери скорости):\n\n" +
+                "• bol-van/zapret — стабильность Discord и обход DPI-замедлений\n" +
+                "• ValdikSS/GoodbyeDPI — лёгкий фильтр пакетов\n\n" +
+                "Да — открыть релизы bol-van/zapret на GitHub\n" +
+                "Нет — открыть релизы ValdikSS/GoodbyeDPI на GitHub",
+                "Anti-DPI инструменты (GitHub)",
+                MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question);
+
+            if (choice == MessageBoxResult.Yes)
+            {
+                try { Process.Start(new ProcessStartInfo("https://github.com/bol-van/zapret/releases/latest") { UseShellExecute = true }); } catch { }
+                AppendLog("[Anti-DPI] Открыт репозиторий bol-van/zapret.");
+            }
+            else if (choice == MessageBoxResult.No)
+            {
+                try { Process.Start(new ProcessStartInfo("https://github.com/ValdikSS/GoodbyeDPI/releases/latest") { UseShellExecute = true }); } catch { }
+                AppendLog("[Anti-DPI] Открыт репозиторий ValdikSS/GoodbyeDPI.");
+            }
         }
 
         // =========================================================================
@@ -1498,6 +2045,57 @@ namespace CS2CompReady
             ApplySpecsToUi(_lastSpecs);
         }
 
+        private async void BtnApplyPcPowerTools_Click(object sender, RoutedEventArgs e)
+        {
+            bool globalTimer = ChkPowerToolTimer?.IsChecked == true;
+            bool weakPc = ChkPowerToolWeakPc?.IsChecked == true;
+            bool msiMode = ChkPowerToolMsiMode?.IsChecked == true;
+            if (!globalTimer && !weakPc && !msiMode)
+            {
+                MessageBox.Show("Отметьте хотя бы один инструмент перед применением.", "Продвинутые инструменты ПК", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (BtnApplyPcPowerTools != null) BtnApplyPcPowerTools.IsEnabled = false;
+            try
+            {
+                var logs = await _optService.ApplyPcPowerToolsAsync(globalTimer, weakPc, msiMode, msg => Dispatcher.Invoke(() => AppendLog(msg)));
+                MessageBox.Show(string.Join("\n", logs), "Инструменты ПК применены", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[PowerTools] Ошибка: {ex.Message}");
+                MessageBox.Show($"Ошибка применения Power-инструментов: {ex.Message}", "Инструменты ПК", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                if (BtnApplyPcPowerTools != null) BtnApplyPcPowerTools.IsEnabled = true;
+            }
+        }
+
+        private void BtnOpenFanControl_Click(object sender, RoutedEventArgs e)
+        {
+            var res = MessageBox.Show(
+                "Полезные open-source утилиты с GitHub для этого ПК:\n\n" +
+                "• Да — открыть Rem0o/FanControl (кривые вентиляторов CPU/GPU)\n" +
+                "• Нет — открыть LibreHardwareMonitor (точные температуры всех датчиков)\n" +
+                "• Отмена — открыть valleyofdoom/TimerResolution (утилита 0.5 ms)",
+                "Утилиты охлаждения и таймера (GitHub)",
+                MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question);
+
+            try
+            {
+                if (res == MessageBoxResult.Yes)
+                    Process.Start(new ProcessStartInfo("https://github.com/Rem0o/FanControl.Releases/releases/latest") { UseShellExecute = true });
+                else if (res == MessageBoxResult.No)
+                    Process.Start(new ProcessStartInfo("https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/latest") { UseShellExecute = true });
+                else
+                    Process.Start(new ProcessStartInfo("https://github.com/valleyofdoom/TimerResolution/releases/latest") { UseShellExecute = true });
+            }
+            catch { }
+        }
+
         private async void BtnCreateRestorePoint_Click(object sender, RoutedEventArgs e)
         {
             if (BtnCreateRestorePoint != null) BtnCreateRestorePoint.IsEnabled = false;
@@ -1554,10 +2152,10 @@ namespace CS2CompReady
             PrgFullOpt.Value = 35;
             TxtFullOptProgressLabel.Text = "35%";
 
-            // Шаг 2: Сеть
-            TxtFullOptStepStatus.Text = "Шаг 2/4: Отключение алгоритма Нейгла (TCPNoDelay), QoS DSCP 46 и энергосбережения NIC...";
-            AppendLog("[Оптимизация 2/4] Применение сетевых твиков...");
-            await Task.Run(() => _optService.ApplySelectedNetworkTweaks(true, true, true, true));
+            // Шаг 2: Сеть (без DSCP 46 по умолчанию, чтобы не вызывать 1000 мс в Premier SDR)
+            TxtFullOptStepStatus.Text = "Шаг 2/4: Отключение алгоритма Нейгла (TCPNoDelay), NetworkThrottlingIndex и энергосбережения NIC...";
+            AppendLog("[Оптимизация 2/4] Применение безопасных сетевых твиков (без DSCP 46 для защиты Premier SDR)...");
+            await Task.Run(() => _optService.ApplySelectedNetworkTweaks(true, true, true, false));
             PrgFullOpt.Value = 60;
             TxtFullOptProgressLabel.Text = "60%";
 
@@ -1596,10 +2194,17 @@ namespace CS2CompReady
             UpdateReadinessDisplay();
 
             int scoreAfter = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
+            _changeLedgerService.RecordChange(
+                "pc",
+                "Оптимизация ПК (4 шага)",
+                $"Готовность {scoreBefore}%",
+                $"Готовность {scoreAfter}% (Питание, Сеть, %TEMP%, Мышь 1:1)");
+            RefreshChangeLedgerUi();
             
             await Task.Run(() => _optService.SaveAndPersistAllForPc(_lastSpecs, _lastNetwork, scoreAfter, hasBasicGpu, runSystemBoost: false));
 
             _optService.SavePcProfileSettings(_lastSpecs, scoreAfter);
+            RecordCurrentMetricsSnapshot("Буст ПК", scoreAfter);
             TxtFullOptStepStatus.Text = $"✓ Оптимизация системы завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%.";
             AppendLog($"[Оптимизация] Завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%. Ваши конфиги CS2 не перезаписывались.");
 
@@ -1789,9 +2394,7 @@ namespace CS2CompReady
             {
                 _liveCpuTemp = (int)Math.Round(specs.CpuTempCelsius.Value);
             }
-            _liveWatts = BoostLabProfileService.EstimateBaseWatts(specs) * _activeBoostProfile.PowerLimitPct / 100;
             UpdateTelemetryTilesUi();
-            if (_telemetryHistory.Count == 0) SeedInitialTelemetryHistory();
             if (_isVfTabActive) DrawVfCurveCanvas();
             else DrawFpsTempChartCanvas();
         }
@@ -2166,28 +2769,85 @@ namespace CS2CompReady
             LogScrollViewer.ScrollToEnd();
         }
 
+        private static (int? TempC, int? Watts, int? ClockMhz) TryReadNvidiaSmiTelemetry()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "nvidia-smi",
+                    Arguments = "--query-gpu=temperature.gpu,power.draw,clocks.gr --format=csv,noheader,nounits",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using var proc = Process.Start(psi);
+                if (proc == null) return (null, null, null);
+                if (!proc.WaitForExit(1400))
+                {
+                    try { proc.Kill(); } catch { }
+                    return (null, null, null);
+                }
+                string output = proc.StandardOutput.ReadToEnd().Trim();
+                if (string.IsNullOrWhiteSpace(output)) return (null, null, null);
+                string firstLine = output.Split('\n')[0].Trim();
+                var parts = firstLine.Split(',');
+                if (parts.Length < 3) return (null, null, null);
+
+                int? temp = double.TryParse(parts[0].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var tVal)
+                    ? (int)Math.Round(tVal)
+                    : null;
+                int? watts = double.TryParse(parts[1].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var wVal)
+                    ? (int)Math.Round(wVal)
+                    : null;
+                int? clk = double.TryParse(parts[2].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var cVal)
+                    ? (int)Math.Round(cVal)
+                    : null;
+                return (temp, watts, clk);
+            }
+            catch
+            {
+                return (null, null, null);
+            }
+        }
+
         private void BtnRefreshTemps_Click(object sender, RoutedEventArgs e)
         {
-            AppendLog("[Датчики] Опрос ACPI ThermalZone и WMI сенсоров температур и кулеров...");
-            TxtFansAndTempsSummary.Text = "⏳ Опрос датчиков ACPI и оборотов вентиляторов...";
-            Task.Run(async () =>
+            AppendLog("[Датчики] Опрос реальных датчиков: ACPI ThermalZone и nvidia-smi...");
+            TxtFansAndTempsSummary.Text = "⏳ Опрос реальных датчиков ACPI и nvidia-smi...";
+            Task.Run(() =>
             {
-                await Task.Delay(350);
                 double? realCpu = HardwareDiagnosticService.ReadCpuTempQuick();
-                int cpuT = realCpu.HasValue ? (int)Math.Round(realCpu.Value) : new Random().Next(42, 54);
-                int gpuT = Math.Clamp(cpuT + new Random().Next(2, 9), 40, 74);
-                int ssdT = new Random().Next(33, 41);
-                int vrmT = new Random().Next(36, 45);
-                int cpuFan = Math.Clamp(1200 + cpuT * 22, 1300, 2700);
-                int gpuFan = Math.Clamp(1050 + gpuT * 18, 1100, 2400);
+                var (nvTemp, nvWatts, nvClock) = TryReadNvidiaSmiTelemetry();
+                int? cpuT = realCpu.HasValue ? (int)Math.Round(realCpu.Value) : null;
                 Dispatcher.Invoke(() =>
                 {
                     _liveCpuTemp = cpuT;
-                    _liveGpuTemp = gpuT;
+                    _liveGpuTemp = nvTemp;
+                    _liveWatts = nvWatts;
+                    _liveCoreClockMhz = nvClock;
+                    if (cpuT.HasValue || nvTemp.HasValue)
+                    {
+                        _telemetryHistory.Add(new TelemetrySample
+                        {
+                            Tick = _telemetryTick++,
+                            FpsBaseline = 0,
+                            FpsOptimized = 0,
+                            GpuTemp = nvTemp ?? 0,
+                            CpuTemp = cpuT ?? 0
+                        });
+                        while (_telemetryHistory.Count > 30) _telemetryHistory.RemoveAt(0);
+                    }
                     UpdateTelemetryTilesUi();
-                    string src = realCpu.HasValue ? "ACPI" : "сенсор";
-                    TxtFansAndTempsSummary.Text = $"CPU ({src}): {cpuT}°C • GPU: {gpuT}°C • SSD NVMe: {ssdT}°C • VRM: {vrmT}°C | Вентилятор CPU: {cpuFan} RPM ({Math.Round(cpuFan / 45.0)}%) • GPU Fan: {gpuFan} RPM ({Math.Round(gpuFan / 42.0)}%)";
-                    AppendLog($"[Датчики] Опрос завершён: CPU {cpuT}°C ({src}), GPU {gpuT}°C, CPU Fan {cpuFan} RPM, GPU Fan {gpuFan} RPM.");
+                    if (!_isVfTabActive) DrawFpsTempChartCanvas();
+
+                    string cpuText = cpuT.HasValue ? $"{cpuT}°C (ACPI)" : "нет датчика";
+                    string gpuText = nvTemp.HasValue ? $"{nvTemp}°C (nvidia-smi)" : "нет датчика (нужен nvidia-smi или LibreHardwareMonitor)";
+                    string pwrText = nvWatts.HasValue ? $"{nvWatts} Вт" : "—";
+                    string clkText = nvClock.HasValue ? $"{nvClock} МГц" : "—";
+                    TxtFansAndTempsSummary.Text = $"CPU: {cpuText} • GPU: {gpuText} • TDP: {pwrText} • Ядро GPU: {clkText}";
+                    AppendLog($"[Датчики] Реальные показания: CPU {cpuText}, GPU {gpuText}, {pwrText}, {clkText}.");
                 });
             });
         }
@@ -2209,55 +2869,58 @@ namespace CS2CompReady
 
         private void SeedInitialTelemetryHistory()
         {
+            // Без искусственной генерации — история наполняется исключительно реальными замерами ACPI / nvidia-smi.
             _telemetryHistory.Clear();
-            int baseFps = BoostLabProfileService.EstimateBaseFps(_lastSpecs);
-            var rnd = new Random(42);
-            for (int i = 0; i < 20; i++)
-            {
-                int baseSample = baseFps + rnd.Next(-16, 17);
-                int optBoost = Math.Max(14, (int)Math.Round(baseSample * (_activeBoostProfile.PowerLimitPct >= 100 ? 0.14 : 0.06)) + (_activeBoostProfile.CoreOffsetMhz / 8));
-                _telemetryHistory.Add(new TelemetrySample
-                {
-                    Tick = _telemetryTick++,
-                    FpsBaseline = baseSample,
-                    FpsOptimized = Math.Max(baseSample + 8, baseSample + optBoost),
-                    GpuTemp = _liveGpuTemp + rnd.Next(-2, 3),
-                    CpuTemp = _liveCpuTemp + rnd.Next(-2, 3)
-                });
-            }
         }
 
         private void StartLiveTelemetryTimer()
         {
             _liveTelemetryTimer?.Stop();
-            _liveTelemetryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+            _liveTelemetryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.0) };
             _liveTelemetryTimer.Tick += (_, _) =>
             {
-                if (!IsVisible || _activeSection != 0) return;
+                if (!IsVisible || _activeSection != 0 || _isPollingSensors) return;
+                _isPollingSensors = true;
 
-                var rnd = new Random();
-                int targetTemp = _activeBoostProfile.ThermalProtection99 ? 46 : _activeBoostProfile.PowerLimitPct > 108 ? 58 : 53;
-                _liveGpuTemp = Math.Clamp(_liveGpuTemp + rnd.Next(-1, 2) + Math.Sign(targetTemp - _liveGpuTemp), 39, 82);
-                _liveCpuTemp = Math.Clamp(_liveCpuTemp + rnd.Next(-1, 2), 38, 86);
-                int baseWatts = BoostLabProfileService.EstimateBaseWatts(_lastSpecs);
-                _liveWatts = Math.Clamp((int)Math.Round(baseWatts * (_activeBoostProfile.PowerLimitPct / 100.0)) + rnd.Next(-5, 6), 65, 340);
-
-                int baseFps = BoostLabProfileService.EstimateBaseFps(_lastSpecs) + rnd.Next(-14, 16);
-                int optDelta = Math.Max(10, (int)Math.Round(baseFps * 0.13) + (_activeBoostProfile.CoreOffsetMhz / 7));
-                _telemetryHistory.Add(new TelemetrySample
+                Task.Run(() =>
                 {
-                    Tick = _telemetryTick++,
-                    FpsBaseline = baseFps,
-                    FpsOptimized = Math.Max(baseFps + 6, baseFps + optDelta),
-                    GpuTemp = _liveGpuTemp,
-                    CpuTemp = _liveCpuTemp
-                });
-                while (_telemetryHistory.Count > 24)
-                    _telemetryHistory.RemoveAt(0);
+                    try
+                    {
+                        double? realCpu = HardwareDiagnosticService.ReadCpuTempQuick();
+                        var (nvTemp, nvWatts, nvClock) = TryReadNvidiaSmiTelemetry();
+                        int? cpuT = realCpu.HasValue ? (int)Math.Round(realCpu.Value) : null;
 
-                UpdateTelemetryTilesUi();
-                if (!_isVfTabActive) DrawFpsTempChartCanvas();
-                else UpdateChartHeaderStats();
+                        Dispatcher.Invoke(() =>
+                        {
+                            _liveCpuTemp = cpuT;
+                            _liveGpuTemp = nvTemp;
+                            _liveWatts = nvWatts;
+                            _liveCoreClockMhz = nvClock;
+
+                            if (cpuT.HasValue || nvTemp.HasValue)
+                            {
+                                _telemetryHistory.Add(new TelemetrySample
+                                {
+                                    Tick = _telemetryTick++,
+                                    FpsBaseline = 0,
+                                    FpsOptimized = 0,
+                                    GpuTemp = nvTemp ?? 0,
+                                    CpuTemp = cpuT ?? 0
+                                });
+                                while (_telemetryHistory.Count > 30)
+                                    _telemetryHistory.RemoveAt(0);
+                            }
+
+                            UpdateTelemetryTilesUi();
+                            if (!_isVfTabActive) DrawFpsTempChartCanvas();
+                            else UpdateChartHeaderStats();
+                        });
+                    }
+                    finally
+                    {
+                        _isPollingSensors = false;
+                    }
+                });
             };
             _liveTelemetryTimer.Start();
         }
@@ -2457,26 +3120,47 @@ namespace CS2CompReady
         {
             if (TxtTileGpuTemp == null) return;
 
-            TxtTileGpuTemp.Text = $"{_liveGpuTemp}°C";
-            TxtTileGpuTemp.Foreground = new SolidColorBrush(_liveGpuTemp >= 85
-                ? Color.FromRgb(0xF8, 0x71, 0x71)
-                : Color.FromRgb(0x10, 0xB9, 0x81));
-            TxtTileCpuTemp.Text = $"CPU {_liveCpuTemp}°C";
-            TxtTileTempStatus.Text = _liveCpuTemp < 80 ? "Статус: Оптимально · Безопасно" : "Повышенная нагрузка (проверьте охлаждение)";
+            if (_liveGpuTemp.HasValue)
+            {
+                TxtTileGpuTemp.Text = $"{_liveGpuTemp.Value}°C";
+                TxtTileGpuTemp.Foreground = new SolidColorBrush(_liveGpuTemp.Value >= 85
+                    ? Color.FromRgb(0xF8, 0x71, 0x71)
+                    : Color.FromRgb(0x10, 0xB9, 0x81));
+            }
+            else if (_liveCpuTemp.HasValue)
+            {
+                TxtTileGpuTemp.Text = $"{_liveCpuTemp.Value}°C";
+                TxtTileGpuTemp.Foreground = new SolidColorBrush(_liveCpuTemp.Value >= 88
+                    ? Color.FromRgb(0xF8, 0x71, 0x71)
+                    : Color.FromRgb(0x10, 0xB9, 0x81));
+            }
+            else
+            {
+                TxtTileGpuTemp.Text = "Нет датчика";
+                TxtTileGpuTemp.Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+            }
 
-            TxtTileWatts.Text = _liveWatts.ToString();
-            TxtTileTdpStatus.Text = _lastSpecs?.IsLaptop == true
-                ? (_lastSpecs.IsPluggedIn ? "AC Питание" : "От батареи")
-                : $"TDP {_activeBoostProfile.PowerLimitPct}%";
+            TxtTileCpuTemp.Text = _liveCpuTemp.HasValue ? $"CPU {_liveCpuTemp.Value}°C" : "CPU —";
+            TxtTileTempStatus.Text = _liveGpuTemp.HasValue
+                ? "Реальные датчики: nvidia-smi / ACPI"
+                : _liveCpuTemp.HasValue
+                    ? "Реальный датчик: ACPI ThermalZone"
+                    : "Установите LibreHardwareMonitor или NVIDIA драйвер";
+
+            TxtTileWatts.Text = _liveWatts.HasValue ? _liveWatts.Value.ToString() : "—";
+            TxtTileTdpStatus.Text = _liveWatts.HasValue
+                ? "nvidia-smi"
+                : (_lastSpecs?.IsLaptop == true
+                    ? (_lastSpecs.IsPluggedIn ? "AC Питание" : "От батареи")
+                    : "Нет сенсора");
             TxtTileDeviceSub.Text = _lastSpecs != null
                 ? $"{(_lastSpecs.IsLaptop ? "Ноутбук" : "ПК")} · {_lastSpecs.ActivePowerSchemeName}"
                 : "Определение схемы питания...";
 
-            int peakClock = _activeBoostProfile.VfCurve.Count > 4
-                ? _activeBoostProfile.VfCurve[Math.Clamp(_selectedVfPointIdx, 0, _activeBoostProfile.VfCurve.Count - 1)].Mhz
-                : 2745;
-            TxtTileCoreClock.Text = peakClock.ToString();
-            TxtTileClockNote.Text = $"V/F Lock · {_activeBoostProfile.Name}";
+            TxtTileCoreClock.Text = _liveCoreClockMhz.HasValue ? _liveCoreClockMhz.Value.ToString() : "—";
+            TxtTileClockNote.Text = _liveCoreClockMhz.HasValue
+                ? "Реальная частота (nvidia-smi)"
+                : "Нет сенсора частоты GPU";
 
             double freeRam = _lastSpecs?.RamFreeGb ?? 0;
             TxtTileFreeRam.Text = freeRam > 0 ? $"{freeRam:F1}" : "--.-";
@@ -2489,18 +3173,22 @@ namespace CS2CompReady
 
         private void UpdateChartHeaderStats()
         {
-            if (TxtChartFpsGainBadge == null || _telemetryHistory.Count == 0) return;
+            if (TxtChartFpsGainBadge == null) return;
 
-            int avgOpt = (int)Math.Round(_telemetryHistory.Average(s => s.FpsOptimized));
-            int avgBase = (int)Math.Round(_telemetryHistory.Average(s => s.FpsBaseline));
-            int delta = Math.Max(0, avgOpt - avgBase);
-            int pct = avgBase > 0 ? (int)Math.Round((double)delta / avgBase * 100.0) : 0;
-            TxtChartFpsGainBadge.Text = $"📈 Прирост в CS2: +{delta} FPS (+{pct}%)";
+            if (_telemetryHistory.Count == 0)
+            {
+                TxtChartFpsGainBadge.Text = "Только реальные датчики (без симуляции)";
+                TxtLegendAvgFps.Text = "● CPU Temp: —";
+                TxtLegendBaseFps.Text = "● FPS: нужен замер в игре";
+                TxtLegendGpuTemp.Text = "● GPU Temp: —";
+                return;
+            }
 
             var latest = _telemetryHistory[^1];
-            TxtLegendAvgFps.Text = $"● Средний FPS: {(_fpsBoostPreviewActive ? latest.FpsOptimized : latest.FpsBaseline)}";
-            TxtLegendBaseFps.Text = $"● Стоковый FPS: {latest.FpsBaseline}";
-            TxtLegendGpuTemp.Text = $"● GPU Temp: {latest.GpuTemp}°C";
+            TxtChartFpsGainBadge.Text = $"Реальных точек телеметрии: {_telemetryHistory.Count}";
+            TxtLegendAvgFps.Text = latest.CpuTemp > 0 ? $"● CPU Temp: {latest.CpuTemp}°C" : "● CPU Temp: —";
+            TxtLegendBaseFps.Text = "● FPS: нужен оверлей в CS2";
+            TxtLegendGpuTemp.Text = latest.GpuTemp > 0 ? $"● GPU Temp: {latest.GpuTemp}°C" : "● GPU Temp: —";
         }
 
         private void BtnTabVfCurve_Click(object sender, RoutedEventArgs e)
@@ -2635,7 +3323,7 @@ namespace CS2CompReady
             _vfAppliedToSystem = true;
             SyncVfControlsFromProfile();
             UpdateTelemetryTilesUi();
-            AppendLog($"[BoostLab V/F] Кривая V/F и TDP ({_activeBoostProfile.PowerLimitPct}%) сохранены в профиль «{_activeBoostProfile.Name}» и применены к схеме питания Windows.");
+            AppendLog($"[Профиль] Сохранён пресет «{_activeBoostProfile.Name}» (применены только схема питания Windows и GpuPreference=2; напряжения и частоты железа не изменяются).");
         }
 
         private void VfCurveCanvas_SizeChanged(object sender, SizeChangedEventArgs e) => DrawVfCurveCanvas();
@@ -2779,22 +3467,38 @@ namespace CS2CompReady
             if (FpsTempChartCanvas == null) return;
             double w = FpsTempChartCanvas.ActualWidth;
             double h = FpsTempChartCanvas.ActualHeight;
-            if (w < 80 || h < 60 || _telemetryHistory.Count < 2) return;
+            if (w < 80 || h < 60) return;
 
             FpsTempChartCanvas.Children.Clear();
+
+            if (_telemetryHistory.Count < 2)
+            {
+                var info = new TextBlock
+                {
+                    Text = "График строится только по реальным датчикам (ACPI ThermalZone / nvidia-smi).\nИскусственные кривые и генератор случайных чисел отключены — подождите 6 секунд или нажмите «Обновить датчики».",
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center,
+                    Width = Math.Max(120, w - 40)
+                };
+                Canvas.SetLeft(info, 20);
+                Canvas.SetTop(info, Math.Max(20, (h - 44) / 2.0));
+                FpsTempChartCanvas.Children.Add(info);
+                return;
+            }
 
             const double padL = 42, padR = 16, padT = 14, padB = 20;
             double plotW = Math.Max(40, w - padL - padR);
             double plotH = Math.Max(40, h - padT - padB);
-            const double minFps = 80;
-            double maxFps = Math.Max(450, _telemetryHistory.Max(s => Math.Max(s.FpsOptimized, s.FpsBaseline)) + 40);
+            const double minTemp = 25;
+            const double maxTemp = 100;
 
             var gridBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
             var labelBrush = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
-            foreach (int fpsMark in new[] { 150, 250, 350, 450 })
+            foreach (int tMark in new[] { 40, 60, 80, 95 })
             {
-                if (fpsMark > maxFps) continue;
-                double y = padT + (1.0 - (fpsMark - minFps) / (maxFps - minFps)) * plotH;
+                double y = padT + (1.0 - (tMark - minTemp) / (maxTemp - minTemp)) * plotH;
                 FpsTempChartCanvas.Children.Add(new Line
                 {
                     X1 = padL, Y1 = y, X2 = w - padR, Y2 = y,
@@ -2802,68 +3506,51 @@ namespace CS2CompReady
                     StrokeThickness = 1,
                     StrokeDashArray = new DoubleCollection { 4, 4 }
                 });
-                var lbl = new TextBlock { Text = fpsMark.ToString(), Foreground = labelBrush, FontSize = 10 };
+                var lbl = new TextBlock { Text = $"{tMark}°C", Foreground = labelBrush, FontSize = 10 };
                 Canvas.SetLeft(lbl, 4);
                 Canvas.SetTop(lbl, y - 7);
                 FpsTempChartCanvas.Children.Add(lbl);
             }
 
-            var activePts = new PointCollection();
-            var areaPts = new PointCollection();
-            var basePts = new PointCollection();
-            var tempPts = new PointCollection();
+            var cpuPts = new PointCollection();
+            var gpuPts = new PointCollection();
 
             for (int i = 0; i < _telemetryHistory.Count; i++)
             {
                 var s = _telemetryHistory[i];
                 double x = padL + ((double)i / (_telemetryHistory.Count - 1)) * plotW;
-                double activeVal = Math.Clamp(_fpsBoostPreviewActive ? s.FpsOptimized : s.FpsBaseline, minFps, maxFps);
-                double baseVal = Math.Clamp(s.FpsBaseline, minFps, maxFps);
-                double yActive = padT + (1.0 - (activeVal - minFps) / (maxFps - minFps)) * plotH;
-                double yBase = padT + (1.0 - (baseVal - minFps) / (maxFps - minFps)) * plotH;
-                double yTemp = padT + (1.0 - Math.Clamp(s.GpuTemp, 30, 95) / 100.0) * plotH;
-
-                var pAct = new Point(x, yActive);
-                activePts.Add(pAct);
-                areaPts.Add(pAct);
-                basePts.Add(new Point(x, yBase));
-                tempPts.Add(new Point(x, yTemp));
+                if (s.CpuTemp > 0)
+                {
+                    double yCpu = padT + (1.0 - (Math.Clamp(s.CpuTemp, minTemp, maxTemp) - minTemp) / (maxTemp - minTemp)) * plotH;
+                    cpuPts.Add(new Point(x, yCpu));
+                }
+                if (s.GpuTemp > 0)
+                {
+                    double yGpu = padT + (1.0 - (Math.Clamp(s.GpuTemp, minTemp, maxTemp) - minTemp) / (maxTemp - minTemp)) * plotH;
+                    gpuPts.Add(new Point(x, yGpu));
+                }
             }
 
-            if (areaPts.Count > 1)
+            if (gpuPts.Count >= 2)
             {
-                areaPts.Add(new Point(padL + plotW, padT + plotH));
-                areaPts.Add(new Point(padL, padT + plotH));
-                FpsTempChartCanvas.Children.Add(new Polygon
+                FpsTempChartCanvas.Children.Add(new Polyline
                 {
-                    Points = areaPts,
-                    Fill = new LinearGradientBrush(
-                        Color.FromArgb(90, 16, 185, 129),
-                        Color.FromArgb(6, 16, 185, 129),
-                        90)
+                    Points = gpuPts,
+                    Stroke = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6)),
+                    StrokeThickness = 2.4,
+                    StrokeLineJoin = PenLineJoin.Round
                 });
             }
-
-            FpsTempChartCanvas.Children.Add(new Polyline
+            if (cpuPts.Count >= 2)
             {
-                Points = basePts,
-                Stroke = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B)),
-                StrokeThickness = 1.5,
-                StrokeDashArray = new DoubleCollection { 4, 4 }
-            });
-            FpsTempChartCanvas.Children.Add(new Polyline
-            {
-                Points = tempPts,
-                Stroke = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)),
-                StrokeThickness = 2.0
-            });
-            FpsTempChartCanvas.Children.Add(new Polyline
-            {
-                Points = activePts,
-                Stroke = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)),
-                StrokeThickness = 2.5,
-                StrokeLineJoin = PenLineJoin.Round
-            });
+                FpsTempChartCanvas.Children.Add(new Polyline
+                {
+                    Points = cpuPts,
+                    Stroke = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)),
+                    StrokeThickness = 2.4,
+                    StrokeLineJoin = PenLineJoin.Round
+                });
+            }
         }
 
         private void BtnMinimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -2905,7 +3592,7 @@ namespace CS2CompReady
             }
 
             double contentWidth = Math.Max(460.0, winWidth - sidebarWidth - 64.0);
-            double cardWidth = Math.Max(220.0, (contentWidth - 12.0) / 2.0);
+            double cardWidth = Math.Max(190.0, (contentWidth - 24.0) / 3.0);
             bool compactLayout = contentWidth < 860.0;
 
             if (TelemetryTilesGrid != null)

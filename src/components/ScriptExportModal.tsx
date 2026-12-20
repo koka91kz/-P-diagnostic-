@@ -6,6 +6,7 @@ import {
   RESTORE_REG_CONTENT,
   REVERT_POWERSHELL_SCRIPT,
 } from '../data/optimizationScript';
+import { copyToClipboard } from '../utils/clipboard';
 
 interface ScriptExportModalProps {
   isOpen: boolean;
@@ -70,7 +71,7 @@ export const ScriptExportModal: React.FC<ScriptExportModalProps> = ({ isOpen, on
   };
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(current.content);
+    void copyToClipboard(current.content);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

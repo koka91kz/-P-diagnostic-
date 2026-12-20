@@ -1,5 +1,6 @@
 import React from 'react';
 import { X, Copy, Check, Terminal, ShieldAlert } from 'lucide-react';
+import { copyToClipboard } from '../utils/clipboard';
 
 interface ExecutionConsoleModalProps {
   isOpen: boolean;
@@ -17,7 +18,7 @@ export const ExecutionConsoleModal: React.FC<ExecutionConsoleModalProps> = ({
   if (!isOpen) return null;
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(logs.join('\n'));
+    void copyToClipboard(logs.join('\n'));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

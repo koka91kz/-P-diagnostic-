@@ -167,6 +167,64 @@ if (outOfSync > 0) {
   ok(`All ${entries.length} embedded project files match disk sources.`);
 }
 
+// 6. Verify no synthetic Math.sin / Math.cos telemetry loop remains in src/App.tsx
+const appTsx = fs.readFileSync(path.join(rootDir, 'src/App.tsx'), 'utf8');
+if (/Math\.(?:sin|cos)\s*\(/.test(appTsx)) {
+  fail('src/App.tsx contains synthetic Math.sin/Math.cos calls (fake telemetry regression).');
+} else {
+  ok('src/App.tsx contains zero synthetic Math.sin/Math.cos telemetry loops.');
+}
+
+// 6b. Verify MainWindow.xaml.cs and BoostLabProfileService.cs contain zero synthetic Random / EstimateBase* telemetry
+const mainCsForHonesty = fs.readFileSync(path.join(rootDir, 'MainWindow.xaml.cs'), 'utf8');
+const boostProfileCs = fs.readFileSync(path.join(rootDir, 'Services/BoostLabProfileService.cs'), 'utf8');
+if (
+  /new Random\s*\(/.test(mainCsForHonesty) ||
+  /EstimateBase(?:Fps|Watts)\s*\(/.test(mainCsForHonesty) ||
+  /EstimateBase(?:Fps|Watts)\s*\(/.test(boostProfileCs)
+) {
+  fail('Detected synthetic Random or EstimateBase* telemetry helper.');
+} else {
+  ok('Zero synthetic Random/EstimateBase* telemetry in MainWindow.xaml.cs and BoostLabProfileService.cs.');
+}
+
+// 7. Verify MainWindow.xaml event handlers exist in MainWindow.xaml.cs and key x:Name controls exist in MainWindow.xaml
+const mainXaml = fs.readFileSync(path.join(rootDir, 'MainWindow.xaml'), 'utf8');
+const mainCs = fs.readFileSync(path.join(rootDir, 'MainWindow.xaml.cs'), 'utf8');
+const eventAttrRegex = /\b(?:Click|Checked|Unchecked|TextChanged|MouseLeftButtonDown|KeyDown|SelectionChanged)="([A-Za-z0-9_]+)"/g;
+const missingHandlers = new Set();
+let m;
+while ((m = eventAttrRegex.exec(mainXaml)) !== null) {
+  const handler = m[1];
+  if (!new RegExp(`\\b${handler}\\s*\\(`).test(mainCs)) {
+    missingHandlers.add(handler);
+  }
+}
+if (missingHandlers.size > 0) {
+  fail(`MainWindow.xaml references missing handler(s) in MainWindow.xaml.cs: ${[...missingHandlers].join(', ')}`);
+} else {
+  ok('All MainWindow.xaml event handlers exist in MainWindow.xaml.cs.');
+}
+
+const requiredXNames = [
+  'BtnBoostAllInOne',
+  'BtnRunBufferbloatTest',
+  'TxtBufferbloatSummary',
+  'CmbMtrRegion',
+  'BtnRunMtrRoute',
+  'TxtMtrVerdict',
+  'TxtMtrHopsSummary',
+  'BtnClearChangeLedger',
+  'TxtChangeLedgerSummary',
+  'ChkPinCs2PCores',
+];
+const missingXNames = requiredXNames.filter((n) => !mainXaml.includes(`x:Name="${n}"`));
+if (missingXNames.length > 0) {
+  fail(`Missing required x:Name control(s) in MainWindow.xaml: ${missingXNames.join(', ')}`);
+} else {
+  ok(`All ${requiredXNames.length} key x:Name controls verified in MainWindow.xaml.`);
+}
+
 if (failures > 0) {
   process.exit(1);
 }

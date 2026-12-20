@@ -3,7 +3,6 @@ import { BoundPcDevice, GoogleUserAccount } from '../types/boostlab';
 import { GoogleLogoSvg } from './GoogleAuthModal';
 import {
   LayoutDashboard,
-  Gamepad2,
   Target,
   Globe,
   Zap,
@@ -58,8 +57,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const selectedPc = boundPcs.find((p) => p.id === selectedPcId) || boundPcs[0];
 
-  // Semantic colors strictly match the 4 workspace Hub cards & modules
-  const navItems: {
+  // 3 clear pillars + Overview (no clutter)
+  const mainNavItems: {
     key: SidebarNavKey;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
@@ -70,12 +69,47 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }[] = [
     {
       key: 'overview',
-      label: 'Обзор BoostLab',
+      label: 'Обзор (Всё в 1 клик)',
       icon: LayoutDashboard,
       idleClass: 'bg-[#0F1A30]/90 text-blue-200 border-[#1D4ED8]/50 hover:border-blue-400/70',
       activeClass: 'bg-[#1E40AF] text-white border-[#60A5FA] shadow-md shadow-blue-950/60',
       iconIdleClass: 'text-[#60A5FA]',
     },
+    {
+      key: 'pc',
+      label: '⚡ 1. Буст ПК',
+      icon: Zap,
+      idleClass: 'bg-[#19122D]/90 text-violet-200 border-[#6D28D9]/55 hover:border-violet-400/75',
+      activeClass: 'bg-[#5B21B6] text-white border-[#A78BFA] shadow-md shadow-violet-950/60',
+      iconIdleClass: 'text-[#C4B5FD]',
+    },
+    {
+      key: 'game_cs2',
+      label: '🎯 2. Буст CS2',
+      icon: Target,
+      idleClass: 'bg-[#220F14]/90 text-rose-200 border-[#B91C1C]/55 hover:border-rose-400/75',
+      activeClass: 'bg-[#7F1D1D] text-white border-[#F87171] shadow-md shadow-rose-950/60',
+      iconIdleClass: 'text-[#F87171]',
+    },
+    {
+      key: 'network',
+      label: '🌐 3. Буст Сети',
+      icon: Globe,
+      idleClass: 'bg-[#0A1E26]/90 text-cyan-200 border-[#0E7490]/55 hover:border-cyan-400/75',
+      activeClass: 'bg-[#155E75] text-white border-[#22D3EE] shadow-md shadow-cyan-950/60',
+      iconIdleClass: 'text-[#22D3EE]',
+    },
+  ];
+
+  const extraNavItems: {
+    key: SidebarNavKey;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: string;
+    idleClass: string;
+    activeClass: string;
+    iconIdleClass: string;
+  }[] = [
     {
       key: 'roadmap',
       label: 'Шаги перед матчем',
@@ -86,45 +120,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
       iconIdleClass: 'text-[#34D399]',
     },
     {
-      key: 'game_cs2',
-      label: '🎮 Игры и CS2 Hub',
-      icon: Gamepad2,
-      badge: 'PRO',
-      idleClass: 'bg-[#220F14]/90 text-rose-200 border-[#B91C1C]/55 hover:border-rose-400/75',
-      activeClass: 'bg-[#7F1D1D] text-white border-[#F87171] shadow-md shadow-rose-950/60',
-      iconIdleClass: 'text-[#F87171]',
-    },
-    {
-      key: 'network',
-      label: '3. Буст сети и пинга',
-      icon: Globe,
-      idleClass: 'bg-[#0A1E26]/90 text-cyan-200 border-[#0E7490]/55 hover:border-cyan-400/75',
-      activeClass: 'bg-[#155E75] text-white border-[#22D3EE] shadow-md shadow-cyan-950/60',
-      iconIdleClass: 'text-[#22D3EE]',
-    },
-    {
-      key: 'pc',
-      label: '4. Оптимизация ПК',
-      icon: Zap,
-      idleClass: 'bg-[#19122D]/90 text-violet-200 border-[#6D28D9]/55 hover:border-violet-400/75',
-      activeClass: 'bg-[#5B21B6] text-white border-[#A78BFA] shadow-md shadow-violet-950/60',
-      iconIdleClass: 'text-[#C4B5FD]',
-    },
-    {
-      key: 'code',
-      label: 'Сборка .EXE (.NET 8)',
-      icon: Code2,
-      idleClass: 'bg-[#0B2422]/85 text-teal-200 border-[#0F766E]/55 hover:border-teal-400/75',
-      activeClass: 'bg-[#0F766E] text-white border-[#5EEAD4] shadow-md shadow-teal-950/60',
-      iconIdleClass: 'text-[#5EEAD4]',
-    },
-    {
       key: 'scripts',
-      label: 'Скачать для ПК',
+      label: 'Скачать .EXE для ПК',
       icon: Download,
       idleClass: 'bg-[#0D241C]/85 text-emerald-200 border-[#059669]/55 hover:border-emerald-400/75',
       activeClass: 'bg-[#047857] text-white border-[#34D399] shadow-md shadow-emerald-950/60',
       iconIdleClass: 'text-[#34D399]',
+    },
+    {
+      key: 'code',
+      label: 'Код .EXE (.NET 8)',
+      icon: Code2,
+      idleClass: 'bg-[#0B2422]/85 text-teal-200 border-[#0F766E]/55 hover:border-teal-400/75',
+      activeClass: 'bg-[#0F766E] text-white border-[#5EEAD4] shadow-md shadow-teal-950/60',
+      iconIdleClass: 'text-[#5EEAD4]',
     },
   ];
 
@@ -260,9 +269,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Vertical Navigation — Semantic Colors Matching Cards */}
-        <nav className="space-y-1.5" aria-label="Разделы BoostLab">
-          {navItems.map((item) => {
+        {/* Vertical Navigation — Overview + 3 Core Pillars */}
+        <nav className="space-y-1.5" aria-label="Основные разделы BoostLab">
+          {mainNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeNav === item.key;
             return (
@@ -282,21 +291,57 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   />
                   <span>{item.label}</span>
                 </span>
-                {item.badge && (
-                  <span
-                    className={`text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                      isActive
-                        ? 'bg-white/25 text-white'
-                        : 'bg-[#10B981]/20 text-[#34D399]'
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
-                )}
               </button>
             );
           })}
         </nav>
+
+        {/* Secondary Tools Collapsed by Default */}
+        <details
+          open={activeNav === 'roadmap' || activeNav === 'scripts' || activeNav === 'code'}
+          className="rounded-xl bg-[#0B0F19]/65 border border-white/10 p-2"
+        >
+          <summary className="px-1.5 py-1 text-[11px] font-semibold text-slate-400 hover:text-slate-200 cursor-pointer select-none flex items-center justify-between">
+            <span>Дополнительно (.EXE, шаги)</span>
+            <ChevronDown className="w-3.5 h-3.5" />
+          </summary>
+          <div className="space-y-1.5 pt-2">
+            {extraNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeNav === item.key;
+              return (
+                <button
+                  key={item.key}
+                  onClick={() => handleNavClick(item.key)}
+                  data-htip={`nav_${item.key}`}
+                  className={`w-full px-2.5 py-2 rounded-lg text-[11.5px] font-semibold flex items-center justify-between gap-2 transition-all cursor-pointer border ${
+                    isActive ? item.activeClass : item.idleClass
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0 text-left">
+                    <Icon
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        isActive ? 'text-white' : item.iconIdleClass
+                      }`}
+                    />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.badge && (
+                    <span
+                      className={`text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                        isActive
+                          ? 'bg-white/25 text-white'
+                          : 'bg-[#10B981]/20 text-[#34D399]'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </details>
       </div>
 
       {/* Bottom Pinned Settings Button */}

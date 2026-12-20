@@ -8,6 +8,7 @@ import {
   AIChatMessage,
   AIRecommendation,
 } from '../types';
+import { copyToClipboard } from '../utils/clipboard';
 import {
   X,
   Bot,
@@ -448,7 +449,7 @@ export const AIAnalyzerModal: React.FC<AIAnalyzerModalProps> = ({
                         Параметры запуска CS2 в Steam
                       </span>
                       <button
-                        onClick={() => navigator.clipboard.writeText(analysis.cs2RecommendedLaunchArgs)}
+                        onClick={() => void copyToClipboard(analysis.cs2RecommendedLaunchArgs)}
                         className="text-[10px] text-amber-400 hover:underline cursor-pointer"
                       >
                         Копировать

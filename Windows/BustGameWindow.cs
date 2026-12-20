@@ -309,7 +309,7 @@ namespace CS2CompReady.Windows
             _chkHighGpu = MakeCheck("Дискретная видеокарта — Высокая производительность (GpuPreference=2)", true);
             _chkHighCpu = MakeCheck("Высокий приоритет CPU (IFEO PerfOptions — автоматически пропускается для CS2 ради VAC/старта)", true);
             _chkDisableFso = MakeCheck("Отключить оптимизацию во весь экран (для CS2 безопасно очищается во избежание чёрного экрана)", true);
-            _chkQosNetwork = MakeCheck("Игровой сетевой приоритет QoS DSCP 46 (меньше лагов и потерь пакетов)", true);
+            _chkQosNetwork = MakeCheck("Игровой сетевой приоритет QoS DSCP 46 (выкл. по умолчанию — может вызывать пинг 1000 мс в CS2 Premier)", false);
             _chkCs2Autoexec = MakeCheck("[Только CS2, опционально] Создать оптимальный autoexec.cfg в найденной папке игры", false);
 
             checksPanel.Children.Add(_chkHighGpu);

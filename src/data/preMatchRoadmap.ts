@@ -174,9 +174,9 @@ export const PRE_MATCH_STEPS: PreMatchStepDefinition[] = [
     id: 'network_tweaks_after',
     phase: 'Этап 3 · Сеть и пинг',
     priorityLabel: 'Обязательно',
-    title: 'Применить сетевые твики (TCPNoDelay, QoS DSCP 46, сон NIC Off)',
+    title: 'Применить сетевые твики (TCPNoDelay, сон NIC Off, защита Premier SDR)',
     whyNeeded:
-      'Убирает склейку пакетов алгоритма Нейгла и не даёт сетевой карте засыпать, улучшая sub-tick регистрацию.',
+      'Убирает склейку пакетов алгоритма Нейгла, не даёт сетевой карте засыпать и удаляет конфликтный DSCP 46 от скачков пинга 1000 мс в Premier.',
     whatToDo:
       'Нажмите «Применить сеть + замер ПОСЛЕ» — изменения обратимы и не ломают сеть.',
     actionButtonText: 'Применить сеть и замер ПОСЛЕ',

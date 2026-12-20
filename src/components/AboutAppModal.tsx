@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, BookOpen, Copy, Check } from 'lucide-react';
+import { copyToClipboard } from '../utils/clipboard';
 
 interface AboutAppModalProps {
   isOpen: boolean;
@@ -134,7 +135,7 @@ export const AboutAppModal: React.FC<AboutAppModalProps> = ({ isOpen, onClose })
       ]),
     ].join('\n');
 
-    navigator.clipboard.writeText(plain);
+    void copyToClipboard(plain);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

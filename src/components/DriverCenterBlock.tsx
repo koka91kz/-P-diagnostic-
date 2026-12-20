@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { DriverCenterState, HardwareSpecs } from '../types';
 import { buildWingetUpgradeCheckPowerShell } from '../data/optimizationScript';
+import { copyToClipboard } from '../utils/clipboard';
 
 function getDeviceIcon(name: string) {
   const n = name.toLowerCase();
@@ -72,7 +73,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
   const usbPeripherals = specs.detectedUsbPeripherals || [];
 
   const handleCopyWinget = () => {
-    navigator.clipboard.writeText(buildWingetUpgradeCheckPowerShell());
+    void copyToClipboard(buildWingetUpgradeCheckPowerShell());
     setCopiedWinget(true);
     onLog?.('[Центр девайсов] Скопирована команда поиска обновлений ПО: winget upgrade --include-unknown');
     setTimeout(() => setCopiedWinget(false), 1800);
@@ -330,7 +331,7 @@ export const DriverCenterBlock: React.FC<DriverCenterBlockProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText(buildBatchCommand());
+                      void copyToClipboard(buildBatchCommand());
                       onLog?.('[Центр девайсов] Команда пакетной установки winget подтверждена и скопирована в буфер обмена.');
                       setConfirmBatchOpen(false);
                     }}

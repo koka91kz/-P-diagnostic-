@@ -219,10 +219,10 @@ export const PresentMonAnalyzerCard: React.FC<PresentMonAnalyzerCardProps> = ({ 
         <div>
           <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
             <BarChart3 className="w-4.5 h-4.5 text-cyan-400" />
-            <span>Реальный замер FPS и Frametime «До / После» (Intel PresentMon CSV)</span>
+            <span>Реальный замер FPS и Frametime «До / После» (PresentMon / CapFrameX CSV)</span>
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            Загрузите два реальных CSV-лога из Intel PresentMon (до оптимизации и после) — без придуманных процентов, только факты по каждому кадру.
+            Загрузите два реальных CSV-лога из Intel PresentMon или CapFrameX (до оптимизации и после) — без придуманных процентов, только факты по каждому кадру (вкл. 1% и 0.1% Low).
           </p>
         </div>
         {(beforeData || afterData) && (
@@ -248,7 +248,7 @@ export const PresentMonAnalyzerCard: React.FC<PresentMonAnalyzerCardProps> = ({ 
             <p className="text-xs text-slate-400 truncate mt-0.5">
               {beforeData
                 ? `${beforeData.fileName} · ${beforeData.frameCount} кадров`
-                : 'CSV-файл из Intel PresentMon до изменений'}
+                : 'CSV из Intel PresentMon или CapFrameX до изменений'}
             </p>
           </div>
           <button

@@ -4,6 +4,7 @@ import { CSHARP_PROJECT_FILES } from '../data/csharpProjectFiles';
 import { BUILD_EXE_BAT_SCRIPT, OPTIMIZE_POWERSHELL_SCRIPT, DIAGNOSE_POWERSHELL_SCRIPT } from '../data/optimizationScript';
 import { FileCode, Folder, Copy, Check, Download, PackageCheck, Shield } from 'lucide-react';
 import JSZip from 'jszip';
+import { copyToClipboard } from '../utils/clipboard';
 
 export const CSharpCodeExplorer: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<CSharpSourceFile>(CSHARP_PROJECT_FILES[0]);
@@ -14,13 +15,13 @@ export const CSharpCodeExplorer: React.FC = () => {
   const buildCommand = `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=false -o ./publish`;
 
   const handleCopyFile = () => {
-    navigator.clipboard.writeText(selectedFile.code);
+    void copyToClipboard(selectedFile.code);
     setCopiedFile(true);
     setTimeout(() => setCopiedFile(false), 2000);
   };
 
   const handleCopyBuildCmd = () => {
-    navigator.clipboard.writeText(buildCommand);
+    void copyToClipboard(buildCommand);
     setCopiedBuildCmd(true);
     setTimeout(() => setCopiedBuildCmd(false), 2000);
   };

@@ -127,3 +127,115 @@ export async function runLiveJitterTest(
         : undefined,
   };
 }
+
+export async function runBufferbloatAndRelayTest(): Promise<import('../types').BufferbloatTestResult> {
+  // 1. Real Valve SDR PoP relay probe via backend
+  let relays: import('../types').ValveRelayPingItem[] = [];
+  let recommendedMaxPing = 65;
+  try {
+    const relayResp = await fetch(`/api/network/valve-relays?t=${Date.now()}`, { cache: 'no-store' });
+    if (relayResp.ok) {
+      const data = await relayResp.json();
+      if (Array.isArray(data.relays)) relays = data.relays;
+      if (typeof data.recommendedMaxPing === 'number') recommendedMaxPing = data.recommendedMaxPing;
+    }
+  } catch {
+    // offline or blocked
+  }
+
+  // 2. Idle RTT series (5 probes)
+  const measureSeries = async (count: number) => {
+    const times: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const t0 = performance.now();
+      try {
+        const resp = await fetch(`/api/ping?bb=${i}_${Date.now()}`, { cache: 'no-store' });
+        if (resp.ok) {
+          times.push(performance.now() - t0);
+        }
+      } catch {
+        // ignore failed probe
+      }
+      await new Promise((r) => setTimeout(r, 90));
+    }
+    return times;
+  };
+
+  const idleTimes = await measureSeries(5);
+  const idlePingMs = idleTimes.length > 0
+    ? Number((idleTimes.reduce((a, b) => a + b, 0) / idleTimes.length).toFixed(1))
+    : 0;
+
+  // 3. Loaded RTT series during concurrent download-probe stream
+  const loadController = new AbortController();
+  const loadPromise = fetch(`/api/network/download-probe?t=${Date.now()}`, {
+    cache: 'no-store',
+    signal: loadController.signal,
+  })
+    .then(async (r) => {
+      if (!r.body) return;
+      const reader = r.body.getReader();
+      while (true) {
+        const { done } = await reader.read();
+        if (done) break;
+      }
+    })
+    .catch(() => {
+      // aborted intentionally
+    });
+
+  await new Promise((r) => setTimeout(r, 120));
+  const loadedTimes = await measureSeries(6);
+  loadController.abort();
+  await loadPromise.catch(() => {});
+
+  const loadedPingMs = loadedTimes.length > 0
+    ? Number((loadedTimes.reduce((a, b) => a + b, 0) / loadedTimes.length).toFixed(1))
+    : idlePingMs;
+  const deltaMs = Number(Math.max(0, loadedPingMs - idlePingMs).toFixed(1));
+
+  let grade: import('../types').BufferbloatTestResult['grade'] = 'N/A';
+  let summary = 'Не удалось измерить задержку.';
+  if (idlePingMs > 0) {
+    if (deltaMs < 5) {
+      grade = 'A+';
+      summary = `Отлично (+${deltaMs} мс под нагрузкой): нулевой Bufferbloat, канал держит стабильный фрейм/пакеты.`;
+    } else if (deltaMs < 15) {
+      grade = 'A';
+      summary = `Хорошо (+${deltaMs} мс под нагрузкой): слабая просадка при потоке, комфортно для Premier/FACEIT.`;
+    } else if (deltaMs < 45) {
+      grade = 'B';
+      summary = `Умеренный Bufferbloat (+${deltaMs} мс): закрывайте торренты/браузеры перед игрой или включите SQM/QoS на роутере.`;
+    } else {
+      grade = 'C';
+      summary = `Сильный Bufferbloat (+${deltaMs} мс под нагрузкой): фоновый трафик вызывает скачки пинга — включайте Anti-Lag Guard.`;
+    }
+  }
+
+  return {
+    idlePingMs,
+    loadedPingMs,
+    deltaMs,
+    grade,
+    summary,
+    recommendedMaxPing,
+    relays,
+    testedAt: Date.now(),
+  };
+}
+
+export async function runMtrToValveRelay(
+  regionKey: string
+): Promise<import('../types').MtrRouteReport> {
+  const safeRegion = ['stockholm', 'frankfurt', 'vienna', 'helsinki', 'warsaw'].includes(regionKey)
+    ? regionKey
+    : 'frankfurt';
+
+  const resp = await fetch(`/api/network/mtr?region=${encodeURIComponent(safeRegion)}`, {
+    cache: 'no-store',
+  });
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status}`);
+  }
+  return (await resp.json()) as import('../types').MtrRouteReport;
+}

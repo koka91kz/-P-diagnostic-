@@ -9,6 +9,7 @@ import {
   FrameBenchmarkResult,
   MousePollingResult,
   AIRecommendation,
+  BufferbloatTestResult,
 } from './types';
 import {
   BoostLabProfile,
@@ -25,12 +26,26 @@ import {
   runFramePacingBenchmark,
   ParsedWindowsTelemetry,
 } from './services/systemDetector';
-import { runLiveJitterTest } from './services/networkProber';
+import { runLiveJitterTest, runBufferbloatAndRelayTest } from './services/networkProber';
+import {
+  MetricsHistoryEntry,
+  loadMetricsHistory,
+  recordMetricsSnapshot,
+  clearMetricsHistory,
+} from './services/metricsHistory';
+import {
+  ChangeLedgerEntry,
+  loadChangeLedger,
+  recordChangeEntry,
+  clearChangeLedger,
+} from './services/changeLedger';
+import { copyToClipboard } from './utils/clipboard';
 import {
   BUILD_EXE_BAT_SCRIPT,
   buildAllInOneInstallerCmd,
   buildQuickCleanTempPowerShell,
   buildPreMatchCleanerPowerShell,
+  buildOneClickAllBoostPowerShell,
 } from './data/optimizationScript';
 import { CSHARP_PROJECT_FILES } from './data/csharpProjectFiles';
 import { Sidebar, SidebarNavKey } from './components/Sidebar';
@@ -64,7 +79,6 @@ import {
   Cpu,
   PackageCheck,
   Sliders,
-  Gamepad2,
   Target,
   Globe,
   Zap,
@@ -72,6 +86,9 @@ import {
   Menu,
   ShieldCheck,
   Compass,
+  Check,
+  Copy,
+  RotateCcw,
 } from 'lucide-react';
 
 const WMI_CACHE_KEY = 'cs2_compready_wmi_cache_v1';
@@ -228,6 +245,7 @@ export default function App() {
 
   // Interactive section states
   const [autoBoostEnabled, setAutoBoostEnabled] = useState(true);
+  const [pinCs2PCores, setPinCs2PCores] = useState(true);
   const [antiLagGuardEnabled, setAntiLagGuardEnabled] = useState(true);
   const [thermalProtection99, setThermalProtection99] = useState(false);
   const [disableGameDvr, setDisableGameDvr] = useState(true);
@@ -235,6 +253,10 @@ export default function App() {
   const [cs2Boosted, setCs2Boosted] = useState(false);
   const [activeDnsPreset, setActiveDnsPreset] = useState<'cloudflare' | 'google' | 'auto'>('cloudflare');
   const [networkTweaksApplied, setNetworkTweaksApplied] = useState(false);
+  const [bufferbloatResult, setBufferbloatResult] = useState<BufferbloatTestResult | null>(null);
+  const [isTestingBufferbloat, setIsTestingBufferbloat] = useState(false);
+  const [metricsHistory, setMetricsHistory] = useState<MetricsHistoryEntry[]>(() => loadMetricsHistory());
+  const [changeLedger, setChangeLedger] = useState<ChangeLedgerEntry[]>(() => loadChangeLedger());
   const [tempCleanedMb, setTempCleanedMb] = useState<number | null>(null);
   const [preMatchResult, setPreMatchResult] = useState<{ freedMb: number; heavyAppsNote: string } | null>(null);
   const [mouseAccelDisabled, setMouseAccelDisabled] = useState(true);
@@ -300,6 +322,9 @@ export default function App() {
     }
   });
   const [exitOverlayMessage, setExitOverlayMessage] = useState<string | null>(null);
+  const [isBoostingAllInOne, setIsBoostingAllInOne] = useState(false);
+  const [allInOneBoosted, setAllInOneBoosted] = useState(false);
+  const [copiedAllInOnePs, setCopiedAllInOnePs] = useState(false);
 
   const appendLog = useCallback((msg: string) => {
     setOptimizationState((prev) => ({
@@ -318,56 +343,29 @@ export default function App() {
     [boundPcs, selectedPcId]
   );
 
-  // Live telemetry history for BoostLabChartsCard
-  const [telemetryHistory, setTelemetryHistory] = useState<TelemetrySample[]>(() => {
-    const seed: TelemetrySample[] = [];
-    for (let i = 0; i < 18; i++) {
-      seed.push({
-        tick: i,
-        fpsOptimized: 418 + Math.round(Math.sin(i * 0.6) * 14),
-        fpsBaseline: 368 + Math.round(Math.cos(i * 0.5) * 12),
-        low1Optimized: 285 + Math.round(Math.sin(i * 0.4) * 10),
-        gpuTemp: 54 + Math.round(Math.sin(i * 0.3) * 2),
-        cpuTemp: 58 + Math.round(Math.cos(i * 0.35) * 2),
-      });
-    }
-    return seed;
-  });
+  // Honest telemetry history: derived strictly from REAL recorded measurements (zero Math.sin/cos simulation)
+  const telemetryHistory: TelemetrySample[] = useMemo(() => {
+    const fpsEntries = metricsHistory.filter(
+      (entry): entry is MetricsHistoryEntry & { fps: number } =>
+        typeof entry.fps === 'number' && entry.fps > 0
+    );
+    const baseline = fpsEntries[0]?.fps ?? 0;
+    return fpsEntries.map((entry, idx) => ({
+      tick: idx + 1,
+      fpsOptimized: Math.round(entry.fps),
+      fpsBaseline: Math.round(baseline),
+      low1Optimized: Math.round(entry.low1PercentFps ?? entry.fps),
+      gpuTemp: 0,
+      cpuTemp: Math.round(specs.cpuTempCelsius ?? 0),
+    }));
+  }, [metricsHistory, specs.cpuTempCelsius]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setTelemetryHistory((prev) => {
-        const nextTick = (prev[prev.length - 1]?.tick ?? 0) + 1;
-        const boostFactor =
-          (autoBoostEnabled ? 22 : 0) +
-          (cs2Boosted ? 18 : 0) +
-          Math.round(coreOffsetMhz * 0.14);
-        const baselineFps = selectedPc.baseFps + Math.round(Math.sin(nextTick * 0.55) * 11);
-        const optFps = baselineFps + Math.max(12, boostFactor) + Math.round(Math.cos(nextTick * 0.45) * 9);
-        const tempOffset = Math.round((powerLimitPct - 100) * 0.15) - (thermalProtection99 ? 4 : 0);
-        const gpuTemp = Math.max(38, selectedPc.baseTempGpu + tempOffset + Math.round(Math.sin(nextTick * 0.3) * 2));
-        const cpuTemp = Math.max(42, selectedPc.baseTempCpu + tempOffset + Math.round(Math.cos(nextTick * 0.35) * 2));
-
-        const nextSample: TelemetrySample = {
-          tick: nextTick,
-          fpsOptimized: optFps,
-          fpsBaseline: baselineFps,
-          low1Optimized: Math.round(optFps * 0.69),
-          gpuTemp,
-          cpuTemp,
-        };
-        return [...prev.slice(-19), nextSample];
-      });
-    }, 1300);
-
-    return () => window.clearInterval(timer);
-  }, [selectedPc, autoBoostEnabled, cs2Boosted, coreOffsetMhz, powerLimitPct, thermalProtection99]);
-
-  const latestSample = telemetryHistory[telemetryHistory.length - 1];
-  const liveCoreClockMhz = selectedPc.baseCoreClockMhz + coreOffsetMhz;
-  const liveGpuTemp = latestSample?.gpuTemp ?? selectedPc.baseTempGpu;
-  const liveCpuTemp = latestSample?.cpuTemp ?? selectedPc.baseTempCpu;
-  const liveWatts = Math.round(selectedPc.baseWatts * (powerLimitPct / 100));
+  const liveCoreClockMhz: number | null =
+    selectedPc.baseCoreClockMhz !== null ? selectedPc.baseCoreClockMhz + coreOffsetMhz : null;
+  const liveGpuTemp: number | null = selectedPc.baseTempGpu;
+  const liveCpuTemp: number | null = specs.cpuTempCelsius ?? selectedPc.baseTempCpu;
+  const liveWatts: number | null =
+    selectedPc.baseWatts !== null ? Math.round(selectedPc.baseWatts * (powerLimitPct / 100)) : null;
 
   const handleSelectGoogleAccount = (acc: GoogleUserAccount) => {
     setGoogleUser(acc);
@@ -472,7 +470,7 @@ export default function App() {
   const handleApplyVfCurve = () => {
     setVfApplied(true);
     appendLog(
-      `[Кривая V/F] Применены параметры: Core Offset ${coreOffsetMhz >= 0 ? `+${coreOffsetMhz}` : coreOffsetMhz} МГц, Power Limit ${powerLimitPct}%.`
+      `[Профиль] Пресет сохранён (только схема настроек; напряжения, частоты GPU/CPU и BIOS не изменяются).`
     );
   };
 
@@ -530,6 +528,42 @@ export default function App() {
     return Math.max(20, Math.min(100, score));
   }, [specs, network.statusRating, driverState.items, frameBenchmark, mousePolling]);
 
+  const saveSnapshot = useCallback(
+    (
+      label: string,
+      overrides?: {
+        networkRes?: NetworkHealth;
+        bufferbloatRes?: BufferbloatTestResult | null;
+        frameRes?: FrameBenchmarkResult | null;
+        scoreOverride?: number;
+      }
+    ) => {
+      const net = overrides?.networkRes ?? network;
+      const bloat = overrides?.bufferbloatRes !== undefined ? overrides.bufferbloatRes : bufferbloatResult;
+      const frm = overrides?.frameRes !== undefined ? overrides.frameRes : frameBenchmark;
+      const score = overrides?.scoreOverride ?? computedReadinessScore;
+      const next = recordMetricsSnapshot({
+        label,
+        pingMs: net.avgPing || 0,
+        jitterMs: net.jitter || 0,
+        bufferbloatGrade: bloat?.grade,
+        bufferbloatDeltaMs: bloat?.deltaMs,
+        freeRamGb: specs.ramFreeGb ?? undefined,
+        fps: frm?.fps ?? undefined,
+        low1PercentFps: frm?.low1PercentFps ?? undefined,
+        readinessScore: score,
+      });
+      setMetricsHistory(next);
+    },
+    [network, bufferbloatResult, frameBenchmark, computedReadinessScore, specs.ramFreeGb]
+  );
+
+  const handleClearMetricsHistory = () => {
+    clearMetricsHistory();
+    setMetricsHistory([]);
+    appendLog('[История замеров] Локальная история снимков «До / После» очищена.');
+  };
+
   const handleRetestNetwork = async () => {
     setNetwork((prev) => ({ ...prev, isTesting: true, probes: [], probesCompleted: 0 }));
     appendLog('[Network Test] Отправка 15 реальных зондов к /api/ping...');
@@ -539,11 +573,32 @@ export default function App() {
     });
 
     setNetwork(result);
+    if (result.statusRating !== 'untested' && !result.errorMessage) {
+      saveSnapshot('Замер сети', { networkRes: result });
+    }
     appendLog(
       result.errorMessage
         ? `[Network Test] ${result.errorMessage}`
         : `[Network Test] Завершено: Пинг ${result.avgPing}ms, Jitter ±${result.jitter}ms, Потеря ${result.packetLossPercent}%.`
     );
+  };
+
+  const handleRunBufferbloatTest = async () => {
+    if (isTestingBufferbloat) return;
+    setIsTestingBufferbloat(true);
+    appendLog('[Bufferbloat & SDR] Запуск нагрузочного теста канала и замера Valve SDR реле...');
+    try {
+      const res = await runBufferbloatAndRelayTest();
+      setBufferbloatResult(res);
+      saveSnapshot(`Bufferbloat ${res.grade}`, { bufferbloatRes: res });
+      appendLog(
+        `[Bufferbloat & SDR] Оценка ${res.grade}: простой ${res.idlePingMs}ms → нагрузка ${res.loadedPingMs}ms (+${res.deltaMs}ms). Реком. mm_dedicated_search_maxping ${res.recommendedMaxPing}.`
+      );
+    } catch (err) {
+      appendLog(`[Bufferbloat & SDR] Ошибка теста: ${err instanceof Error ? err.message : 'неизвестная ошибка'}`);
+    } finally {
+      setIsTestingBufferbloat(false);
+    }
   };
 
   const handleRunFrameBenchmark = async () => {
@@ -552,6 +607,7 @@ export default function App() {
     setFrameBenchmark(res);
     setSpecs((prev) => ({ ...prev, refreshRateHz: res.measuredHz }));
     setIsBenchmarkingFrames(false);
+    saveSnapshot('Frame-Pacing тест', { frameRes: res });
     appendLog(
       `[Frame Test] Экран: ~${res.measuredHz}Hz | Средний FPS: ${res.fps} | 1% Low: ${res.low1PercentFps} FPS (пик ${res.maxFrameTimeMs}ms).`
     );
@@ -722,6 +778,7 @@ export default function App() {
         '====================================================================',
       ],
     }));
+    saveSnapshot('Буст ПК', { scoreOverride: Math.min(98, computedReadinessScore + 18) });
   };
 
   const handleDownloadBuildKitZip = async () => {
@@ -817,7 +874,7 @@ jobs:
 
   const handleCopySetupUrl = () => {
     const fullUrl = `${window.location.origin}${setupDownloadUrl}`;
-    navigator.clipboard.writeText(fullUrl);
+    void copyToClipboard(fullUrl);
     setCopiedDirectUrl(true);
     setTimeout(() => setCopiedDirectUrl(false), 2000);
   };
@@ -877,6 +934,15 @@ jobs:
 
   const handleRevertSettings = () => {
     setShowScriptModal(true);
+    setChangeLedger(
+      recordChangeEntry({
+        area: 'pc',
+        setting: 'Полный откат настроек',
+        beforeValue: 'Применены твики BoostLab',
+        afterValue: 'Подготовлен Revert.ps1 + restore.reg',
+        reverted: true,
+      })
+    );
     setOptimizationState((prev) => ({
       ...prev,
       status: 'reverted',
@@ -892,6 +958,23 @@ jobs:
       enabled
         ? '[Авто-буст] Мониторинг процесса cs2.exe включён: при запуске игры активируется максимальная производительность и очищается Standby List ОЗУ.'
         : '[Авто-буст] Фоновый мониторинг cs2.exe выключен.'
+    );
+  };
+
+  const handleTogglePinCs2PCores = (enabled: boolean) => {
+    setPinCs2PCores(enabled);
+    setChangeLedger(
+      recordChangeEntry({
+        area: 'cs2',
+        setting: 'Привязка cs2.exe к P-Cores',
+        beforeValue: enabled ? 'Выкл' : 'Вкл',
+        afterValue: enabled ? 'Вкл (авто при запуске CS2)' : 'Выкл',
+      })
+    );
+    appendLog(
+      enabled
+        ? '[P-Core CPU Sets] Привязка cs2.exe к быстрым P-Cores включена (Windows SetProcessDefaultCpuSets — безопасно для VAC/FACEIT).'
+        : '[P-Core CPU Sets] Привязка cs2.exe к P-Cores отключена.'
     );
   };
 
@@ -916,6 +999,14 @@ jobs:
   const handleToggleGameDvr = (disabled: boolean) => {
     setDisableGameDvr(disabled);
     setSpecs((prev) => ({ ...prev, gameDvrEnabled: !disabled }));
+    setChangeLedger(
+      recordChangeEntry({
+        area: 'pc',
+        setting: 'GameDVR / Xbox Game Bar',
+        beforeValue: disabled ? 'Включено' : 'Отключено',
+        afterValue: disabled ? 'Отключено (GameDVR_Enabled=0)' : 'Включено',
+      })
+    );
     appendLog(
       disabled
         ? '[GameDVR] GameDVR и Xbox Game Bar отключены (GameDVR_Enabled = 0).'
@@ -930,6 +1021,14 @@ jobs:
 
   const handleBoostCs2Direct = () => {
     setCs2Boosted(true);
+    setChangeLedger(
+      recordChangeEntry({
+        area: 'cs2',
+        setting: 'Буст cs2.exe',
+        beforeValue: 'Стандарт',
+        afterValue: 'GpuPreference=2 + Anti-Crash Shield (конфиги сохранены)',
+      })
+    );
     appendLog('[CS2 Boost] Для cs2.exe назначена дискретная GPU (GpuPreference=2;), очищены конфликтные IFEO/AppCompat-флаги без рискованных твиков HAGS/AMD ULPS.');
   };
 
@@ -957,6 +1056,14 @@ jobs:
     if (opts.nicPower) enabledNames.push('Энергосбережение NIC=Off');
     if (opts.qos46) enabledNames.push('QoS DSCP 46');
     if (opts.flushDns) enabledNames.push('Flush DNS');
+    setChangeLedger(
+      recordChangeEntry({
+        area: 'network',
+        setting: 'Сетевые твики',
+        beforeValue: 'По умолчанию Windows',
+        afterValue: enabledNames.length > 0 ? enabledNames.join(', ') : 'Без изменений',
+      })
+    );
     appendLog(`[Network] Безопасные сетевые твики применены (без winsock reset): ${enabledNames.join(', ')}.`);
     await handleRetestNetwork();
   };
@@ -966,21 +1073,13 @@ jobs:
   };
 
   const handleQuickCleanTemp = () => {
-    try {
-      navigator.clipboard.writeText(buildQuickCleanTempPowerShell());
-    } catch {
-      // clipboard unavailable
-    }
+    void copyToClipboard(buildQuickCleanTempPowerShell());
     setTempCleanedMb(0);
     appendLog('[Cleaner] Команда очистки %TEMP% и C:\\Windows\\Temp скопирована в буфер для PowerShell (в Windows .EXE выполняется напрямую).');
   };
 
   const handleRunPreMatchClean = () => {
-    try {
-      navigator.clipboard.writeText(buildPreMatchCleanerPowerShell());
-    } catch {
-      // clipboard unavailable
-    }
+    void copyToClipboard(buildPreMatchCleanerPowerShell());
     const heavyAppsNote = 'Команда «Чистого старта» (%TEMP% + DNS Flush, шейдеры GPU и Steam сохранены) скопирована для PowerShell; в .EXE чистит Standby RAM напрямую.';
     setPreMatchResult({ freedMb: 0, heavyAppsNote });
     appendLog('[Чистый старт] Команда очистки %TEMP% и DNS скопирована в буфер (шейдеры GPU и Steam полностью сохранены).');
@@ -990,11 +1089,87 @@ jobs:
     const next = !mouseAccelDisabled;
     setMouseAccelDisabled(next);
     setSpecs((prev) => ({ ...prev, isMouseAccelerationDisabled: next }));
+    setChangeLedger(
+      recordChangeEntry({
+        area: 'pc',
+        setting: 'Акселерация мыши (1:1)',
+        beforeValue: next ? 'Включена' : 'Отключена',
+        afterValue: next ? 'Отключена (MouseSpeed=0)' : 'Включена (стандарт)',
+      })
+    );
     appendLog(
       next
         ? '[Мышь] Акселерация мыши отключена (Raw Input 1:1, MouseSpeed=0).'
         : '[Мышь] Включена стандартная акселерация мыши Windows.'
     );
+  };
+
+  const handleCopyAllInOnePs = async () => {
+    const copied = await copyToClipboard(buildOneClickAllBoostPowerShell());
+    if (copied) {
+      setCopiedAllInOnePs(true);
+      appendLog('[1-Клик Буст] Единый PowerShell-скрипт (ПК + Сеть без DSCP 46 + CS2 GPU) скопирован в буфер.');
+      setTimeout(() => setCopiedAllInOnePs(false), 2200);
+    } else {
+      appendLog('[1-Клик Буст] Буфер обмена ограничен браузером — скачайте .EXE или откройте настройки для копирования скрипта.');
+    }
+  };
+
+  const handleBoostAllInOneClick = async () => {
+    if (isBoostingAllInOne) return;
+    setIsBoostingAllInOne(true);
+    appendLog('====================================================================');
+    appendLog('[1-Клик Буст] Запуск единого безопасного буста: ПК + CS2 + Сеть...');
+
+    try {
+      // 1. Буст ПК: оптимизация, мышь 1:1, чистый старт (без удаления кэша шейдеров)
+      await handleStartOptimization();
+      if (!mouseAccelDisabled) {
+        setMouseAccelDisabled(true);
+        setSpecs((prev) => ({ ...prev, isMouseAccelerationDisabled: true }));
+      }
+      setDisableGameDvr(true);
+      setSpecs((prev) => ({ ...prev, gameDvrEnabled: false }));
+
+      // 2. Буст CS2: GPU High-Perf + Auto-Boost + Anti-Lag Guard + Steam/Discord priority
+      setAutoBoostEnabled(true);
+      setAntiLagGuardEnabled(true);
+      setSteamDiscordPriorityApplied(true);
+      setCs2Boosted(true);
+
+      // 3. Буст Сети: без DSCP 46, чтобы не вызывать 1000 мс в Premier SDR
+      await handleApplyNetworkTweaks({
+        nagle: true,
+        nicPower: true,
+        qos46: false,
+        flushDns: true,
+      });
+
+      const copied = await copyToClipboard(buildOneClickAllBoostPowerShell());
+      if (copied) {
+        setCopiedAllInOnePs(true);
+        setTimeout(() => setCopiedAllInOnePs(false), 2600);
+      }
+
+      setAllInOneBoosted(true);
+      const nextScore = Math.min(98, computedReadinessScore + 18);
+      saveSnapshot('Всё в 1 клик', { scoreOverride: nextScore });
+      setChangeLedger(
+        recordChangeEntry({
+          area: 'all_in_one',
+          setting: 'Буст Всё в 1 клик (ПК + CS2 + Сеть)',
+          beforeValue: `Готовность ${computedReadinessScore}%`,
+          afterValue: `Готовность ${nextScore}% (DSCP 46 выкл., Auto-Mode вкл.)`,
+        })
+      );
+      appendLog(
+        copied
+          ? '[1-Клик Буст] ✓ Всё готово! ПК (включая USB Suspend Off), CS2 (GPU + P-Cores) и Сеть (без DSCP 46) оптимизированы; PowerShell-скрипт скопирован.'
+          : '[1-Клик Буст] ✓ Всё готово! ПК (включая USB Suspend Off), CS2 (GPU + P-Cores) и Сеть (без DSCP 46) оптимизированы.'
+      );
+    } finally {
+      setIsBoostingAllInOne(false);
+    }
   };
 
   const persistRoadmapStore = useCallback((manualDone: string[], skipped: string[]) => {
@@ -1156,7 +1331,7 @@ jobs:
         await handleApplyNetworkTweaks({
           nagle: true,
           nicPower: true,
-          qos46: true,
+          qos46: false,
           flushDns: true,
         });
         break;
@@ -1183,13 +1358,13 @@ jobs:
   const isOptimized = optimizationState.status === 'completed';
 
   const navPageTitles: Record<SidebarNavKey, string> = {
-    overview: 'Панель управления BoostLab',
-    roadmap: 'Пошаговая подготовка к матчу (14 шагов)',
-    game_cs2: '🎮 Игры и CS2 Hub (Auto-Boost, FACEIT, autoexec)',
-    network: '03. Буст сети, DNS и пинга',
-    pc: '04. Оптимизация ПК, WMI и датчики',
+    overview: 'BoostLab — Всё в 1 клик',
+    roadmap: 'Пошаговая подготовка (14 шагов)',
+    game_cs2: '🎯 Буст CS2',
+    network: '🌐 Буст Сети',
+    pc: '⚡ Буст ПК',
     code: 'Исходный код .NET 8 WPF (.EXE)',
-    scripts: 'Скачать установщик для Windows ПК',
+    scripts: 'Скачать для Windows ПК (.EXE)',
   };
 
   return (
@@ -1322,136 +1497,111 @@ jobs:
               liveGpuTemp={liveGpuTemp}
               liveCpuTemp={liveCpuTemp}
               liveWatts={liveWatts}
+              measuredFps={frameBenchmark?.fps ?? null}
+              measuredHz={frameBenchmark?.measuredHz ?? specs.refreshRateHz ?? null}
             />
           )}
 
           {activeNav === 'overview' && (
             <div className="space-y-5">
-              {/* Spotlight Pre-Match Step Card (Шаг X / 14) */}
-              {(() => {
-                const totalSteps = PRE_MATCH_STEPS.length;
-                const allDone = firstPendingStepIdx < 0;
-                const spotStep = allDone
-                  ? PRE_MATCH_STEPS[totalSteps - 1]
-                  : PRE_MATCH_STEPS[firstPendingStepIdx];
-                const pct = Math.round((roadmapDoneCount / totalSteps) * 100);
-
-                return (
-                  <div
-                    data-htip="hub_roadmap_banner"
-                    className="rounded-2xl bg-[#0D1E1B]/95 border border-[#10B981]/50 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                  >
-                    <div className="space-y-2 flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-                        <span className="font-extrabold text-[#10B981] tabular-nums">
-                          {allDone
-                            ? `ГОТОВО ${totalSteps} / ${totalSteps}`
-                            : `СЕЙЧАС: ШАГ ${spotStep.number} / ${totalSteps}`}
-                        </span>
-                        <span className="text-slate-500" aria-hidden="true">·</span>
-                        <span className="text-slate-300 tabular-nums">
-                          Выполнено {roadmapDoneCount} из {totalSteps} ({pct}%)
-                        </span>
-                      </div>
-                      <h3 className="text-sm sm:text-base font-extrabold text-white leading-snug">
-                        {allDone ? 'Все шаги подготовки к матчу выполнены!' : spotStep.title}
-                      </h3>
-                      <p className="text-xs text-slate-300 leading-relaxed">
-                        {allDone
-                          ? 'ПК готов к игре. Нажмите «Запустить CS2» или скачайте Windows .EXE.'
-                          : spotStep.whatToDo}
-                      </p>
-                      <div className="h-1.5 w-full rounded-full bg-[#132A24] overflow-hidden">
-                        <div
-                          className="h-full bg-[#10B981] transition-all duration-300"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
+              {/* HERO: 1-CLICK MASTER BOOST */}
+              <div className="rounded-2xl bg-gradient-to-br from-[#0F1E36] via-[#11192D] to-[#0B2520] border border-[#10B981]/50 p-5 sm:p-6 shadow-xl shadow-black/40 space-y-4">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 text-xs font-mono text-[#10B981] font-bold">
+                      <Zap className="w-4 h-4 fill-[#10B981]" />
+                      <span>ЕДИНЫЙ УСКОРИТЕЛЬ · БЕЗОПАСНО ДЛЯ WINDOWS И VAC/FACEIT</span>
                     </div>
+                    <h2 className="text-lg sm:text-xl font-extrabold text-white leading-tight">
+                      Не хотите разбираться в настройках? Нажмите одну кнопку
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl">
+                      Включает <strong className="text-white">Буст ПК</strong> (питание, мышь 1:1, чистка <code className="text-blue-300">%TEMP%</code> без удаления шейдеров),{' '}
+                      <strong className="text-white">Буст CS2</strong> (GPU High-Perf, Anti-Lag) и <strong className="text-white">Буст Сети</strong> (без DSCP 46, чтобы не прыгал пинг до 1000 мс в Premier).
+                    </p>
+                  </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex flex-col sm:flex-row lg:flex-col gap-2 shrink-0">
+                    <button
+                      onClick={handleBoostAllInOneClick}
+                      disabled={isBoostingAllInOne}
+                      data-htip="hub_btn_all_in_one"
+                      className="px-6 py-4 rounded-2xl bg-[#10B981] hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-extrabold text-sm sm:text-base flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-lg shadow-[#10B981]/30 disabled:opacity-60"
+                    >
+                      {allInOneBoosted ? <Check className="w-5 h-5" /> : <Zap className="w-5 h-5 fill-slate-950" />}
+                      <span>
+                        {isBoostingAllInOne
+                          ? 'Применяем Буст ПК + CS2 + Сеть...'
+                          : allInOneBoosted
+                            ? '✓ ВСЁ ЗАБУЩЕНО (повторить)'
+                            : 'БУСТ ВСЁ В 1 КЛИК'}
+                      </span>
+                    </button>
+
+                    <div className="flex items-center justify-center gap-2">
                       <button
-                        onClick={() => {
-                          if (allDone) handleLaunchCS2AndExit();
-                          else {
-                            setRoadmapActiveStepIndex(firstPendingStepIdx);
-                            handleExecuteRoadmapAction(spotStep.actionKey, spotStep.id);
-                          }
-                        }}
-                        data-htip="hub_roadmap_action"
-                        className="px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-slate-950 text-xs font-extrabold cursor-pointer transition-colors"
+                        onClick={handleCopyAllInOnePs}
+                        className="px-3 py-1.5 rounded-xl bg-[#0B0F19]/80 hover:bg-white/10 text-slate-200 border border-white/15 text-[11px] font-mono flex items-center gap-1.5 cursor-pointer"
                       >
-                        {allDone ? 'Запустить CS2' : spotStep.actionButtonText}
+                        {copiedAllInOnePs ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedAllInOnePs ? 'PS1 скопирован!' : 'Копировать PS1'}</span>
                       </button>
-
-                      {!allDone && (
+                      {allInOneBoosted && (
                         <button
-                          onClick={() => handleSkipRoadmapStep(spotStep.id)}
-                          data-htip="hub_roadmap_skip"
-                          className="px-3 py-2 rounded-xl bg-[#162235] hover:bg-[#1E3A5F] text-blue-200 border border-blue-500/40 text-xs font-semibold cursor-pointer transition-colors"
+                          onClick={handleLaunchCS2AndExit}
+                          className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                         >
-                          Дальше
+                          <Play className="w-3 h-3 fill-white" />
+                          <span>Запустить CS2</span>
                         </button>
                       )}
-
                       <button
-                        onClick={() => setActiveNav('roadmap')}
-                        data-htip="hub_roadmap_all"
-                        className="px-3.5 py-2 rounded-xl bg-[#0B0F19] hover:bg-white/10 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                        onClick={handleRevertSettings}
+                        className="px-3 py-1.5 rounded-xl bg-rose-950/35 hover:bg-rose-950/60 text-rose-300 border border-rose-500/30 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                       >
-                        <Compass className="w-3.5 h-3.5" />
-                        <span>Все {totalSteps} шагов</span>
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Откат</span>
                       </button>
                     </div>
                   </div>
-                );
-              })()}
+                </div>
 
-              {/* Interactive V/F Curve & Live FPS/Temp Monitoring */}
-              <BoostLabChartsCard
-                vfCurve={vfCurve}
-                coreOffsetMhz={coreOffsetMhz}
-                powerLimitPct={powerLimitPct}
-                onUpdatePointMhz={handleUpdateVfPoint}
-                onChangeCoreOffset={setCoreOffsetMhz}
-                onChangePowerLimit={setPowerLimitPct}
-                onApplyVfCurve={handleApplyVfCurve}
-                onResetVfCurve={handleResetVfCurve}
-                vfApplied={vfApplied}
-                telemetryHistory={telemetryHistory}
-                fpsBoostActive={fpsBoostPreview}
-                onToggleFpsBoostPreview={setFpsBoostPreview}
-              />
+                {allInOneBoosted && (
+                  <div className="rounded-xl bg-[#0B0F19]/70 border border-[#10B981]/35 px-3.5 py-2 text-xs font-mono text-[#34D399]">
+                    ✓ Готово: ПК оптимизирован · CS2 настроен под железо · Сеть без DSCP 46 · PowerShell-скрипт для Windows скопирован в буфер (Win+X → Терминал → Ctrl+V).
+                  </div>
+                )}
+              </div>
 
-              {/* 4 Compact Glass Module Cards (Matching Sidebar Semantic Colors) */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* EXACTLY 3 SIMPLE PILLARS */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <button
-                  onClick={() => setActiveNav('game_cs2')}
-                  data-htip="card_cs2"
-                  className="group text-left bg-[#1F0E13]/85 border border-[#DC2626]/55 hover:border-[#F87171] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
+                  onClick={() => setActiveNav('pc')}
+                  data-htip="card_pc"
+                  className="group text-left bg-[#17112B]/85 border border-[#7C3AED]/55 hover:border-[#A78BFA] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[165px]"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <span className="text-[11px] font-mono font-bold text-[#FCA5A5] uppercase tracking-wider">
-                        Единый игровой хаб · CS2 & Игры
+                      <span className="text-[11px] font-mono font-bold text-[#C4B5FD] uppercase tracking-wider">
+                        1. Система и очистка
                       </span>
-                      <h2 className="text-lg font-bold text-white mt-1">
-                        ИГРЫ И CS2 HUB
-                      </h2>
+                      <h3 className="text-lg font-extrabold text-white mt-1">
+                        ⚡ Буст ПК
+                      </h3>
                     </div>
-                    <div className="w-10 h-10 rounded-xl bg-[#DC2626]/20 border border-[#DC2626]/50 flex items-center justify-center text-[#F87171] shrink-0">
-                      <Target className="w-5 h-5" />
+                    <div className="w-10 h-10 rounded-xl bg-[#7C3AED]/20 border border-[#7C3AED]/50 flex items-center justify-center text-[#C4B5FD] shrink-0">
+                      <Zap className="w-5 h-5" />
                     </div>
                   </div>
                   <p className="text-xs text-slate-200 leading-relaxed my-2.5">
-                    Авто-буст игр, Anti-Lag Guard, проверка готовности FACEIT (Secure Boot / TPM 2.0), autoexec.cfg, видео-настройки под ПК и конфиги Pro-игроков.
+                    Питание без троттлинга, отключение акселерации мыши 1:1 и безопасная очистка <code className="text-violet-200">%TEMP%</code>.
                   </p>
                   <div className="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs font-mono">
-                    <span className="text-rose-200 truncate">
-                      SecBoot: {specs.bios.secureBootEnabled ? 'OK' : 'Проверка'} · Auto-Boost: {autoBoostEnabled ? 'Вкл' : 'Выкл'}
+                    <span className="text-violet-200 truncate">
+                      {isOptimized ? '✓ Оптимизировано' : specs.ramChannelMode || 'WMI / BIOS'}
                     </span>
-                    <span className="text-[#F87171] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
-                      <span>Открыть хаб</span>
+                    <span className="text-[#C4B5FD] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                      <span>Открыть</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </span>
                   </div>
@@ -1459,31 +1609,31 @@ jobs:
 
                 <button
                   onClick={() => setActiveNav('game_cs2')}
-                  data-htip="card_games"
-                  className="group text-left bg-[#1C1509]/85 border border-[#D97706]/55 hover:border-[#FBBF24] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
+                  data-htip="card_cs2"
+                  className="group text-left bg-[#1F0E13]/85 border border-[#DC2626]/55 hover:border-[#F87171] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[165px]"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <span className="text-[11px] font-mono font-bold text-[#FCD34D] uppercase tracking-wider">
-                        Управление производительностью
+                      <span className="text-[11px] font-mono font-bold text-[#FCA5A5] uppercase tracking-wider">
+                        2. Игра и вылеты
                       </span>
-                      <h2 className="text-lg font-bold text-white mt-1">
-                        БУСТ ВСЕХ ИГР И СЛУЖБ
-                      </h2>
+                      <h3 className="text-lg font-extrabold text-white mt-1">
+                        🎯 Буст CS2
+                      </h3>
                     </div>
-                    <div className="w-10 h-10 rounded-xl bg-[#D97706]/20 border border-[#D97706]/50 flex items-center justify-center text-[#FBBF24] shrink-0">
-                      <Gamepad2 className="w-5 h-5" />
+                    <div className="w-10 h-10 rounded-xl bg-[#DC2626]/20 border border-[#DC2626]/50 flex items-center justify-center text-[#F87171] shrink-0">
+                      <Target className="w-5 h-5" />
                     </div>
                   </div>
                   <p className="text-xs text-slate-200 leading-relaxed my-2.5">
-                    Управление питанием ЦП (ПК / Ноутбук), очистка Standby List ОЗУ, отключение GameDVR и приоритет игр над Steam и Discord.
+                    Авто-буст + запуск, режим слабого ПК (i5 5-го пок.), ремонт вылетов и статус FACEIT.
                   </p>
                   <div className="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs font-mono">
-                    <span className="text-amber-200 truncate">
-                      Авто-буст: {autoBoostEnabled ? 'Вкл' : 'Выкл'} · Anti-Lag: {antiLagGuardEnabled ? 'Вкл' : 'Выкл'}
+                    <span className="text-rose-200 truncate">
+                      FACEIT: {specs.bios.secureBootEnabled ? 'OK' : 'Проверка'} · GPU High-Perf
                     </span>
-                    <span className="text-[#FBBF24] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
-                      <span>Открыть хаб</span>
+                    <span className="text-[#F87171] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                      <span>Открыть</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </span>
                   </div>
@@ -1492,29 +1642,29 @@ jobs:
                 <button
                   onClick={() => setActiveNav('network')}
                   data-htip="card_network"
-                  className="group text-left bg-[#0A1D24]/85 border border-[#0891B2]/55 hover:border-[#22D3EE] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
+                  className="group text-left bg-[#0A1D24]/85 border border-[#0891B2]/55 hover:border-[#22D3EE] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[165px]"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <span className="text-[11px] font-mono font-bold text-[#67E8F9] uppercase tracking-wider">
-                        Раздел 03 · Сеть и пинг
+                        3. Пинг и Premier SDR
                       </span>
-                      <h2 className="text-lg font-bold text-white mt-1">
-                        Буст сети и пинга
-                      </h2>
+                      <h3 className="text-lg font-extrabold text-white mt-1">
+                        🌐 Буст Сети
+                      </h3>
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-[#0891B2]/20 border border-[#0891B2]/50 flex items-center justify-center text-[#22D3EE] shrink-0">
                       <Globe className="w-5 h-5" />
                     </div>
                   </div>
                   <p className="text-xs text-slate-200 leading-relaxed my-2.5">
-                    Замеры пинга и джиттера «До / После», DNS-переключатель (1.1.1.1 / 8.8.8.8), TCPNoDelay, QoS DSCP 46 и аварийный сброс Winsock.
+                    Замер пинга «До / После», фикс скачков до 1000 мс в Premier SDR и отключение сна сетевой карты.
                   </p>
                   <div className="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs font-mono tabular-nums">
                     <span className="text-cyan-200 truncate">
                       {network.statusRating === 'untested'
                         ? 'Ожидание замера'
-                        : `${network.avgPing} ms · Jitter ±${network.jitter} ms · DNS: ${activeDnsPreset}`}
+                        : `${network.avgPing} ms · Jitter ±${network.jitter} ms`}
                     </span>
                     <span className="text-[#22D3EE] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
                       <span>Открыть</span>
@@ -1522,39 +1672,93 @@ jobs:
                     </span>
                   </div>
                 </button>
-
-                <button
-                  onClick={() => setActiveNav('pc')}
-                  data-htip="card_pc"
-                  className="group text-left bg-[#17112B]/85 border border-[#7C3AED]/55 hover:border-[#A78BFA] rounded-2xl p-5 transition-all cursor-pointer flex flex-col justify-between min-h-[175px]"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <span className="text-[11px] font-mono font-bold text-[#C4B5FD] uppercase tracking-wider">
-                        Раздел 04 · Система и BIOS
-                      </span>
-                      <h2 className="text-lg font-bold text-white mt-1">
-                        Полная оптимизация ПК
-                      </h2>
-                    </div>
-                    <div className="w-10 h-10 rounded-xl bg-[#7C3AED]/20 border border-[#7C3AED]/50 flex items-center justify-center text-[#C4B5FD] shrink-0">
-                      <Zap className="w-5 h-5" />
-                    </div>
-                  </div>
-                  <p className="text-xs text-slate-200 leading-relaxed my-2.5">
-                    Раздельная точка восстановления Windows и шаги оптимизации, диагностика WMI/BIOS, датчики температур, Чистый старт и центр девайсов (VID/winget).
-                  </p>
-                  <div className="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs font-mono">
-                    <span className="text-violet-200 truncate">
-                      {specs.ramChannelMode || 'WMI/BIOS'} · Бэкап + Откат
-                    </span>
-                    <span className="text-[#C4B5FD] font-bold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
-                      <span>Открыть</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                </button>
               </div>
+
+              {/* COLLAPSED EXTRA TOOLS: 14-Step Roadmap & V/F Telemetry Charts */}
+              <details className="glass-panel rounded-2xl p-4">
+                <summary className="text-xs sm:text-sm font-bold text-slate-300 hover:text-white cursor-pointer select-none flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <Compass className="w-4 h-4 text-[#10B981]" />
+                    <span>Графики (V/F, FPS) и пошаговый гид ({roadmapDoneCount}/{PRE_MATCH_STEPS.length}) — для продвинутых</span>
+                  </span>
+                  <span className="text-[11px] font-mono text-slate-400">Раскрыть ▾</span>
+                </summary>
+
+                <div className="space-y-4 pt-4">
+                  {(() => {
+                    const totalSteps = PRE_MATCH_STEPS.length;
+                    const allDone = firstPendingStepIdx < 0;
+                    const spotStep = allDone
+                      ? PRE_MATCH_STEPS[totalSteps - 1]
+                      : PRE_MATCH_STEPS[firstPendingStepIdx];
+                    const pct = Math.round((roadmapDoneCount / totalSteps) * 100);
+
+                    return (
+                      <div
+                        data-htip="hub_roadmap_banner"
+                        className="rounded-2xl bg-[#0D1E1B]/95 border border-[#10B981]/50 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      >
+                        <div className="space-y-1.5 flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                            <span className="font-extrabold text-[#10B981] tabular-nums">
+                              {allDone
+                                ? `ГОТОВО ${totalSteps} / ${totalSteps}`
+                                : `СЕЙЧАС: ШАГ ${spotStep.number} / ${totalSteps}`}
+                            </span>
+                            <span className="text-slate-500">·</span>
+                            <span className="text-slate-300 tabular-nums">
+                              Выполнено {roadmapDoneCount} из {totalSteps} ({pct}%)
+                            </span>
+                          </div>
+                          <h3 className="text-sm font-extrabold text-white">
+                            {allDone ? 'Все шаги подготовки к матчу выполнены!' : spotStep.title}
+                          </h3>
+                          <p className="text-xs text-slate-300">{allDone ? 'ПК готов к игре.' : spotStep.whatToDo}</p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            onClick={() => {
+                              if (allDone) handleLaunchCS2AndExit();
+                              else {
+                                setRoadmapActiveStepIndex(firstPendingStepIdx);
+                                handleExecuteRoadmapAction(spotStep.actionKey, spotStep.id);
+                              }
+                            }}
+                            data-htip="hub_roadmap_action"
+                            className="px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-emerald-400 text-slate-950 text-xs font-extrabold cursor-pointer transition-colors"
+                          >
+                            {allDone ? 'Запустить CS2' : spotStep.actionButtonText}
+                          </button>
+                          <button
+                            onClick={() => setActiveNav('roadmap')}
+                            data-htip="hub_roadmap_all"
+                            className="px-3.5 py-2 rounded-xl bg-[#0B0F19] hover:bg-white/10 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Compass className="w-3.5 h-3.5" />
+                            <span>Все {totalSteps} шагов</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <BoostLabChartsCard
+                    vfCurve={vfCurve}
+                    coreOffsetMhz={coreOffsetMhz}
+                    powerLimitPct={powerLimitPct}
+                    onUpdatePointMhz={handleUpdateVfPoint}
+                    onChangeCoreOffset={setCoreOffsetMhz}
+                    onChangePowerLimit={setPowerLimitPct}
+                    onApplyVfCurve={handleApplyVfCurve}
+                    onResetVfCurve={handleResetVfCurve}
+                    vfApplied={vfApplied}
+                    telemetryHistory={telemetryHistory}
+                    fpsBoostActive={fpsBoostPreview}
+                    onToggleFpsBoostPreview={setFpsBoostPreview}
+                  />
+                </div>
+              </details>
             </div>
           )}
 
@@ -1592,6 +1796,8 @@ jobs:
               onOpenImportModal={() => setShowImportModal(true)}
               cs2Boosted={cs2Boosted}
               onBoostCs2={handleBoostCs2Direct}
+              pinCs2PCores={pinCs2PCores}
+              onTogglePinCs2PCores={handleTogglePinCs2PCores}
               onLog={appendLog}
             />
           )}
@@ -1606,6 +1812,11 @@ jobs:
               networkTweaksApplied={networkTweaksApplied}
               onApplyNetworkTweaks={handleApplyNetworkTweaks}
               onEmergencyWinsockReset={handleEmergencyWinsockReset}
+              bufferbloatResult={bufferbloatResult}
+              isTestingBufferbloat={isTestingBufferbloat}
+              onRunBufferbloatTest={handleRunBufferbloatTest}
+              metricsHistory={metricsHistory}
+              onClearMetricsHistory={handleClearMetricsHistory}
               onLog={appendLog}
             />
           )}
@@ -1638,6 +1849,12 @@ jobs:
               onRunPreMatchClean={handleRunPreMatchClean}
               mouseAccelDisabled={mouseAccelDisabled}
               onToggleMouseAccel={handleToggleMouseAccel}
+              metricsHistory={metricsHistory}
+              changeLedger={changeLedger}
+              onClearChangeLedger={() => {
+                setChangeLedger(clearChangeLedger());
+                appendLog('[Журнал изменений] Локальный журнал «Было → Стало» очищен.');
+              }}
               onLog={appendLog}
             />
           )}

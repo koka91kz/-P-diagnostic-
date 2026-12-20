@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 
@@ -12,6 +13,7 @@ namespace CS2CompReady.Services
     {
         public bool AutoBoostOnGameLaunch { get; set; }
         public bool AntiLagGuardEnabled { get; set; } = true;
+        public bool PinCs2ToPerformanceCores { get; set; } = true;
     }
 
     public sealed class GameAutoBoostService : IDisposable
@@ -26,14 +28,28 @@ namespace CS2CompReady.Services
         private string? _savedOriginalSchemeGuid;
         private string _activeGameName = "";
         private bool _isLaptopDevice;
+        private int _lastPinnedCs2Pid;
         private List<string> _cachedWatchedProcesses = new() { "cs2" };
         private DateTime _lastGameListRefreshUtc = DateTime.MinValue;
 
         public bool IsEnabled { get; private set; }
         public bool AntiLagGuardEnabled { get; private set; } = true;
+        public bool PinCs2ToPerformanceCores { get; private set; } = true;
         public bool IsCurrentlyBoosted => _boostActiveForGame;
         public bool IsAntiLagGuardActive => _antiLagPausedUpdates;
         public string ActiveGameName => _activeGameName;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetSystemCpuSetInformation(IntPtr Information, uint BufferLength, out uint ReturnedLength, IntPtr Process, uint Flags);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetProcessDefaultCpuSets(IntPtr Process, uint[]? CpuSetIds, uint CpuSetIdCount);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
 
         public event Action<string>? StatusLog;
         public event Action? StateChanged;
@@ -85,6 +101,7 @@ namespace CS2CompReady.Services
                     {
                         IsEnabled = cfg.AutoBoostOnGameLaunch;
                         AntiLagGuardEnabled = cfg.AntiLagGuardEnabled;
+                        PinCs2ToPerformanceCores = cfg.PinCs2ToPerformanceCores;
                     }
                 }
             }
@@ -101,7 +118,8 @@ namespace CS2CompReady.Services
                     JsonSerializer.Serialize(new AutoBoostConfig
                     {
                         AutoBoostOnGameLaunch = IsEnabled,
-                        AntiLagGuardEnabled = AntiLagGuardEnabled
+                        AntiLagGuardEnabled = AntiLagGuardEnabled,
+                        PinCs2ToPerformanceCores = PinCs2ToPerformanceCores
                     }, new JsonSerializerOptions { WriteIndented = true }));
             }
             catch { }
@@ -159,6 +177,151 @@ namespace CS2CompReady.Services
             StateChanged?.Invoke();
         }
 
+        public void SetPinCs2ToPerformanceCores(bool enabled)
+        {
+            PinCs2ToPerformanceCores = enabled;
+            SaveConfig();
+            if (enabled)
+            {
+                StartMonitoring();
+                var res = PinCs2ToPerformanceCoresNow();
+                StatusLog?.Invoke($"[P-Core Pinning] {res.Message}");
+            }
+            else
+            {
+                ClearCs2CpuSetsIfRunning();
+                _lastPinnedCs2Pid = 0;
+                if (!IsEnabled && !AntiLagGuardEnabled)
+                {
+                    StopMonitoring(restoreIfActive: true);
+                }
+                StatusLog?.Invoke("[P-Core Pinning] Привязка cs2.exe к P-ядрам отключена (используется стандартный планировщик Windows).");
+            }
+            StateChanged?.Invoke();
+        }
+
+        public (bool Applied, string Message) PinCs2ToPerformanceCoresNow()
+        {
+            var (isHybrid, pCoreIds, totalCores) = DetectHybridPerformanceCpuSetIds();
+            if (!isHybrid || pCoreIds.Length < 2)
+            {
+                return (false, $"CPU однородный ({totalCores} лог. CPU Sets без отдельных E-ядер) — принудительный CPU Set не требуется.");
+            }
+
+            var cs2Procs = Process.GetProcessesByName("cs2");
+            try
+            {
+                if (cs2Procs.Length == 0)
+                {
+                    return (true, $"Гибридный CPU обнаружен ({pCoreIds.Length} P-Core потоков из {totalCores}): привязка применится автоматически сразу после запуска cs2.exe.");
+                }
+
+                bool pinnedAny = false;
+                foreach (var p in cs2Procs)
+                {
+                    if (ApplyCpuSetToProcess(p.Id, pCoreIds))
+                    {
+                        _lastPinnedCs2Pid = p.Id;
+                        pinnedAny = true;
+                    }
+                }
+
+                return pinnedAny
+                    ? (true, $"✓ cs2.exe привязан к производительным P-ядрам ({pCoreIds.Length}/{totalCores} потоков через Windows CPU Sets — 100% безопасно для VAC/FACEIT).")
+                    : (false, "⚠ Не удалось назначить CPU Sets для cs2.exe (проверьте права Администратора).");
+            }
+            finally
+            {
+                foreach (var p in cs2Procs) p.Dispose();
+            }
+        }
+
+        private void ClearCs2CpuSetsIfRunning()
+        {
+            var cs2Procs = Process.GetProcessesByName("cs2");
+            try
+            {
+                foreach (var p in cs2Procs)
+                {
+                    ApplyCpuSetToProcess(p.Id, Array.Empty<uint>());
+                }
+            }
+            catch { }
+            finally
+            {
+                foreach (var p in cs2Procs) p.Dispose();
+            }
+        }
+
+        private static bool ApplyCpuSetToProcess(int pid, uint[] cpuSetIds)
+        {
+            IntPtr hProc = IntPtr.Zero;
+            try
+            {
+                const uint PROCESS_SET_INFORMATION = 0x0200;
+                const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+                hProc = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+                if (hProc == IntPtr.Zero) return false;
+                return SetProcessDefaultCpuSets(hProc, cpuSetIds.Length > 0 ? cpuSetIds : null, (uint)cpuSetIds.Length);
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                if (hProc != IntPtr.Zero) CloseHandle(hProc);
+            }
+        }
+
+        private static (bool IsHybrid, uint[] PCoreIds, int TotalCount) DetectHybridPerformanceCpuSetIds()
+        {
+            IntPtr buf = IntPtr.Zero;
+            try
+            {
+                uint needed = 0;
+                GetSystemCpuSetInformation(IntPtr.Zero, 0, out needed, IntPtr.Zero, 0);
+                if (needed == 0) return (false, Array.Empty<uint>(), 0);
+
+                buf = Marshal.AllocHGlobal((int)needed);
+                if (!GetSystemCpuSetInformation(buf, needed, out needed, IntPtr.Zero, 0))
+                    return (false, Array.Empty<uint>(), 0);
+
+                var entries = new List<(uint Id, byte EffClass)>();
+                int offset = 0;
+                while (offset + 20 <= (int)needed)
+                {
+                    IntPtr cur = IntPtr.Add(buf, offset);
+                    int size = Marshal.ReadInt32(cur, 0);
+                    int type = Marshal.ReadInt32(cur, 4);
+                    if (size <= 0) break;
+                    if (type == 0)
+                    {
+                        uint id = unchecked((uint)Marshal.ReadInt32(cur, 8));
+                        byte effClass = Marshal.ReadByte(cur, 18);
+                        entries.Add((id, effClass));
+                    }
+                    offset += size;
+                }
+
+                if (entries.Count == 0) return (false, Array.Empty<uint>(), 0);
+                var classes = entries.Select(e => e.EffClass).Distinct().ToList();
+                if (classes.Count <= 1) return (false, Array.Empty<uint>(), entries.Count);
+
+                byte maxEff = classes.Max();
+                var pCores = entries.Where(e => e.EffClass == maxEff).Select(e => e.Id).ToArray();
+                return (pCores.Length > 0 && pCores.Length < entries.Count, pCores, entries.Count);
+            }
+            catch
+            {
+                return (false, Array.Empty<uint>(), 0);
+            }
+            finally
+            {
+                if (buf != IntPtr.Zero) Marshal.FreeHGlobal(buf);
+            }
+        }
+
         public void StartMonitoring()
         {
             if (_pollTimer != null) return;
@@ -185,7 +348,7 @@ namespace CS2CompReady.Services
 
         private void CheckProcessesTick()
         {
-            if (!IsEnabled && !AntiLagGuardEnabled) return;
+            if (!IsEnabled && !AntiLagGuardEnabled && !PinCs2ToPerformanceCores) return;
             if (Interlocked.Exchange(ref _isChecking, 1) == 1) return;
 
             try
@@ -243,6 +406,20 @@ namespace CS2CompReady.Services
                             StateChanged?.Invoke();
                         }
 
+                        if (PinCs2ToPerformanceCores && foundName.Equals("cs2.exe", StringComparison.OrdinalIgnoreCase) && foundProc.Id != _lastPinnedCs2Pid)
+                        {
+                            var (isHybrid, pCoreIds, totalCores) = DetectHybridPerformanceCpuSetIds();
+                            if (isHybrid && pCoreIds.Length >= 2 && ApplyCpuSetToProcess(foundProc.Id, pCoreIds))
+                            {
+                                _lastPinnedCs2Pid = foundProc.Id;
+                                StatusLog?.Invoke($"[P-Core Pinning] cs2.exe привязан к {pCoreIds.Length}/{totalCores} P-ядрам (Windows CPU Sets, защита от микрофризов на E-ядрах).");
+                            }
+                            else
+                            {
+                                _lastPinnedCs2Pid = foundProc.Id;
+                            }
+                        }
+
                         if (AntiLagGuardEnabled && !_antiLagPausedUpdates)
                         {
                             _activeGameName = string.IsNullOrWhiteSpace(_activeGameName) ? foundName : _activeGameName;
@@ -256,6 +433,7 @@ namespace CS2CompReady.Services
                 }
                 else
                 {
+                    _lastPinnedCs2Pid = 0;
                     if (_boostActiveForGame)
                     {
                         RestoreAfterGameExit();

@@ -214,30 +214,5 @@ namespace CS2CompReady.Services
             return CreateDefaultPresets().FirstOrDefault(p => p.Id == id)?.Clone()
                    ?? CreateDefaultPresets()[0];
         }
-
-        public static int EstimateBaseFps(HardwareSpecsResult? specs)
-        {
-            if (specs == null) return 260;
-            string tier = new Cs2ConfigService().ClassifyHardwareTier(specs);
-            return tier switch
-            {
-                "High-End / Pro" => 360,
-                "Low-End" => 150,
-                _ => 260
-            };
-        }
-
-        public static int EstimateBaseWatts(HardwareSpecsResult? specs)
-        {
-            if (specs == null) return 190;
-            if (specs.IsLaptop) return 115;
-            string tier = new Cs2ConfigService().ClassifyHardwareTier(specs);
-            return tier switch
-            {
-                "High-End / Pro" => 240,
-                "Low-End" => 135,
-                _ => 195
-            };
-        }
     }
 }

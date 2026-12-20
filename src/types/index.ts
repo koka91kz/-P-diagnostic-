@@ -104,6 +104,44 @@ export interface NetworkHealth {
   errorMessage?: string;
 }
 
+export interface ValveRelayPingItem {
+  regionName: string;
+  host: string;
+  pingMs: number | null;
+  status: 'ok' | 'timeout' | 'unreachable';
+}
+
+export interface BufferbloatTestResult {
+  idlePingMs: number;
+  loadedPingMs: number;
+  deltaMs: number;
+  grade: 'A+' | 'A' | 'B' | 'C' | 'N/A';
+  summary: string;
+  recommendedMaxPing: number;
+  relays: ValveRelayPingItem[];
+  testedAt: number;
+}
+
+export interface MtrHopItem {
+  hop: number;
+  host: string;
+  lossPercent: number;
+  avgMs: number | null;
+  maxMs: number | null;
+  status: 'ok' | 'warn' | 'loss' | 'timeout';
+}
+
+export interface MtrRouteReport {
+  regionKey: string;
+  regionName: string;
+  targetHost: string;
+  hops: MtrHopItem[];
+  verdict: string;
+  suspectScope: 'local' | 'isp' | 'clean' | 'unavailable';
+  source: 'traceroute' | 'tcp_fallback';
+  testedAt: number;
+}
+
 export interface DriverItem {
   id: string;
   category: 'gpu' | 'audio' | 'network' | 'chipset' | 'display';

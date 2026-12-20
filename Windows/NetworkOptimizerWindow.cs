@@ -48,7 +48,7 @@ namespace CS2CompReady.Windows
             });
             header.Children.Add(new TextBlock
             {
-                Text = "Устранение скачков джиттера, потерь пакетов, приоритет QoS DSCP 46 для cs2.exe и сброс сетевого кэша.",
+                Text = "Устранение скачков джиттера, потерь пакетов, отключение сна NIC и защита Premier SDR от пинга 1000 мс.",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
                 FontSize = 11.5,
                 Margin = new Thickness(0, 4, 0, 0)
@@ -66,10 +66,10 @@ namespace CS2CompReady.Windows
             };
             var optsPanel = new StackPanel();
 
-            _chkQosp46 = new CheckBox { Content = "Применить QoS DSCP 46 приоритет трафика для cs2.exe", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
-            _chkThrottling = new CheckBox { Content = "Отключить сетевой троттлинг (NetworkThrottlingIndex = FFFFFFFF)", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
-            _chkNicPower = new CheckBox { Content = "Отключить энергосбережение сетевого адаптера (предотвращает микролаги Wi-Fi)", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
-            _chkDnsFlush = new CheckBox { Content = "Сбросить кэш DNS и обновить конфигурацию TCP/IP (ipconfig /flushdns)", IsChecked = true, Foreground = Brushes.White, FontSize = 12 };
+            _chkQosp46 = new CheckBox { Content = "Включить QoS DSCP 46 для cs2.exe (выкл. по умолчанию — может вызывать 1000 мс в Premier SDR)", IsChecked = false, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+            _chkThrottling = new CheckBox { Content = "Отключить сетевой троттлинг и алгоритм Нейгла (TCPNoDelay = 1)", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+            _chkNicPower = new CheckBox { Content = "Отключить энергосбережение сетевого адаптера и EEE (убирает микролаги и отвалы)", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+            _chkDnsFlush = new CheckBox { Content = "Сбросить кэш DNS и обновить конфигурацию (ipconfig /flushdns)", IsChecked = true, Foreground = Brushes.White, FontSize = 12 };
 
             optsPanel.Children.Add(_chkQosp46);
             optsPanel.Children.Add(_chkThrottling);
@@ -134,18 +134,23 @@ namespace CS2CompReady.Windows
 
         private async Task ApplyNetworkOptimizationsAsync()
         {
-            _logBox.Text = "[Network Engine] Применение сетевых твиков и QoS для CS2...\n";
+            bool useDscp = _chkQosp46.IsChecked == true;
+            bool useNagle = _chkThrottling.IsChecked == true;
+            bool useNicPower = _chkNicPower.IsChecked == true;
+            bool useFlush = _chkDnsFlush.IsChecked == true;
+
+            _logBox.Text = "[Network Engine] Применение выбранных сетевых параметров для CS2...\n";
             await Task.Run(() =>
             {
-                _optService.ApplyNetworkQoSOptimizations();
-                AppendLog("✓ Сетевые параметры (NetworkThrottlingIndex, QoS DSCP 46, DNS Flush, энергосбережение NIC) применены.");
+                var logs = _optService.ApplySelectedNetworkTweaks(useNagle, useNicPower, useFlush, useDscp);
+                foreach (var l in logs) AppendLog(l);
 
                 AppendLog("[Test] Замер пинга и джиттера до игровых узлов Valve (15 ICMP зондов)...");
                 var result = _jitterService.Run15ProbeJitterTestAsync().GetAwaiter().GetResult();
                 AppendLog($"[Результат] Пинг: {result.AvgPing:F1}ms | Jitter: ±{result.Jitter:F2}ms | Потери: {result.PacketLossPercent:F1}%");
             });
 
-            _onLog("[Network] Сеть полностью оптимизирована.");
+            _onLog("[Network] Выбранные сетевые настройки применены.");
         }
 
         private void AppendLog(string msg)

@@ -1,6 +1,8 @@
 import express from 'express';
 import dotenv from 'dotenv';
+import net from 'net';
 import path from 'path';
+import { execFile } from 'child_process';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import { buildAllInOneInstallerCmd } from './src/data/optimizationScript.js';
@@ -96,6 +98,225 @@ app.get('/api/ping', (_req, res) => {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
   res.status(200).json({ ts: Date.now() });
+});
+
+// GET /api/network/download-probe — Streams ~6 MB chunk for genuine concurrent Bufferbloat RTT measurement
+app.get('/api/network/download-probe', (req, res) => {
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const chunk = Buffer.alloc(256 * 1024, 0x42);
+  let sent = 0;
+  const maxChunks = 24; // ~6 MB
+  let closed = false;
+  req.on('close', () => {
+    closed = true;
+  });
+
+  const pushNext = () => {
+    if (closed || sent >= maxChunks) {
+      if (!closed) res.end();
+      return;
+    }
+    sent++;
+    const canContinue = res.write(chunk);
+    if (canContinue) {
+      setImmediate(pushNext);
+    } else {
+      res.once('drain', pushNext);
+    }
+  };
+  pushNext();
+});
+
+const VALVE_SDR_RELAYS = [
+  { key: 'stockholm', regionName: 'Stockholm (SE)', host: '162.254.199.181' },
+  { key: 'frankfurt', regionName: 'Frankfurt (DE)', host: '162.254.197.180' },
+  { key: 'vienna', regionName: 'Vienna (AT)', host: '146.66.155.1' },
+  { key: 'helsinki', regionName: 'Helsinki (FI)', host: '185.25.181.1' },
+  { key: 'warsaw', regionName: 'Warsaw (PL)', host: '155.133.248.34' },
+];
+
+const VALVE_SDR_RELAY_MAP = new Map(VALVE_SDR_RELAYS.map((r) => [r.key, r]));
+
+function measureTcpRtt(host: string, port = 27015, timeoutMs = 950): Promise<{ pingMs: number | null; status: 'ok' | 'timeout' | 'unreachable' }> {
+  return new Promise((resolve) => {
+    const start = process.hrtime.bigint();
+    const socket = net.createConnection({ host, port });
+    let settled = false;
+
+    const finish = (pingMs: number | null, status: 'ok' | 'timeout' | 'unreachable') => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve({ pingMs, status });
+    };
+
+    socket.setTimeout(timeoutMs);
+    socket.on('connect', () => {
+      const ms = Number(process.hrtime.bigint() - start) / 1_000_000;
+      finish(Number(ms.toFixed(1)), 'ok');
+    });
+    socket.on('error', (err: NodeJS.ErrnoException) => {
+      const ms = Number(process.hrtime.bigint() - start) / 1_000_000;
+      if (err.code === 'ECONNREFUSED' || err.code === 'ECONNRESET') {
+        // TCP RST arrived cleanly from remote host/router -> genuine RTT measured
+        finish(Number(ms.toFixed(1)), 'ok');
+      } else {
+        finish(null, 'unreachable');
+      }
+    });
+    socket.on('timeout', () => {
+      finish(null, 'timeout');
+    });
+  });
+}
+
+// GET /api/network/valve-relays — Real non-mock TCP RTT probes to Valve SDR PoPs
+app.get('/api/network/valve-relays', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const results = await Promise.all(
+    VALVE_SDR_RELAYS.map(async (relay) => {
+      const probe = await measureTcpRtt(relay.host, 27015, 950);
+      return {
+        regionName: relay.regionName,
+        host: relay.host,
+        pingMs: probe.pingMs,
+        status: probe.status,
+      };
+    })
+  );
+  results.sort((a, b) => (a.pingMs ?? 9999) - (b.pingMs ?? 9999));
+  const best = results.find((r) => typeof r.pingMs === 'number');
+  const recommendedMaxPing = best && best.pingMs !== null
+    ? Math.max(40, Math.min(150, Math.ceil(best.pingMs + 20)))
+    : 65;
+
+  res.status(200).json({ relays: results, recommendedMaxPing });
+});
+
+function runTracerouteSafe(host: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(
+      'traceroute',
+      ['-n', '-w', '1', '-q', '2', '-m', '12', host],
+      { timeout: 10000, maxBuffer: 256 * 1024 },
+      (err, stdout) => {
+        if (err && !stdout) {
+          resolve(null);
+          return;
+        }
+        resolve(stdout || null);
+      }
+    );
+  });
+}
+
+// GET /api/network/mtr?region=stockholm|frankfurt|vienna|helsinki|warsaw
+// Strictly allowlisted hosts (zero raw user input passed to any command)
+app.get('/api/network/mtr', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const rawRegion = typeof req.query.region === 'string' ? req.query.region.trim().toLowerCase() : 'frankfurt';
+  const target = VALVE_SDR_RELAY_MAP.get(rawRegion) || VALVE_SDR_RELAY_MAP.get('frankfurt')!;
+
+  const traceOut = await runTracerouteSafe(target.host);
+  if (traceOut) {
+    const hops: Array<{
+      hop: number;
+      host: string;
+      lossPercent: number;
+      avgMs: number | null;
+      maxMs: number | null;
+      status: 'ok' | 'warn' | 'loss' | 'timeout';
+    }> = [];
+
+    const lines = traceOut.split(/\r?\n/).slice(1);
+    for (const line of lines) {
+      const m = line.trim().match(/^(\d+)\s+(.*)$/);
+      if (!m) continue;
+      const hopNum = Number(m[1]);
+      const rest = m[2];
+      const ipMatch = rest.match(/(\d{1,3}(?:\.\d{1,3}){3})/);
+      const host = ipMatch ? ipMatch[1] : '*';
+      const rtts = [...rest.matchAll(/(\d+(?:\.\d+)?)\s*ms/g)].map((x) => Number(x[1]));
+      const stars = (rest.match(/(?:^|\s)\*(?=\s|$)/g) || []).length;
+      const totalProbes = rtts.length + stars;
+      const lossPercent = totalProbes > 0 ? Math.round((stars / totalProbes) * 100) : 100;
+      const avgMs = rtts.length > 0 ? Number((rtts.reduce((a, b) => a + b, 0) / rtts.length).toFixed(1)) : null;
+      const maxMs = rtts.length > 0 ? Number(Math.max(...rtts).toFixed(1)) : null;
+      const status =
+        rtts.length === 0
+          ? 'timeout'
+          : lossPercent >= 25
+            ? 'loss'
+            : (maxMs ?? 0) > 120
+              ? 'warn'
+              : 'ok';
+      hops.push({ hop: hopNum, host, lossPercent, avgMs, maxMs, status });
+    }
+
+    if (hops.length > 0) {
+      const hop1 = hops.find((h) => h.hop === 1);
+      const laterLoss = hops.find((h) => h.hop >= 2 && (h.lossPercent >= 25 || (h.maxMs ?? 0) > 150) && h.host !== '*');
+      let suspectScope: 'local' | 'isp' | 'clean' | 'unavailable' = 'clean';
+      let verdict = `Маршрут до ${target.regionName} чистый: критических потерь на узлах не обнаружено.`;
+      if (hop1 && (hop1.lossPercent >= 25 || (hop1.avgMs ?? 0) > 25)) {
+        suspectScope = 'local';
+        verdict = `Подозрение на локальную сеть / роутер (узел #1: ${hop1.avgMs ?? '—'} ms, потери ${hop1.lossPercent}%). Проверьте кабель Ethernet / Wi-Fi.`;
+      } else if (laterLoss) {
+        suspectScope = 'isp';
+        verdict = `Проблема на магистрали провайдера (узел #${laterLoss.hop} ${laterLoss.host}: пик ${laterLoss.maxMs ?? '—'} ms, потери ${laterLoss.lossPercent}%).`;
+      }
+      res.status(200).json({
+        regionKey: target.key,
+        regionName: target.regionName,
+        targetHost: target.host,
+        hops,
+        verdict,
+        suspectScope,
+        source: 'traceroute',
+        testedAt: Date.now(),
+      });
+      return;
+    }
+  }
+
+  // Honest fallback when container lacks raw ICMP / traceroute binary
+  const samples: number[] = [];
+  let lost = 0;
+  for (let i = 0; i < 3; i++) {
+    const probe = await measureTcpRtt(target.host, 27015, 950);
+    if (probe.pingMs !== null) {
+      samples.push(probe.pingMs);
+    } else {
+      lost++;
+    }
+  }
+  const lossPercent = Math.round((lost / 3) * 100);
+  const avgMs = samples.length > 0 ? Number((samples.reduce((a, b) => a + b, 0) / samples.length).toFixed(1)) : null;
+  const maxMs = samples.length > 0 ? Number(Math.max(...samples).toFixed(1)) : null;
+
+  res.status(200).json({
+    regionKey: target.key,
+    regionName: target.regionName,
+    targetHost: target.host,
+    hops: [
+      {
+        hop: 1,
+        host: target.host,
+        lossPercent,
+        avgMs,
+        maxMs,
+        status: samples.length === 0 ? 'timeout' : lossPercent > 0 ? 'loss' : (maxMs ?? 0) > 120 ? 'warn' : 'ok',
+      },
+    ],
+    verdict:
+      samples.length === 0
+        ? `Среда браузера не пропускает ICMP traceroute, и TCP ${target.host}:27015 не ответил. Полный MTR по узлам (TTL 1..14) доступен локально в CS2CompReady.exe на Windows.`
+        : `Показан прямой TCP-замер до ${target.regionName} (${avgMs} ms, потери ${lossPercent}%). Для пошаговой диагностики роутер→провайдер (TTL 1..14) запустите MTR в Windows-версии (.exe).`,
+    suspectScope: samples.length === 0 ? 'unavailable' : lossPercent > 0 ? 'isp' : 'clean',
+    source: 'tcp_fallback',
+    testedAt: Date.now(),
+  });
 });
 
 // POST /api/ai/analyze-system

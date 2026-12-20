@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Upload, Copy, Check, Download, ShieldCheck, Cpu, AlertCircle } from 'lucide-react';
 import { DIAGNOSE_POWERSHELL_SCRIPT } from '../data/optimizationScript';
 import { parseWindowsReportJson, ParsedWindowsTelemetry } from '../services/systemDetector';
+import { copyToClipboard } from '../utils/clipboard';
 
 interface ImportReportModalProps {
   isOpen: boolean;
@@ -60,7 +61,7 @@ export const ImportReportModal: React.FC<ImportReportModalProps> = ({
   };
 
   const handleCopyPsScript = () => {
-    navigator.clipboard.writeText(DIAGNOSE_POWERSHELL_SCRIPT);
+    void copyToClipboard(DIAGNOSE_POWERSHELL_SCRIPT);
     setCopiedCmd(true);
     setTimeout(() => setCopiedCmd(false), 2000);
   };

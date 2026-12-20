@@ -71,7 +71,13 @@ namespace CS2CompReady.Services
             ("crystaldisk", "CrystalDewWorld.CrystalDiskInfo", "CrystalDiskInfo (проверка здоровья SSD/HDD)"),
             ("logitech", "Logitech.GHUB", "Logitech G HUB (драйвер и мышь)"),
             ("razer", "RazerInc.RazerInstaller", "Razer Synapse"),
-            ("steelseries", "SteelSeries.GG", "SteelSeries GG")
+            ("steelseries", "SteelSeries.GG", "SteelSeries GG"),
+            ("fancontrol", "Rem0o.FanControl", "FanControl (кривые вентиляторов CPU/GPU)"),
+            ("capframex", "CXWorld.CapFrameX", "CapFrameX (анализ 0.1% Low и фреймтайма)"),
+            ("presentmon", "Intel.PresentMon", "Intel PresentMon (замер GPU Busy и Latency)"),
+            ("sophiapp", "TeamSophia.SophiApp", "SophiApp (открытая очистка телеметрии Windows)"),
+            ("librehardwaremonitor", "LibreHardwareMonitor.LibreHardwareMonitor", "LibreHardwareMonitor (датчики температур и нагрузок)"),
+            ("nvidiaprofileinspector", "Orbmu2k.nvidiaProfileInspector", "NVIDIA Profile Inspector (импорт .nip профиля CS2)")
         };
 
         public string? CheckSafetyViolation(string commandOrPrompt)
@@ -250,7 +256,7 @@ namespace CS2CompReady.Services
                 return new SafeCommandProposal
                 {
                     Title = "Устранить все найденные программные дефекты",
-                    Description = "Питание Max + Unpark ядер, откл. NetworkThrottling/GameDVR, вкл. GameMode/HAGS, QoS DSCP 46, очистка ОЗУ и скан устройств.",
+                    Description = "Питание Max + Unpark ядер, откл. NetworkThrottling/GameDVR, Game Mode (без принуд. HAGS), защита Premier SDR (без DSCP 46), очистка ОЗУ и скан устройств.",
                     CommandPreview = "FixAllDetectedDefects()",
                     BuiltInAction = "fix_all"
                 };
@@ -293,9 +299,9 @@ namespace CS2CompReady.Services
             {
                 return new SafeCommandProposal
                 {
-                    Title = "Сбросить DNS-кэш и применить QoS DSCP 46 для CS2",
-                    Description = "Очищает DNS-кэш, отключает энергосбережение сетевого адаптера и ставит приоритет DSCP 46 для cs2.exe.",
-                    CommandPreview = "Clear-DnsClientCache; Disable-NetAdapterPowerManagement; New-NetQosPolicy CS2_QoS_DSCP46",
+                    Title = "Сбросить DNS-кэш, снять DSCP 46 и включить TCPNoDelay",
+                    Description = "Очищает DNS-кэш, отключает энергосбережение сетевого адаптера, снимает конфликтный QoS DSCP 46 (защита Premier SDR) и включает TCPNoDelay=1.",
+                    CommandPreview = "Clear-DnsClientCache; Disable-NetAdapterPowerManagement; Remove-NetQosPolicy CS2_QoS_DSCP46; TCPNoDelay=1",
                     BuiltInAction = "optimize_network"
                 };
             }
@@ -349,8 +355,8 @@ namespace CS2CompReady.Services
             {
                 return new SafeCommandProposal
                 {
-                    Title = "Комплексный анти-фриз буст CS2 (Unpark CPU, GameDVR Off, QoS DSCP 46, Standby RAM)",
-                    Description = "Применяет максимальную схему питания, убирает парковку ядер CPU, отключает фоновую запись GameDVR, очищает Standby List ОЗУ и настраивает QoS для cs2.exe.",
+                    Title = "Комплексный анти-фриз буст CS2 (Unpark CPU, GameDVR Off, защита Premier SDR, Standby RAM)",
+                    Description = "Применяет максимальную схему питания, убирает парковку ядер CPU, отключает фоновую запись GameDVR, очищает Standby List ОЗУ и включает TCPNoDelay (без DSCP 46).",
                     CommandPreview = "FixAllDetectedDefects()",
                     BuiltInAction = "fix_all"
                 };
@@ -442,7 +448,7 @@ namespace CS2CompReady.Services
                                 return (true, CleanTempFoldersSafely());
                             case "optimize_network":
                                 opt.ApplyNetworkQoSOptimizations();
-                                return (true, "Сеть оптимизирована (NetworkThrottlingIndex=off, QoS DSCP 46, DNS очищен).");
+                                return (true, "Сеть оптимизирована (NetworkThrottlingIndex=off, DSCP 46 снят для защиты Premier SDR, TCPNoDelay=1, DNS очищен).");
                             case "power_ultimate":
                                 opt.ApplyPowerPlanAndUnparkCores();
                                 return (true, "Активирована производительная схема питания и отключена парковка ядер.");
@@ -459,7 +465,7 @@ namespace CS2CompReady.Services
                             case "fix_all":
                                 new BackupService().CreateFullBackup();
                                 opt.FixAllDetectedDefects(true);
-                                return (true, "Все программные дефекты устранены (Питание, Сеть, GameDVR, GameMode, HAGS, ОЗУ).");
+                                return (true, "Все программные дефекты устранены (Питание, Сеть с защитой SDR, GameDVR Off, GameMode без принуд. HAGS, ОЗУ).");
                             case "revert_backup":
                                 new BackupService().RevertFullBackup();
                                 return (true, "Исходные настройки восстановлены из Backups.");

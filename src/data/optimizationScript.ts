@@ -294,23 +294,43 @@ Write-Host "[2/5] Активация схемы питания и Core Unparking
 & powercfg.exe -setactive e9a42b02-d5df-448d-aa00-03f14749eb61
 & powercfg.exe -setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100
 & powercfg.exe -setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMAXCORES 100
+& powercfg.exe -setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0
+& powercfg.exe -setdcvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0
 & powercfg.exe -setactive SCHEME_CURRENT
-Write-Host "  -> Схема «Максимальная производительность» активна. Парковка ядер отключена." -ForegroundColor Green
+$usbKey = "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\USB"
+if (Test-Path $usbKey) { Set-ItemProperty -Path $usbKey -Name "DisableSelectiveSuspend" -Value 1 -Type DWord -ErrorAction SilentlyContinue }
+Write-Host "  -> Схема «Максимальная производительность» активна. Парковка ядер и USB Selective Suspend отключены." -ForegroundColor Green
 
-# ШАГ 3: Сеть без джиттера: энергосбережение NIC + QoS DSCP 46 для cs2.exe + снятие троттлинга
+# ШАГ 3: Сеть без джиттера и скачков Premier (защита Steam SDR): без DSCP 46, отключение Teredo/EEE, TCPNoDelay на активном интерфейсе
 Write-Host ""
-Write-Host "[3/5] Сетевая оптимизация против Jitter и потерь пакетов..." -ForegroundColor Yellow
+Write-Host "[3/5] Сетевая оптимизация (защита Premier SDR, отключение EEE/Teredo, TCPNoDelay)..." -ForegroundColor Yellow
 Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex" -Value 0xffffffff -Type DWord
 Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "SystemResponsiveness" -Value 10 -Type DWord
 
-Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue
-
-if (Get-NetQosPolicy -Name "CS2_QoS_DSCP46" -ErrorAction SilentlyContinue) {
-    Remove-NetQosPolicy -Name "CS2_QoS_DSCP46" -Confirm:$false
+Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | ForEach-Object {
+    Disable-NetAdapterPowerManagement -Name $_.Name -NoRestart -ErrorAction SilentlyContinue
+    Disable-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword "*EEE" -NoRestart -ErrorAction SilentlyContinue
+    Disable-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword "GreenEthernet" -NoRestart -ErrorAction SilentlyContinue
 }
-New-NetQosPolicy -Name "CS2_QoS_DSCP46" -AppPathNameMatchCondition "cs2.exe" -DSCPAction 46 -ThrottleRateActionBitsPerSecond 0 | Out-Null
+
+# Удаляем старую политику DSCP 46 (может вызывать пинг 1000 мс в CS2 Premier через Steam SDR)
+if (Get-NetQosPolicy -Name "CS2_QoS_DSCP46" -ErrorAction SilentlyContinue) {
+    Remove-NetQosPolicy -Name "CS2_QoS_DSCP46" -Confirm:$false -ErrorAction SilentlyContinue
+}
+& netsh.exe interface teredo set state disabled | Out-Null
+& netsh.exe interface 6to4 set state disabled | Out-Null
+& netsh.exe interface isatap set state disabled | Out-Null
+
+Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null } | ForEach-Object {
+    $guid = $_.NetAdapter.InterfaceGuid
+    $ifPath = "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\$guid"
+    if (Test-Path $ifPath) {
+        Set-ItemProperty -Path $ifPath -Name "TCPNoDelay" -Value 1 -Type DWord -ErrorAction SilentlyContinue
+        Set-ItemProperty -Path $ifPath -Name "TcpAckFrequency" -Value 1 -Type DWord -ErrorAction SilentlyContinue
+    }
+}
 Clear-DnsClientCache
-Write-Host "  -> NetworkThrottlingIndex отключен, энергосбережение NIC снято, QoS DSCP 46 для cs2.exe активен." -ForegroundColor Green
+Write-Host "  -> Сеть оптимизирована: DSCP 46 снят (Premier SDR OK), EEE/Teredo выкл, TCPNoDelay=1." -ForegroundColor Green
 
 # ШАГ 4: Очистка памяти
 Write-Host ""
@@ -318,14 +338,22 @@ Write-Host "[4/5] Освобождение памяти..." -ForegroundColor Yel
 [System.GC]::Collect()
 Write-Host "  -> Рабочие наборы памяти очищены." -ForegroundColor Green
 
-# ШАГ 5: Приоритеты Windows MMCSS, отключение акселерации мыши и фонового захвата GameDVR
+# ШАГ 5: Приоритеты Windows MMCSS, CPU Scheduling, PowerThrottling Off, Raw Input 1:1 и защита от вылетов CS2
 Write-Host ""
-Write-Host "[5/5] Настройка MMCSS, Game Mode, отключение GameDVR и акселерации мыши..." -ForegroundColor Yellow
+Write-Host "[5/5] Настройка MMCSS, Win32PrioritySeparation (0x26), GameDVR Off и очистка IFEO cs2.exe..." -ForegroundColor Yellow
 $gamesKey = "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games"
 Set-ItemProperty -Path $gamesKey -Name "GPU Priority" -Value 8 -Type DWord
 Set-ItemProperty -Path $gamesKey -Name "Priority" -Value 6 -Type DWord
 Set-ItemProperty -Path $gamesKey -Name "Scheduling Category" -Value "High" -Type String
 Set-ItemProperty -Path $gamesKey -Name "SFIO Priority" -Value "High" -Type String
+
+Set-ItemProperty -Path "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl" -Name "Win32PrioritySeparation" -Value 0x26 -Type DWord -ErrorAction SilentlyContinue
+$ptKey = "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling"
+if (!(Test-Path $ptKey)) { New-Item -Path $ptKey -Force | Out-Null }
+Set-ItemProperty -Path $ptKey -Name "PowerThrottlingOff" -Value 1 -Type DWord -ErrorAction SilentlyContinue
+
+# Чистка старого IFEO cs2.exe (не форсируем приоритет процесса во избежание конфликтов с VAC/FACEIT/звуком)
+Remove-Item -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\cs2.exe" -Recurse -Force -ErrorAction SilentlyContinue
 
 Set-ItemProperty -Path "HKCU:\\Control Panel\\Mouse" -Name "MouseSpeed" -Value "0" -Type String
 Set-ItemProperty -Path "HKCU:\\Control Panel\\Mouse" -Name "MouseThreshold1" -Value "0" -Type String
@@ -337,7 +365,7 @@ if (!(Test-Path "HKCU:\\System\\GameConfigStore")) { New-Item -Path "HKCU:\\Syst
 Set-ItemProperty -Path "HKCU:\\System\\GameConfigStore" -Name "GameDVR_Enabled" -Value 0 -Type DWord
 if (!(Test-Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR")) { New-Item -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR" -Force | Out-Null }
 Set-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR" -Name "AppCaptureEnabled" -Value 0 -Type DWord
-Write-Host "  -> MMCSS, Игровой режим (On), GameDVR (Off) и 1:1 Raw Input настроены." -ForegroundColor Green
+Write-Host "  -> MMCSS, Win32PrioritySeparation 0x26, Game Mode (On), GameDVR (Off) и 1:1 Raw Input настроены." -ForegroundColor Green
 
 Write-Host ""
 Write-Host "========================================================" -ForegroundColor Yellow
@@ -357,6 +385,10 @@ if (-NOT ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 
 Write-Host "[CS2 CompReady] Восстановление стандартных настроек Windows..." -ForegroundColor Cyan
 & powercfg.exe -setactive 381b4222-f694-41f0-9685-ff5bb260df2e
+& powercfg.exe -setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 1 | Out-Null
+& powercfg.exe -setdcvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 1 | Out-Null
+& powercfg.exe -setactive SCHEME_CURRENT | Out-Null
+Remove-ItemProperty -Path "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\USB" -Name "DisableSelectiveSuspend" -ErrorAction SilentlyContinue
 
 if (Get-NetQosPolicy -Name "CS2_QoS_DSCP46" -ErrorAction SilentlyContinue) {
     Remove-NetQosPolicy -Name "CS2_QoS_DSCP46" -Confirm:$false
@@ -369,6 +401,19 @@ Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\
 $gamesKey = "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games"
 Set-ItemProperty -Path $gamesKey -Name "Priority" -Value 2 -Type DWord
 Set-ItemProperty -Path $gamesKey -Name "Scheduling Category" -Value "Medium" -Type String
+
+Set-ItemProperty -Path "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl" -Name "Win32PrioritySeparation" -Value 2 -Type DWord -ErrorAction SilentlyContinue
+if (Test-Path "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling") {
+    Set-ItemProperty -Path "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling" -Name "PowerThrottlingOff" -Value 0 -Type DWord -ErrorAction SilentlyContinue
+}
+Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null } | ForEach-Object {
+    $guid = $_.NetAdapter.InterfaceGuid
+    $ifPath = "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\$guid"
+    if (Test-Path $ifPath) {
+        Remove-ItemProperty -Path $ifPath -Name "TCPNoDelay" -ErrorAction SilentlyContinue
+        Remove-ItemProperty -Path $ifPath -Name "TcpAckFrequency" -ErrorAction SilentlyContinue
+    }
+}
 
 Set-ItemProperty -Path "HKCU:\\Control Panel\\Mouse" -Name "MouseSpeed" -Value "1" -Type String
 Set-ItemProperty -Path "HKCU:\\Control Panel\\Mouse" -Name "MouseThreshold1" -Value "6" -Type String
@@ -485,6 +530,7 @@ export function buildCs2AutoexecConfig(opts: Cs2AutoexecOptions): {
     '// --- Сеть и соединение ---',
     `rate "${opts.rate}"`,
     `cl_net_buffer_ticks "${opts.netBufferTicks}"`,
+    'net_maxroutable "1100"',
     'cl_predict "1"',
     '',
     '// --- FPS, фреймтайм и охлаждение ---',
@@ -805,7 +851,7 @@ export function insertProCrosshairIntoAutoexec(existingCfg: string, presetKey: P
   return `${cleaned.trimEnd()}\n\n${block}\nhost_writeconfig\n`;
 }
 
-export type AutoexecPresetId = 'best_for_pc' | 'max_fps' | 'low_end_pc' | 'faceit_lan' | 'wifi_buffer';
+export type AutoexecPresetId = 'best_for_pc' | 'max_fps' | 'low_end_pc' | 'premier_sdr' | 'faceit_lan' | 'wifi_buffer';
 
 export function buildCs2AutoexecPreset(
   presetId: AutoexecPresetId,
@@ -876,6 +922,23 @@ export function buildCs2AutoexecPreset(
       drawTracers: false,
     });
   }
+  if (presetId === 'premier_sdr') {
+    return buildCs2AutoexecConfig({
+      fpsMax: 300,
+      fpsMaxUi: 120,
+      rate: 393216,
+      netBufferTicks: 1,
+      lowLatencyTick: true,
+      playerContrast: true,
+      headphoneEq: 0,
+      showTelemetryHud: true,
+      skipIntro: true,
+      measuredHz: opts?.measuredHz,
+      cpuCores: opts?.cpuCores,
+      launchFpsMax: 300,
+      sndMixahead: 0.025,
+    });
+  }
   const isWifi = opts?.isWifi ?? false;
   return buildCs2AutoexecConfig({
     fpsMax: 0,
@@ -925,7 +988,15 @@ export function buildSteamRepairAndRestartPowerShell(): string {
 }
 
 export function buildCs2FullRepairPowerShell(): string {
-  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[CS2 Repair] Полный откат рискованных твиков и восстановление стабильности CS2..." -ForegroundColor Cyan; & powercfg.exe -setactive 381b4222-f694-41f0-9685-ff5bb260df2e; & powercfg.exe -setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 5; & powercfg.exe -setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100; & powercfg.exe -setactive SCHEME_CURRENT; Set-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex" -Value 10 -Type DWord; Set-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "SystemResponsiveness" -Value 20 -Type DWord; $gk = "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games"; Set-ItemProperty $gk -Name "Priority" -Value 2 -Type DWord; Set-ItemProperty $gk -Name "Scheduling Category" -Value "Medium" -Type String; Set-ItemProperty $gk -Name "SFIO Priority" -Value "Normal" -Type String; Set-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl" -Name "Win32PrioritySeparation" -Value 2 -Type DWord; Set-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling" -Name "PowerThrottlingOff" -Value 0 -Type DWord; Remove-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers" -Name "HwSchMode" -ErrorAction SilentlyContinue; foreach ($n in @("cs2.exe","steam.exe","steamwebhelper.exe")) { Remove-Item "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\$n" -Recurse -Force -ErrorAction SilentlyContinue }; $layers = "HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers"; if (Test-Path $layers) { (Get-Item $layers).Property | Where-Object { $_ -match '\\\\(cs2|steam|steamwebhelper)\\.exe$' } | ForEach-Object { Remove-ItemProperty $layers -Name $_ -ErrorAction SilentlyContinue } }; Get-ChildItem "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces" | ForEach-Object { Remove-ItemProperty $_.PSPath -Name "TCPNoDelay","TcpAckFrequency" -ErrorAction SilentlyContinue }; Remove-NetQosPolicy -Name "CS2_QoS_DSCP46" -Confirm:$false -ErrorAction SilentlyContinue; Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue; Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Set-DnsClientServerAddress -ResetServerAddresses -ErrorAction SilentlyContinue; Start-Service WSearch,DiagTrack,wuauserv,BITS -ErrorAction SilentlyContinue; Set-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "DownloadWhilePlaying" -Value 1 -Type DWord -ErrorAction SilentlyContinue; ipconfig /flushdns | Out-Null; Write-Host "[OK] Параметры Windows возвращены к стабильному стандарту! Перезагрузите ПК и проверьте файлы CS2 (steam://validate/730)." -ForegroundColor Green; Start-Process "steam://validate/730"`;
+  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[CS2 Repair] Диагностика причин вылетов + полный откат рискованных твиков..." -ForegroundColor Cyan; $cut = (Get-Date).AddDays(-7); $appCrashes = Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000,1001;StartTime=$cut} -MaxEvents 80 | Where-Object { $_.Message -match 'cs2\\.exe|rendersystemdx11|tier0\\.dll|client\\.dll' }; if ($appCrashes) { Write-Host ("⚠ Сбоев CS2 за 7 дней: " + @($appCrashes).Count + " — последний:") -ForegroundColor Yellow; ($appCrashes[0].Message -split "\\r?\\n" | Where-Object { $_ -match 'cs2|Faulting|Exception|модуля|исключения' } | Select-Object -First 4) | ForEach-Object { Write-Host ("   " + $_) -ForegroundColor DarkYellow } } else { Write-Host "✓ Сбоев cs2.exe в Application EventLog за 7 дней не найдено." -ForegroundColor Green }; $whea = Get-WinEvent -FilterHashtable @{LogName='System';Id=4101,18,19,20,41;StartTime=$cut} -MaxEvents 60 | Where-Object { $_.Id -eq 4101 -or $_.ProviderName -match 'WHEA|Display|nvlddmkm|amdkmdag' }; if ($whea) { Write-Host ("⚠ Найдены сбросы GPU TDR / ошибки WHEA CPU-RAM (" + @($whea).Count + "): обновите BIOS 0x129/0x12B (для i9 13/14 Gen) и проверьте XMP/драйвер DDU.") -ForegroundColor Red }; $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name); if ($cpu -match '13900|14900|13700|14700') { Write-Host ("ℹ Обнаружен " + $cpu + ": при вылетах в Premier/FACEIT проверьте Intel Default Settings и микрокод BIOS 0x129/0x12B (без MCE/авторазгона).") -ForegroundColor Cyan }; $osMem = Get-CimInstance Win32_OperatingSystem; $pfMb = [Math]::Round(($osMem.TotalVirtualMemorySize - $osMem.TotalVisibleMemorySize)/1MB); if ($pfMb -lt 8192) { Write-Host ("⚠ Файл подкачки всего " + $pfMb + " МБ — Source 2 может молча вылетать! Включите 16+ ГБ «По выбору системы».") -ForegroundColor Yellow }; & powercfg.exe -setactive 381b4222-f694-41f0-9685-ff5bb260df2e; & powercfg.exe -setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 5; & powercfg.exe -setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100; & powercfg.exe -setactive SCHEME_CURRENT; Set-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex" -Value 10 -Type DWord; Set-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "SystemResponsiveness" -Value 20 -Type DWord; $gk = "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games"; Set-ItemProperty $gk -Name "Priority" -Value 2 -Type DWord; Set-ItemProperty $gk -Name "Scheduling Category" -Value "Medium" -Type String; Set-ItemProperty $gk -Name "SFIO Priority" -Value "Normal" -Type String; Set-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl" -Name "Win32PrioritySeparation" -Value 2 -Type DWord; Set-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling" -Name "PowerThrottlingOff" -Value 0 -Type DWord; Remove-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers" -Name "HwSchMode" -ErrorAction SilentlyContinue; foreach ($n in @("cs2.exe","steam.exe","steamwebhelper.exe")) { Remove-Item "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\$n" -Recurse -Force -ErrorAction SilentlyContinue }; $layers = "HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers"; if (Test-Path $layers) { (Get-Item $layers).Property | Where-Object { $_ -match '\\\\(cs2|steam|steamwebhelper)\\.exe$' } | ForEach-Object { Remove-ItemProperty $layers -Name $_ -ErrorAction SilentlyContinue } }; Get-ChildItem "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces" | ForEach-Object { Remove-ItemProperty $_.PSPath -Name "TCPNoDelay","TcpAckFrequency" -ErrorAction SilentlyContinue }; Remove-NetQosPolicy -Name "CS2_QoS_DSCP46" -Confirm:$false -ErrorAction SilentlyContinue; netsh interface teredo set state disabled | Out-Null; Set-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "InGameServerBrowserMaxPings" -Value 250 -Type DWord -ErrorAction SilentlyContinue; Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue; Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Set-DnsClientServerAddress -ResetServerAddresses -ErrorAction SilentlyContinue; Start-Service WSearch,DiagTrack,wuauserv,BITS -ErrorAction SilentlyContinue; Set-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "DownloadWhilePlaying" -Value 1 -Type DWord -ErrorAction SilentlyContinue; ipconfig /flushdns | Out-Null; Write-Host "[OK] Параметры Windows возвращены к стабильному стандарту + удалён DSCP 46 для Premier SDR! Перезагрузите ПК и проверьте файлы CS2." -ForegroundColor Green; Start-Process "steam://validate/730"`;
+}
+
+export function buildPremierSdrPingFixPowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[Premier SDR Fix] Устранение скачков пинга до 1000 мс на ретрансляторах Valve (при нормальном FACEIT)..." -ForegroundColor Cyan; if (Get-NetQosPolicy -Name "CS2_QoS_DSCP46") { Remove-NetQosPolicy -Name "CS2_QoS_DSCP46" -Confirm:$false; Write-Host "✓ Удалена политика QoS DSCP 46 (главная причина 1000 мс пинга в Premier SDR)" -ForegroundColor Green }; netsh interface teredo set state disabled | Out-Null; netsh interface 6to4 set state disabled | Out-Null; netsh interface isatap set state disabled | Out-Null; Set-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "InGameServerBrowserMaxPings" -Value 250 -Type DWord; Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | ForEach-Object { Disable-NetAdapterPowerManagement -Name $_.Name -NoRestart; Set-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword "*EEE" -RegistryValue 0 -NoRestart; Set-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword "GreenEthernet" -RegistryValue 0 -NoRestart }; ipconfig /flushdns | Out-Null; Write-Host "✓ Готово! Teredo отключён, Steam MaxPings=250/мин, EEE выкл. В консоле CS2 добавьте: rate 393216; net_maxroutable 1100; cl_net_buffer_ticks 1" -ForegroundColor Green`;
+}
+
+export function buildOneClickAllBoostPowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[BoostLab 1-Click] Запуск комплексного безопасного буста (ПК + Сеть + CS2)..." -ForegroundColor Cyan; & powercfg.exe -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 | Out-Null; & powercfg.exe -setactive e9a42b02-d5df-448d-aa00-03f14749eb61 | Out-Null; if ($LASTEXITCODE -ne 0) { & powercfg.exe -setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c | Out-Null }; & powercfg.exe -setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 | Out-Null; & powercfg.exe -setactive SCHEME_CURRENT | Out-Null; Set-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\USB" -Name "DisableSelectiveSuspend" -Value 1 -Type DWord; Set-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl" -Name "Win32PrioritySeparation" -Value 0x26 -Type DWord; Set-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling" -Name "PowerThrottlingOff" -Value 1 -Type DWord; Set-ItemProperty "HKCU:\\System\\GameConfigStore" -Name "GameDVR_Enabled" -Value 0 -Type DWord; Set-ItemProperty "HKCU:\\Control Panel\\Mouse" -Name "MouseSpeed" -Value "0" -Type String; Set-ItemProperty "HKCU:\\Control Panel\\Mouse" -Name "MouseThreshold1" -Value "0" -Type String; Set-ItemProperty "HKCU:\\Control Panel\\Mouse" -Name "MouseThreshold2" -Value "0" -Type String; Remove-Item "$env:TEMP\\*" -Recurse -Force -ErrorAction SilentlyContinue; Set-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile" -Name "NetworkThrottlingIndex" -Value 0xffffffff -Type DWord; Get-ChildItem "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces" | Where-Object { $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue; ($p.IPAddress -or $p.DhcpIPAddress) -and ($p.DefaultGateway -or $p.DhcpDefaultGateway) } | ForEach-Object { Set-ItemProperty $_.PSPath -Name "TCPNoDelay" -Value 1 -Type DWord }; Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | ForEach-Object { Disable-NetAdapterPowerManagement -Name $_.Name -NoRestart; Set-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword "*EEE" -RegistryValue 0 -NoRestart }; Remove-NetQosPolicy -Name "CS2_QoS_DSCP46" -Confirm:$false -ErrorAction SilentlyContinue; netsh interface teredo set state disabled | Out-Null; Set-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "InGameServerBrowserMaxPings" -Value 250 -Type DWord; ipconfig /flushdns | Out-Null; $steamPath = (Get-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath").SteamPath; if ($steamPath) { $cs2Exe = Join-Path ($steamPath -replace '/','\\') "steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe"; if (Test-Path $cs2Exe) { New-Item "HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences" -Force | Out-Null; Set-ItemProperty "HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences" -Name $cs2Exe -Value "GpuPreference=2;" -Type String } }; Remove-Item "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\cs2.exe" -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "[OK] Буст ПК (USB Freeze=Off), Сети (без DSCP 46) и CS2 выполнен! Можно запускать игру." -ForegroundColor Green`;
 }
 
 export function buildEmergencyWinsockResetPowerShell(): string {
@@ -1097,7 +1168,7 @@ export function buildAllInOneInstallerCmd(
     buildCs2AutoexecConfig({
       fpsMax: 0,
       fpsMaxUi: 120,
-      rate: 1000000,
+      rate: 786432,
       netBufferTicks: 0,
       lowLatencyTick: true,
       playerContrast: true,
@@ -1253,4 +1324,159 @@ exit /b 0
   return cmdBody.replace(/\r?\n/g, '\r\n');
 }
 
+// ============================================================================
+// GitHub Power-Tools & Config Generators (PC / CS2 / Network)
+// ============================================================================
 
+export function buildTimerResolutionCheckPowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[TimerResolution] Настройка точного таймера Windows 0.5 ms (valleyofdoom/TimerResolution)..." -ForegroundColor Cyan; $k = "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel"; Set-ItemProperty -Path $k -Name "GlobalTimerResolutionRequests" -Value 1 -Type DWord -Force; Write-Host "✓ GlobalTimerResolutionRequests = 1 (Windows 11 разрешает 0.5 ms таймер для cs2.exe, без правки bcdedit)." -ForegroundColor Green; Start-Process "https://github.com/valleyofdoom/TimerResolution/releases/latest"`;
+}
+
+export function buildWeakPcDebloatPowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[Hellzerg Optimizer Lite] Безопасная очистка фонового мусора для слабого ПК (обратимо)..." -ForegroundColor Cyan; if (!(Test-Path "HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer")) { New-Item "HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer" -Force | Out-Null }; Set-ItemProperty "HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer" -Name "DisableSearchBoxSuggestions" -Value 1 -Type DWord; if (!(Test-Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search")) { New-Item "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search" -Force | Out-Null }; Set-ItemProperty "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search" -Name "BingSearchEnabled" -Value 0 -Type DWord; if (!(Test-Path "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh")) { New-Item "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh" -Force | Out-Null }; Set-ItemProperty "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh" -Name "AllowNewsAndInterests" -Value 0 -Type DWord; if (!(Test-Path "HKCU:\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot")) { New-Item "HKCU:\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot" -Force | Out-Null }; Set-ItemProperty "HKCU:\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot" -Name "TurnOffWindowsCopilot" -Value 1 -Type DWord; Stop-Service DiagTrack -Force -ErrorAction SilentlyContinue; Set-Service DiagTrack -StartupType Disabled -ErrorAction SilentlyContinue; $pt = "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling"; if (!(Test-Path $pt)) { New-Item $pt -Force | Out-Null }; Set-ItemProperty $pt -Name "PowerThrottlingOff" -Value 1 -Type DWord; & powercfg.exe -h off | Out-Null; Write-Host "✓ Bing/Виджеты/Copilot/DiagTrack отключены, гибернация снята (освобождено место на SSD)." -ForegroundColor Green`;
+}
+
+export function buildMsiModeCheckPowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[GoInterruptPolicy / MSI Mode] Проверка и включение MSI Mode для GPU и физической сетевой карты..." -ForegroundColor Cyan; $targets = @(); $targets += Get-CimInstance Win32_VideoController | Where-Object { $_.PNPDeviceID -like 'PCI*' } | Select-Object @{n='Kind';e={'GPU'}}, Name, PNPDeviceID; $targets += Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.PnpDeviceID -like 'PCI*' } | Select-Object @{n='Kind';e={'NIC'}}, @{n='Name';e={$_.InterfaceDescription}}, @{n='PNPDeviceID';e={$_.PnpDeviceID}}; foreach ($t in $targets) { $msiPath = "HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\$($t.PNPDeviceID)\\Device Parameters\\Interrupt Management\\MessageSignaledInterruptProperties"; if (!(Test-Path $msiPath)) { New-Item -Path $msiPath -Force | Out-Null }; $cur = (Get-ItemProperty $msiPath -Name "MSISupported").MSISupported; Set-ItemProperty -Path $msiPath -Name "MSISupported" -Value 1 -Type DWord -Force; Write-Host ("✓ [" + $t.Kind + "] " + $t.Name + " -> MSISupported: " + $cur + " -> 1 (перезагрузите ПК для применения)") -ForegroundColor Green }; Start-Process "https://github.com/spddl/GoInterruptPolicy/releases/latest"`;
+}
+
+export function buildCs2ProBindsBlock(): string {
+  return [
+    '// --- Бинды сообщества (PINPAL / Vektor010 / ndunnett) ---',
+    '// Клатч-режим (переключает голосовой чат команды на время клатча нажатием V)',
+    'alias "clutch_on" "voice_modenable 0; echo [BoostLab] Clutch: voice MUTED; alias clutch_toggle clutch_off"',
+    'alias "clutch_off" "voice_modenable 1; echo [BoostLab] Clutch: voice ON; alias clutch_toggle clutch_on"',
+    'alias "clutch_toggle" "clutch_on"',
+    'bind "v" "clutch_toggle"',
+    '// Быстрая смена руки и зум радара',
+    'bind "h" "switchhands"',
+    'bind "c" "toggle cl_radar_scale 0.35 0.7"',
+    '// Быстрый запуск тренировочного конфига гранат (exec prac)',
+    'alias "prac" "exec prac"',
+    '// Чистый звук Source 2 без старых флагов CS:GO',
+    'snd_mixahead "0.025"',
+    'snd_mute_losefocus "0"',
+    '// --- Конец блока биндов сообщества ---',
+  ].join('\n');
+}
+
+export function insertProBindsIntoAutoexec(existingCfg: string): string {
+  const cleaned = existingCfg.replace(
+    /(\r?\n)*\/\/ --- Бинды сообщества \(PINPAL[\s\S]*?\/\/ --- Конец блока биндов сообщества ---(\r?\n)*/g,
+    '\n'
+  );
+  const block = buildCs2ProBindsBlock();
+  const hwIdx = cleaned.toLowerCase().lastIndexOf('host_writeconfig');
+  if (hwIdx >= 0) {
+    return `${cleaned.slice(0, hwIdx).trimEnd()}\n\n${block}\n\n${cleaned.slice(hwIdx)}`;
+  }
+  return `${cleaned.trimEnd()}\n\n${block}\nhost_writeconfig\n`;
+}
+
+export function buildCs2PracCfg(): string {
+  return [
+    '// ============================================================================',
+    '// BoostLab CS2 - Тренировка гранат и раскидок (prac.cfg, стиль PINPAL)',
+    '// Поместите в game\\csgo\\cfg\\prac.cfg и напишите в консоли CS2: exec prac',
+    '// ============================================================================',
+    'sv_cheats "1"',
+    'bot_kick',
+    'mp_warmup_end',
+    'mp_roundtime "60"',
+    'mp_roundtime_defuse "60"',
+    'mp_roundtime_hostage "60"',
+    'mp_freezetime "0"',
+    'mp_buy_anywhere "1"',
+    'mp_buytime "9999"',
+    'mp_maxmoney "60000"',
+    'mp_startmoney "60000"',
+    'sv_infinite_ammo "1"',
+    'ammo_grenade_limit_total "5"',
+    'sv_grenade_trajectory_prac_pipreview "1"',
+    'sv_grenade_trajectory_prac_trailtime "8"',
+    'sv_showimpacts "1"',
+    'sv_showimpacts_time "6"',
+    'mp_autoteambalance "0"',
+    'mp_limitteams "0"',
+    '// Бинды тренировки: T = повтор последней гранаты, N = полёт (noclip)',
+    'bind "t" "sv_rethrow_last_grenade"',
+    'bind "n" "noclip"',
+    'mp_restartgame "1"',
+    'echo "[BoostLab] prac.cfg загружен! T = повтор гранаты, N = noclip."',
+  ].join('\n');
+}
+
+export function buildNvidiaProfileInspectorCs2Nip(): string {
+  return `<?xml version="1.0" encoding="utf-8"?>
+<ArrayOfProfile>
+  <Profile>
+    <ProfileName>Counter-strike 2</ProfileName>
+    <Executeables>
+      <string>cs2.exe</string>
+    </Executeables>
+    <Settings>
+      <ProfileSetting>
+        <SettingNameInfo>Preferred refresh rate</SettingNameInfo>
+        <SettingID>6600001</SettingID>
+        <SettingValue>1</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Power management mode</SettingNameInfo>
+        <SettingID>274197361</SettingID>
+        <SettingValue>1</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Low Latency Mode</SettingNameInfo>
+        <SettingID>277041154</SettingID>
+        <SettingValue>1</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Texture filtering - Quality</SettingNameInfo>
+        <SettingID>13510289</SettingID>
+        <SettingValue>20</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Threaded optimization</SettingNameInfo>
+        <SettingID>549528094</SettingID>
+        <SettingValue>1</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Vertical Sync</SettingNameInfo>
+        <SettingID>11041231</SettingID>
+        <SettingValue>138504007</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+    </Settings>
+  </Profile>
+</ArrayOfProfile>
+`;
+}
+
+export function buildMtuAndTcpOptimizerPowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[MTU & TCP-Optimizer] Подбор чистого MTU без фрагментации и отключение EEE..." -ForegroundColor Cyan; $nic = Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual|Hyper-V|VMware|TAP|TUN|VPN|WireGuard|Bluetooth' } | Select-Object -First 1; if (-not $nic) { Write-Warning "Активный физический адаптер не найден."; exit 1 }; $bestMtu = 1500; foreach ($payload in @(1472, 1464, 1452)) { $out = & ping.exe 1.1.1.1 -f -l $payload -n 1 -w 1200 2>&1 | Out-String; if ($LASTEXITCODE -eq 0 -and $out -notmatch 'fragmented|фрагментац') { $bestMtu = $payload + 28; break } }; & netsh.exe interface ipv4 set subinterface "$($nic.Name)" mtu=$bestMtu store=persistent | Out-Null; Disable-NetAdapterPowerManagement -Name $nic.Name -NoRestart; Set-NetAdapterAdvancedProperty -Name $nic.Name -RegistryKeyword "*EEE" -RegistryValue 0 -NoRestart; Set-NetAdapterAdvancedProperty -Name $nic.Name -RegistryKeyword "GreenEthernet" -RegistryValue 0 -NoRestart; Set-NetAdapterAdvancedProperty -Name $nic.Name -RegistryKeyword "*InterruptModeration" -RegistryValue 0 -NoRestart; Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null } | ForEach-Object { $p = "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\$($_.NetAdapter.InterfaceGuid)"; if (Test-Path $p) { Set-ItemProperty $p -Name "TCPNoDelay" -Value 1 -Type DWord; Set-ItemProperty $p -Name "TcpAckFrequency" -Value 1 -Type DWord } }; ipconfig /flushdns | Out-Null; Write-Host ("✓ Адаптер: " + $nic.Name + " | Оптимальный MTU = " + $bestMtu + " | *EEE/GreenEthernet=0 | TCPNoDelay=1.") -ForegroundColor Green`;
+}
+
+export function buildDpiBypassHelperPowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[Anti-DPI] Проверка служб DPI и открытие официальных релизов zapret / GoodbyeDPI..." -ForegroundColor Cyan; $wd = Get-Service -Name "*WinDivert*","*zapret*","*goodbyedpi*" -ErrorAction SilentlyContinue; if ($wd) { $wd | Format-Table Name, Status, StartType -AutoSize } else { Write-Host "ℹ Локальные службы DPI-обхода сейчас не запущены." -ForegroundColor Yellow }; Write-Host "Открываем официальные GitHub-страницы bol-van/zapret и ValdikSS/GoodbyeDPI (для стабильности Discord и маршрутов без VPN)." -ForegroundColor Cyan; Start-Process "https://github.com/bol-van/zapret/releases/latest"; Start-Process "https://github.com/ValdikSS/GoodbyeDPI/releases/latest"`;
+}
+
+export function buildUsbSelectiveSuspendDisablePowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[USB Polling Fix] Отключение USB Selective Suspend для стабильных 1000-8000 Hz мыши и USB Wi-Fi..." -ForegroundColor Cyan; & powercfg.exe -setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 | Out-Null; & powercfg.exe -setdcvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 | Out-Null; & powercfg.exe -setactive SCHEME_CURRENT | Out-Null; Set-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\USB" -Name "DisableSelectiveSuspend" -Value 1 -Type DWord; Write-Host "✓ USB Selective Suspend отключён! Порты USB больше не засыпают во время матча." -ForegroundColor Green`;
+}
+
+export function buildShaderCacheRebuildPowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; if (Get-Process cs2 -ErrorAction SilentlyContinue) { Write-Warning "Сначала закройте Counter-Strike 2 (cs2.exe) перед пересборкой кэша шейдеров!"; exit 1 }; Write-Host "[Shader Cache] Очистка DX11 / NVIDIA / AMD / CS2 (730) для чистой пересборки шейдеров..." -ForegroundColor Cyan; $dirs = @("$env:LOCALAPPDATA\\NVIDIA\\DXCache","$env:LOCALAPPDATA\\NVIDIA\\GLCache","$env:LOCALAPPDATA\\D3DSCache","$env:LOCALAPPDATA\\AMD\\DxCache","$env:LOCALAPPDATA\\AMD\\GLCache"); $sp = (Get-ItemProperty "HKCU:\\Software\\Valve\\Steam" -Name "SteamPath").SteamPath; if ($sp) { $dirs += (Join-Path ($sp -replace '/','\\') "steamapps\\shadercache\\730") }; $freed = 0; $cnt = 0; foreach ($d in $dirs) { if (Test-Path $d) { $files = Get-ChildItem $d -Recurse -File; foreach ($f in $files) { try { $freed += $f.Length; Remove-Item $f.FullName -Force -ErrorAction Stop; $cnt++ } catch {} } } }; Write-Host ("✓ Удалено файлов шейдеров: " + $cnt + " (~" + [Math]::Round($freed/1MB, 1) + " МБ). Первый запуск CS2 пересоберёт чистый кэш DX11!") -ForegroundColor Green`;
+}
+
+export function buildCrashShieldCheckPowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; Write-Host "[Anti-Crash Shield] Быстрая проверка конфликтов перед матчем CS2..." -ForegroundColor Cyan; $ov = Get-Process RTSS,MSIAfterburner,DiscordHookHelper64,'NVIDIA Overlay' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ProcessName -Unique; if ($ov) { Write-Warning ("Активны конфликтные оверлеи (" + ($ov -join ", ") + ") — возможны вылеты с FACEIT AC / DX11.") } else { Write-Host "✓ Конфликтных оверлеев (RTSS/Afterburner/DiscordHook) не обнаружено." -ForegroundColor Green }; $os = Get-CimInstance Win32_OperatingSystem; $pf = [Math]::Round(($os.TotalVirtualMemorySize - $os.TotalVisibleMemorySize)/1024); if ($pf -lt 8192) { Write-Warning ("Файл подкачки всего " + $pf + " МБ — включите 16+ ГБ «По выбору системы»!") } else { Write-Host ("✓ Файл подкачки в норме (~" + $pf + " МБ).") -ForegroundColor Green }`;
+}
+
+export function buildCs2PCorePinPowerShell(): string {
+  return `$ErrorActionPreference = 'SilentlyContinue'; $cs2 = Get-Process cs2 -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $cs2) { Write-Host "ℹ Запустите CS2, либо используйте CS2CompReady.exe — там CPU Sets P-Core pinning работает автоматически при каждом старте игры." -ForegroundColor Yellow; exit 0 }; Write-Host "✓ В Windows Desktop (CS2CompReady.exe) используется нативный Windows CPU Sets API (GetSystemCpuSetInformation/SetProcessDefaultCpuSets) — безопасно для VAC и FACEIT." -ForegroundColor Green`;
+}

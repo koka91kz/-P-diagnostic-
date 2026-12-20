@@ -576,7 +576,7 @@ namespace CS2CompReady.Services
                     $"АДАПТИВНЫЙ ПРОФИЛЬ ДЛЯ CS2 И FACEIT ({p.CleanBoardModel}):\n" +
                     $"• Запуск Steam (без -high / -threads): {p.SteamLaunchOptions}\n" +
                     $"• Графика CS2 и 3D-панель: {(p.GpuVendor == AdaptiveGpuVendor.Nvidia ? "NVIDIA Max Perf + Reflex Вкл+Ускорение" : "Anti-Lag + Fullscreen")} | Экран {specs?.ScreenRefreshRateHz ?? 60} Hz | fps_max {p.RecommendedFpsMax} / ui {p.RecommendedFpsMaxUi}\n" +
-                    $"• Сеть: {(specs?.NetworkType == "Wi-Fi" ? "Wi-Fi -> cl_net_buffer_ticks 1 (рекомендуется LAN)" : "Ethernet LAN -> cl_net_buffer_ticks 0")} + QoS DSCP 46\n" +
+                    $"• Сеть: {(specs?.NetworkType == "Wi-Fi" ? "Wi-Fi -> cl_net_buffer_ticks 1 (рекомендуется LAN)" : "Ethernet LAN -> cl_net_buffer_ticks 0")} + защита Premier SDR (без DSCP 46)\n" +
                     $"• FACEIT AC BIOS: Secure Boot ({(specs?.SecureBootEnabled == true ? "Вкл ✓" : "проверьте в BIOS!")}) + TPM 2.0 ({(specs?.TpmEnabled == true ? "OK ✓" : "проверьте в BIOS!")}) — подробности в кнопке «💻 BIOS»";
             }
 
@@ -589,7 +589,7 @@ namespace CS2CompReady.Services
                     $"РЕКОМЕНДАЦИИ ДЛЯ ОНЛАЙН-ШУТЕРА / КИБЕРСПОРТА ({game.Name}):\n" +
                     "• GPU: Жёсткая привязка дискретной видеокарты (GpuPreference=2)\n" +
                     "• Input Lag: Отключение Fullscreen Optimizations + Raw Input 1:1 для мыши\n" +
-                    "• Сеть: QoS DSCP 46 (игровые пакеты без очереди) + TCPNoDelay=1\n" +
+                    "• Сеть: TCPNoDelay=1 (QoS опционально, без конфликта со Steam SDR)\n" +
                     "• CPU: Высокий приоритет процесса + очистка Standby RAM перед запуском";
             }
 
@@ -598,7 +598,7 @@ namespace CS2CompReady.Services
                 "• GPU: Принудительный выбор дискретной видеокарты High Performance\n" +
                 "• Плавность кадров: Отключение оптимизации во весь экран (меньше статтеров)\n" +
                 "• CPU & RAM: Высокий приоритет процесса + очистка кэша ОЗУ (Standby List) при запуске\n" +
-                "• Сеть: Приоритет пакетов QoS DSCP 46";
+                "• Сеть: TCPNoDelay=1 (QoS опционально, если провайдер не режет DSCP)";
         }
 
         public string LaunchGameWithBoost(BustGameProfile game)

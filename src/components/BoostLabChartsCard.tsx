@@ -89,7 +89,6 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
         )
       : 0;
   const fpsDelta = Math.max(0, avgOptimizedFps - avgBaselineFps);
-  const fpsGainPct = avgBaselineFps > 0 ? Math.round((fpsDelta / avgBaselineFps) * 100) : 0;
 
   const maxFpsAxis = Math.max(
     450,
@@ -166,10 +165,18 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
         <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
           <span
             data-htip="chart_fps_gain"
-            className="px-2.5 py-1 rounded-lg bg-[#10B981]/15 border border-[#10B981]/30 text-[#10B981] font-bold flex items-center gap-1.5"
+            className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1.5 border ${
+              telemetryHistory.length >= 2
+                ? 'bg-[#10B981]/15 border-[#10B981]/30 text-[#10B981]'
+                : 'bg-white/5 border-white/10 text-slate-400'
+            }`}
           >
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>Прирост в CS2: +{fpsDelta} FPS (+{fpsGainPct}%)</span>
+            <span>
+              {telemetryHistory.length >= 2
+                ? `Реальных замеров: ${telemetryHistory.length} (дельта ${fpsDelta >= 0 ? '+' : ''}${fpsDelta} FPS)`
+                : 'Только реальные замеры (без симуляции)'}
+            </span>
           </span>
         </div>
       </div>
@@ -413,74 +420,88 @@ export const BoostLabChartsCard: React.FC<BoostLabChartsCardProps> = ({
             </button>
           </div>
 
-          <div className="w-full overflow-hidden" data-htip="chart_fps_svg">
-            <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-auto select-none">
-              <defs>
-                <linearGradient id="fpsAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#10B981" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#10B981" stopOpacity="0.02" />
-                </linearGradient>
-              </defs>
+          {telemetryHistory.length < 2 ? (
+            <div className="rounded-xl border border-dashed border-white/15 bg-[#0B0F19]/50 p-6 text-center space-y-2">
+              <div className="text-sm font-bold text-slate-200">
+                Реальная история FPS и температур пока пуста
+              </div>
+              <p className="text-xs text-slate-400 max-w-lg mx-auto leading-relaxed">
+                Симуляция и искусственные синусоиды полностью отключены. Запустите{' '}
+                <span className="text-emerald-300 font-semibold">Frame-Pacing тест</span> в
+                разделе «Буст ПК» (или импортируйте WMI-отчёт с Windows) — график построится
+                исключительно по вашим реальным замерам.
+              </p>
+            </div>
+          ) : (
+            <div className="w-full overflow-hidden" data-htip="chart_fps_svg">
+              <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-auto select-none">
+                <defs>
+                  <linearGradient id="fpsAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#10B981" stopOpacity="0.35" />
+                    <stop offset="100%" stopColor="#10B981" stopOpacity="0.02" />
+                  </linearGradient>
+                </defs>
 
-              {[150, 250, 350, 450].map((fpsMark) => {
-                if (fpsMark > maxFpsAxis) return null;
-                const y =
-                  padT +
-                  (1 - (fpsMark - minFpsAxis) / (maxFpsAxis - minFpsAxis)) * plotH;
-                return (
-                  <g key={fpsMark}>
-                    <line
-                      x1={padL}
-                      y1={y}
-                      x2={svgW - padR}
-                      y2={y}
-                      stroke="rgba(255,255,255,0.07)"
-                      strokeDasharray="4 4"
-                    />
-                    <text
-                      x={padL - 8}
-                      y={y + 3}
-                      textAnchor="end"
-                      fill="#64748B"
-                      fontSize="10"
-                      fontFamily="JetBrains Mono, monospace"
-                    >
-                      {fpsMark}
-                    </text>
-                  </g>
-                );
-              })}
+                {[150, 250, 350, 450].map((fpsMark) => {
+                  if (fpsMark > maxFpsAxis) return null;
+                  const y =
+                    padT +
+                    (1 - (fpsMark - minFpsAxis) / (maxFpsAxis - minFpsAxis)) * plotH;
+                  return (
+                    <g key={fpsMark}>
+                      <line
+                        x1={padL}
+                        y1={y}
+                        x2={svgW - padR}
+                        y2={y}
+                        stroke="rgba(255,255,255,0.07)"
+                        strokeDasharray="4 4"
+                      />
+                      <text
+                        x={padL - 8}
+                        y={y + 3}
+                        textAnchor="end"
+                        fill="#64748B"
+                        fontSize="10"
+                        fontFamily="JetBrains Mono, monospace"
+                      >
+                        {fpsMark}
+                      </text>
+                    </g>
+                  );
+                })}
 
-              {activeFpsArea && <path d={activeFpsArea} fill="url(#fpsAreaGrad)" />}
-              {baseFpsPath && (
-                <path
-                  d={baseFpsPath}
-                  fill="none"
-                  stroke="#64748B"
-                  strokeWidth="1.5"
-                  strokeDasharray="4 4"
-                />
-              )}
-              {tempPath && (
-                <path
-                  d={tempPath}
-                  fill="none"
-                  stroke="#2563EB"
-                  strokeWidth="2"
-                  opacity={0.9}
-                />
-              )}
-              {activeFpsPath && (
-                <path
-                  d={activeFpsPath}
-                  fill="none"
-                  stroke="#10B981"
-                  strokeWidth="2.5"
-                  strokeLinejoin="round"
-                />
-              )}
-            </svg>
-          </div>
+                {activeFpsArea && <path d={activeFpsArea} fill="url(#fpsAreaGrad)" />}
+                {baseFpsPath && (
+                  <path
+                    d={baseFpsPath}
+                    fill="none"
+                    stroke="#64748B"
+                    strokeWidth="1.5"
+                    strokeDasharray="4 4"
+                  />
+                )}
+                {tempPath && (
+                  <path
+                    d={tempPath}
+                    fill="none"
+                    stroke="#2563EB"
+                    strokeWidth="2"
+                    opacity={0.9}
+                  />
+                )}
+                {activeFpsPath && (
+                  <path
+                    d={activeFpsPath}
+                    fill="none"
+                    stroke="#10B981"
+                    strokeWidth="2.5"
+                    strokeLinejoin="round"
+                  />
+                )}
+              </svg>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -16,12 +16,12 @@ export interface BoundPcDevice {
   cpu: string;
   gpu: string;
   ram: string;
-  baseCoreClockMhz: number;
-  baseTempGpu: number;
-  baseTempCpu: number;
-  baseWatts: number;
-  baseFreeRamGb: number;
-  baseFps: number;
+  baseCoreClockMhz: number | null;
+  baseTempGpu: number | null;
+  baseTempCpu: number | null;
+  baseWatts: number | null;
+  baseFreeRamGb: number | null;
+  baseFps: number | null;
   isLiveLocal?: boolean;
 }
 

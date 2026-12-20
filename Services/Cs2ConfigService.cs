@@ -451,6 +451,7 @@ namespace CS2CompReady.Services
             sb.AppendLine(unstableNet
                 ? "cl_net_buffer_ticks 1          // Компенсация джиттера/Wi-Fi (1 тик)"
                 : "cl_net_buffer_ticks 0          // Минимальная задержка (LAN / 0% потерь)");
+            sb.AppendLine("net_maxroutable 1100           // Защита от фрагментации пакетов Valve SDR (Premier) и скачков пинга");
             sb.AppendLine($"mm_dedicated_search_maxping {maxPing}");
             sb.AppendLine();
             sb.AppendLine("// --- FPS, фреймтайм и охлаждение ---");
@@ -605,6 +606,7 @@ namespace CS2CompReady.Services
             sb.AppendLine("// --- СЕТЬ, HITREG И СУБ-ТИК ---");
             sb.AppendLine($"rate {rate}                       // Стабильный сетевой битрейт без потерь пакетов");
             sb.AppendLine($"cl_net_buffer_ticks {buffer}              // {(buffer == 0 ? "0 = минимальная задержка тиков для оптики/LAN" : "1 = сглаживание скачков Wi-Fi и джиттера")}");
+            sb.AppendLine("net_maxroutable 1100               // Защита пакетов Premier SDR от фрагментации на PPPoE/роутере");
             sb.AppendLine("mm_dedicated_search_maxping 50");
             sb.AppendLine();
             sb.AppendLine("// --- FPS И СТАБИЛЬНОСТЬ ВРЕМЕНИ КАДРА ---");
@@ -968,6 +970,139 @@ namespace CS2CompReady.Services
             return BuildCs2VideoTxt(specs, preset.VideoWidth, preset.VideoHeight, $"{preset.PlayerName} {preset.ResolutionNote}");
         }
 
+        public string AppendCommunityBindsToAutoexec(string existingCfg)
+        {
+            string cleaned = Regex.Replace(
+                existingCfg ?? "",
+                @"(\r?\n)*// --- Бинды сообщества \(PINPAL.*?// --- Конец блока биндов сообщества ---(\r?\n)*",
+                Environment.NewLine,
+                RegexOptions.Singleline);
+
+            var block = new StringBuilder();
+            block.AppendLine("// --- Бинды сообщества (PINPAL / Vektor010 / ndunnett) ---");
+            block.AppendLine("// Клатч-режим: переключение голосового чата клавишей V");
+            block.AppendLine("alias \"clutch_on\" \"voice_modenable 0; echo [BoostLab] Clutch: voice MUTED; alias clutch_toggle clutch_off\"");
+            block.AppendLine("alias \"clutch_off\" \"voice_modenable 1; echo [BoostLab] Clutch: voice ON; alias clutch_toggle clutch_on\"");
+            block.AppendLine("alias \"clutch_toggle\" \"clutch_on\"");
+            block.AppendLine("bind \"v\" \"clutch_toggle\"");
+            block.AppendLine("// Быстрая смена руки и зум радара");
+            block.AppendLine("bind \"h\" \"switchhands\"");
+            block.AppendLine("bind \"c\" \"toggle cl_radar_scale 0.35 0.7\"");
+            block.AppendLine("// Быстрый запуск тренировочного конфига гранат (exec prac)");
+            block.AppendLine("alias \"prac\" \"exec prac\"");
+            block.AppendLine("// Чистый звук Source 2");
+            block.AppendLine("snd_mixahead \"0.025\"");
+            block.AppendLine("snd_mute_losefocus \"0\"");
+            block.AppendLine("// --- Конец блока биндов сообщества ---");
+
+            int hwIdx = cleaned.LastIndexOf("host_writeconfig", StringComparison.OrdinalIgnoreCase);
+            if (hwIdx >= 0)
+            {
+                return cleaned.Substring(0, hwIdx).TrimEnd()
+                     + Environment.NewLine + Environment.NewLine
+                     + block.ToString()
+                     + Environment.NewLine
+                     + cleaned.Substring(hwIdx);
+            }
+
+            return cleaned.TrimEnd() + Environment.NewLine + Environment.NewLine + block.ToString() + "host_writeconfig" + Environment.NewLine;
+        }
+
+        public string BuildCs2PracCfg()
+        {
+            return string.Join(Environment.NewLine, new[]
+            {
+                "// ============================================================================",
+                "// BoostLab CS2 - Тренировка гранат и раскидок (prac.cfg, стиль PINPAL)",
+                "// Напишите в консоли CS2: exec prac",
+                "// ============================================================================",
+                "sv_cheats \"1\"",
+                "bot_kick",
+                "mp_warmup_end",
+                "mp_roundtime \"60\"",
+                "mp_roundtime_defuse \"60\"",
+                "mp_roundtime_hostage \"60\"",
+                "mp_freezetime \"0\"",
+                "mp_buy_anywhere \"1\"",
+                "mp_buytime \"9999\"",
+                "mp_maxmoney \"60000\"",
+                "mp_startmoney \"60000\"",
+                "sv_infinite_ammo \"1\"",
+                "ammo_grenade_limit_total \"5\"",
+                "sv_grenade_trajectory_prac_pipreview \"1\"",
+                "sv_grenade_trajectory_prac_trailtime \"8\"",
+                "sv_showimpacts \"1\"",
+                "sv_showimpacts_time \"6\"",
+                "mp_autoteambalance \"0\"",
+                "mp_limitteams \"0\"",
+                "// T = повтор последней гранаты, N = noclip",
+                "bind \"t\" \"sv_rethrow_last_grenade\"",
+                "bind \"n\" \"noclip\"",
+                "mp_restartgame \"1\"",
+                "echo \"[BoostLab] prac.cfg загружен! T = повтор гранаты, N = noclip.\""
+            }) + Environment.NewLine;
+        }
+
+        public string SavePracCfg(string cfgDirectory)
+        {
+            if (!Directory.Exists(cfgDirectory)) Directory.CreateDirectory(cfgDirectory);
+            string target = Path.Combine(cfgDirectory, "prac.cfg");
+            File.WriteAllText(target, BuildCs2PracCfg(), new UTF8Encoding(false));
+            return target;
+        }
+
+        public string BuildNvidiaProfileInspectorCs2Nip()
+        {
+            return @"<?xml version=""1.0"" encoding=""utf-8""?>
+<ArrayOfProfile>
+  <Profile>
+    <ProfileName>Counter-strike 2</ProfileName>
+    <Executeables>
+      <string>cs2.exe</string>
+    </Executeables>
+    <Settings>
+      <ProfileSetting>
+        <SettingNameInfo>Preferred refresh rate</SettingNameInfo>
+        <SettingID>6600001</SettingID>
+        <SettingValue>1</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Power management mode</SettingNameInfo>
+        <SettingID>274197361</SettingID>
+        <SettingValue>1</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Low Latency Mode</SettingNameInfo>
+        <SettingID>277041154</SettingID>
+        <SettingValue>1</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Texture filtering - Quality</SettingNameInfo>
+        <SettingID>13510289</SettingID>
+        <SettingValue>20</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Threaded optimization</SettingNameInfo>
+        <SettingID>549528094</SettingID>
+        <SettingValue>1</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Vertical Sync</SettingNameInfo>
+        <SettingID>11041231</SettingID>
+        <SettingValue>138504007</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+    </Settings>
+  </Profile>
+</ArrayOfProfile>
+";
+        }
+
         public sealed class Cs2PortableProfile
         {
             public string EngineVersion { get; set; } = "1.5.0";
@@ -1184,6 +1319,70 @@ namespace CS2CompReady.Services
             }
 
             return logs;
+        }
+
+        public (string CleanedText, List<string> RemovedCommands) CleanLegacyCsgoAutoexec(string rawText)
+        {
+            var removed = new List<string>();
+            if (string.IsNullOrWhiteSpace(rawText))
+            {
+                return (rawText ?? "", removed);
+            }
+
+            var legacyKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "cl_interp", "cl_interp_ratio", "cl_updaterate", "cl_cmdrate",
+                "cl_interpolate", "cl_lagcompensation", "cl_resend",
+                "r_dynamic", "r_eyegloss", "r_eyemove", "muzzleflash_light",
+                "mat_queue_mode", "mat_disable_bloom", "fps_max_menu",
+                "cl_bob_lower_amt", "cl_bobamt_lat", "cl_bobamt_vert", "cl_bobcycle",
+                "cl_righthand", "cl_forcepreload", "snd_legacy_surround",
+                "dsp_enhance_stereo", "net_graph", "net_graphpos", "net_graphheight"
+            };
+
+            var outputLines = new List<string>();
+            var lines = rawText.Replace("\r\n", "\n").Split('\n');
+            foreach (var rawLine in lines)
+            {
+                string trimmed = rawLine.Trim();
+                if (string.IsNullOrWhiteSpace(trimmed) || trimmed.StartsWith("//", StringComparison.Ordinal))
+                {
+                    outputLines.Add(rawLine);
+                    continue;
+                }
+
+                string firstToken = trimmed.Split(new[] { ' ', '\t', ';' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim('"') ?? "";
+                if (legacyKeys.Contains(firstToken))
+                {
+                    removed.Add(firstToken);
+                    continue;
+                }
+
+                if (firstToken.Equals("-high", StringComparison.OrdinalIgnoreCase)
+                    || firstToken.Equals("-threads", StringComparison.OrdinalIgnoreCase)
+                    || firstToken.Equals("-nod3d9ex", StringComparison.OrdinalIgnoreCase)
+                    || firstToken.Equals("-d3d9ex", StringComparison.OrdinalIgnoreCase)
+                    || firstToken.Equals("+mat_queue_mode", StringComparison.OrdinalIgnoreCase))
+                {
+                    removed.Add(firstToken);
+                    continue;
+                }
+
+                if (firstToken.Equals("rate", StringComparison.OrdinalIgnoreCase))
+                {
+                    var tokens = trimmed.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (tokens.Length >= 2 && int.TryParse(tokens[1].Trim('"', ';'), out int rVal) && (rVal < 196608 || rVal > 1000000))
+                    {
+                        outputLines.Add("rate \"786432\"");
+                        removed.Add($"rate {rVal} → 786432");
+                        continue;
+                    }
+                }
+
+                outputLines.Add(rawLine);
+            }
+
+            return (string.Join("\r\n", outputLines), removed);
         }
     }
 }
