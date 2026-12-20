@@ -473,6 +473,7 @@ namespace CS2CompReady
         private void NavTabPc_Click(object sender, RoutedEventArgs e) => SwitchSection(4);
         private void NavTabRoadmap_Click(object sender, RoutedEventArgs e) => SwitchSection(5);
         private void BtnOpenPcPanelDirect_Click(object sender, RoutedEventArgs e) => SwitchSection(4);
+        private void BtnSidebarOpenLedger_Click(object sender, RoutedEventArgs e) => SwitchSection(4);
 
         private async void BtnBoostAllInOne_Click(object sender, RoutedEventArgs e)
         {
@@ -638,6 +639,7 @@ namespace CS2CompReady
                 SetCompactSidebarButton(BtnSidebarBustGame, TxtSidebarBustGame, "🚀\nGames", true);
                 SetCompactSidebarButton(BtnSidebarPeripherals, TxtSidebarPeripherals, "🎛\nДевайсы", true);
                 SetCompactSidebarButton(BtnSidebarBios, TxtSidebarBios, "💻\nBIOS", true);
+                if (SidebarSettingsStatusExpander != null) SidebarSettingsStatusExpander.Visibility = Visibility.Collapsed;
                 if (SidebarExtraExpander != null) SidebarExtraExpander.Visibility = Visibility.Collapsed;
             }
             else
@@ -675,6 +677,7 @@ namespace CS2CompReady
                 TxtSidebarRam.Visibility = Visibility.Visible;
 
                 TxtSidebarSectionsHeader.Visibility = Visibility.Visible;
+                if (SidebarSettingsStatusExpander != null) SidebarSettingsStatusExpander.Visibility = Visibility.Visible;
                 if (SidebarExtraExpander != null) SidebarExtraExpander.Visibility = Visibility.Visible;
 
                 SetCompactSidebarButton(BtnBackToGrid, TxtNavBackToGrid, "🏠  Обзор (Всё в 1 клик)", false);
@@ -728,6 +731,12 @@ namespace CS2CompReady
             if (_isSyncingUi) return;
             bool enabled = ChkAutoBoostWatcher.IsChecked == true;
             _autoBoostService.SetEnabled(enabled);
+            _changeLedgerService.RecordChange(
+                "auto",
+                "Авто-буст CS2",
+                enabled ? "Выкл" : "Вкл",
+                enabled ? "Вкл" : "Выкл");
+            RefreshChangeLedgerUi();
             RefreshGamesHubSummary();
         }
 
@@ -736,6 +745,12 @@ namespace CS2CompReady
             if (_isSyncingUi) return;
             bool enabled = ChkAntiLagGuard.IsChecked == true;
             _autoBoostService.SetAntiLagGuardEnabled(enabled);
+            _changeLedgerService.RecordChange(
+                "auto",
+                "Anti-Lag Guard",
+                enabled ? "Выкл" : "Вкл",
+                enabled ? "Вкл" : "Выкл");
+            RefreshChangeLedgerUi();
             RefreshGamesHubSummary();
         }
 
@@ -759,11 +774,17 @@ namespace CS2CompReady
             bool enable99 = ChkLaptopThermal.IsChecked == true;
             ChkLaptopThermal.IsEnabled = false;
             await Task.Run(() => _optService.SetLaptopThermalProtection(enable99));
+            _changeLedgerService.RecordChange(
+                "pc",
+                "Защита CPU 99%",
+                enable99 ? "100% (Turbo)" : "99%",
+                enable99 ? "99% (лимит нагрева)" : "100% (Turbo)");
             AppendLog(enable99
                 ? "[Охлаждение] Включена защита от перегрева (PROCTHROTTLEMAX = 99%)."
                 : "[Охлаждение] Лимит CPU возвращён на 100% (Turbo Boost открыт).");
             _lastSpecs = await _diagService.GetHardwareSpecsAsync();
             ApplySpecsToUi(_lastSpecs);
+            RefreshChangeLedgerUi();
             ChkLaptopThermal.IsEnabled = true;
         }
 
@@ -781,11 +802,17 @@ namespace CS2CompReady
             bool disableDvr = ChkDisableGameDvr.IsChecked == true;
             ChkDisableGameDvr.IsEnabled = false;
             await Task.Run(() => _optService.SetGameDvrEnabled(!disableDvr));
+            _changeLedgerService.RecordChange(
+                "pc",
+                "GameDVR / Game Bar",
+                disableDvr ? "Вкл" : "Выкл",
+                disableDvr ? "Выкл" : "Вкл");
             AppendLog(disableDvr
                 ? "[GameDVR] GameDVR и Xbox Game Bar отключены (GameDVR_Enabled = 0)."
                 : "[GameDVR] GameDVR и Xbox Game Bar включены обратно.");
             _lastSpecs = await _diagService.GetHardwareSpecsAsync();
             ApplySpecsToUi(_lastSpecs);
+            RefreshChangeLedgerUi();
             UpdateReadinessDisplay();
             ChkDisableGameDvr.IsEnabled = true;
         }
@@ -1805,8 +1832,59 @@ namespace CS2CompReady
 
         private void RefreshChangeLedgerUi()
         {
-            if (TxtChangeLedgerSummary == null) return;
-            TxtChangeLedgerSummary.Text = _changeLedgerService.FormatCompactSummary(10);
+            if (TxtChangeLedgerSummary != null)
+            {
+                TxtChangeLedgerSummary.Text = _changeLedgerService.FormatCompactSummary(10);
+            }
+            RefreshSidebarSettingsStatusUi();
+        }
+
+        private void RefreshSidebarSettingsStatusUi()
+        {
+            if (SidebarSettingsStatusExpander == null || TxtSidebarEnabledSummary == null || TxtSidebarChangedHeader == null || TxtSidebarChangedSummary == null)
+            {
+                return;
+            }
+
+            bool autoBoost = _autoBoostService.IsEnabled;
+            bool antiLag = _autoBoostService.AntiLagGuardEnabled;
+            bool pCores = _autoBoostService.PinCs2ToPerformanceCores;
+            bool thermal99 = ChkLaptopThermal?.IsChecked == true;
+            bool gameDvrOff = ChkDisableGameDvr?.IsChecked == true;
+
+            int enabledCount = (autoBoost ? 1 : 0)
+                + (antiLag ? 1 : 0)
+                + (pCores ? 1 : 0)
+                + (thermal99 ? 1 : 0)
+                + (gameDvrOff ? 1 : 0);
+
+            var entries = _changeLedgerService.LoadEntries();
+            SidebarSettingsStatusExpander.Header = $"Статус: {enabledCount}/5 вкл · {entries.Count} изм.";
+
+            static string Dot(bool on, string label) => $"{(on ? "●" : "○")} {label}: {(on ? "Вкл" : "Выкл")}";
+            TxtSidebarEnabledSummary.Text = string.Join(
+                Environment.NewLine,
+                Dot(autoBoost, "Авто-буст CS2"),
+                Dot(antiLag, "Anti-Lag Guard"),
+                Dot(pCores, "P-Cores (CS2)"),
+                Dot(thermal99, "Защита CPU 99%"),
+                Dot(gameDvrOff, "GameDVR Off"));
+
+            TxtSidebarChangedHeader.Text = $"ИЗМЕНЕНО: {entries.Count}";
+            if (entries.Count == 0)
+            {
+                TxtSidebarChangedSummary.Text = "Пока нет записанных изменений.";
+            }
+            else
+            {
+                TxtSidebarChangedSummary.Text = string.Join(
+                    Environment.NewLine,
+                    entries.AsEnumerable().Reverse().Take(3).Select(e =>
+                    {
+                        string prefix = e.Reverted ? "↺ " : "";
+                        return $"{prefix}{e.Setting}: {e.BeforeValue} → {e.AfterValue} ({e.TimestampLabel})";
+                    }));
+            }
         }
 
         private void RecordCurrentMetricsSnapshot(string label, int? scoreOverride = null)
@@ -2280,6 +2358,7 @@ namespace CS2CompReady
             ChkDisableGameDvr.IsChecked = !specs.GameDvrEnabled;
             ChkAntiLagGuard.IsChecked = _autoBoostService.AntiLagGuardEnabled;
             _isSyncingUi = false;
+            RefreshSidebarSettingsStatusUi();
 
             // Статус ПК / Ноутбук в шапке (WMI Win32_SystemEnclosure.ChassisTypes)
             TxtDeviceModeBadge.Text = specs.DeviceModeLabel;

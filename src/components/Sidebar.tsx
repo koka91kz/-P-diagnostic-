@@ -1,5 +1,6 @@
 import React from 'react';
 import { BoundPcDevice, GoogleUserAccount } from '../types/boostlab';
+import { ChangeLedgerEntry } from '../services/changeLedger';
 import { GoogleLogoSvg } from './GoogleAuthModal';
 import {
   LayoutDashboard,
@@ -15,6 +16,8 @@ import {
   ChevronDown,
   X,
   Compass,
+  SlidersHorizontal,
+  History,
 } from 'lucide-react';
 
 export type SidebarNavKey =
@@ -25,6 +28,13 @@ export type SidebarNavKey =
   | 'pc'
   | 'code'
   | 'scripts';
+
+export interface SidebarSettingStatusItem {
+  key: string;
+  label: string;
+  enabled: boolean;
+  valueLabel?: string;
+}
 
 interface SidebarProps {
   activeNav: SidebarNavKey;
@@ -39,6 +49,9 @@ interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
   roadmapProgressLabel?: string;
+  settingsStatusItems?: SidebarSettingStatusItem[];
+  changeLedger?: ChangeLedgerEntry[];
+  onOpenSettingsHistory?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -54,7 +67,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen,
   onCloseMobile,
   roadmapProgressLabel,
+  settingsStatusItems = [],
+  changeLedger = [],
+  onOpenSettingsHistory,
 }) => {
+  const enabledSettingsCount = settingsStatusItems.filter((item) => item.enabled).length;
+  const recentLedgerEntries = [...changeLedger].reverse().slice(0, 3);
   const selectedPc = boundPcs.find((p) => p.id === selectedPcId) || boundPcs[0];
 
   // 3 clear pillars + Overview (no clutter)
@@ -295,6 +313,101 @@ export const Sidebar: React.FC<SidebarProps> = ({
             );
           })}
         </nav>
+
+        {/* Live Settings Status Menu (real enabled toggles + recorded changes) */}
+        <details
+          open
+          className="rounded-xl bg-[#0B0F19]/80 border border-[#2563EB]/30 p-2.5"
+        >
+          <summary className="px-1 py-0.5 text-[11px] font-bold text-slate-200 hover:text-white cursor-pointer select-none flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
+              <span className="truncate">Статус настроек</span>
+            </span>
+            <span className="text-[10px] font-mono font-semibold text-[#34D399] shrink-0">
+              {enabledSettingsCount}/{settingsStatusItems.length} · {changeLedger.length} изм.
+            </span>
+          </summary>
+
+          <div className="pt-2.5 space-y-2.5">
+            {settingsStatusItems.length > 0 && (
+              <div className="space-y-1">
+                {settingsStatusItems.map((item) => (
+                  <div
+                    key={item.key}
+                    className="flex items-center justify-between gap-2 px-1.5 py-1 rounded-lg bg-[#131B2E]/65 border border-white/5 text-[11px]"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0 text-slate-200">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          item.enabled ? 'bg-[#10B981]' : 'bg-slate-500'
+                        }`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono font-semibold shrink-0 ${
+                        item.enabled ? 'text-[#34D399]' : 'text-slate-400'
+                      }`}
+                    >
+                      {item.valueLabel ?? (item.enabled ? 'Вкл' : 'Выкл')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-white/10 space-y-1.5">
+              <div className="flex items-center justify-between px-1 text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                <span className="flex items-center gap-1">
+                  <History className="w-3 h-3 text-[#60A5FA]" />
+                  <span>Изменено</span>
+                </span>
+                <span className="text-blue-300 font-bold">{changeLedger.length}</span>
+              </div>
+
+              {recentLedgerEntries.length === 0 ? (
+                <div className="px-1.5 py-1.5 rounded-lg bg-[#131B2E]/45 border border-white/5 text-[10.5px] text-slate-400 leading-snug">
+                  Пока нет записанных изменений.
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {recentLedgerEntries.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className="px-1.5 py-1 rounded-lg bg-[#131B2E]/60 border border-white/5 text-[10px] leading-snug"
+                    >
+                      <div className="flex items-center justify-between gap-1 text-slate-200 font-semibold">
+                        <span className="truncate">{entry.setting}</span>
+                        <span className="text-[9.5px] font-mono text-slate-500 shrink-0">
+                          {entry.displayTime}
+                        </span>
+                      </div>
+                      <div className="text-slate-400 font-mono break-words mt-0.5">
+                        {entry.beforeValue} →{' '}
+                        <span className={entry.reverted ? 'text-amber-300' : 'text-[#34D399]'}>
+                          {entry.afterValue}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {onOpenSettingsHistory && (
+                <button
+                  onClick={() => {
+                    onOpenSettingsHistory();
+                    onCloseMobile();
+                  }}
+                  className="w-full py-1.5 px-2 rounded-lg bg-[#172554]/65 hover:bg-[#1E3A8A]/80 border border-blue-400/25 text-[10.5px] font-semibold text-blue-200 transition-colors cursor-pointer text-center"
+                >
+                  Открыть журнал изменений →
+                </button>
+              )}
+            </div>
+          </div>
+        </details>
 
         {/* Secondary Tools Collapsed by Default */}
         <details

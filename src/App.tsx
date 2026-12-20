@@ -1389,6 +1389,28 @@ jobs:
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
         roadmapProgressLabel={`${roadmapDoneCount}/${PRE_MATCH_STEPS.length}`}
+        settingsStatusItems={[
+          { key: 'auto_boost', label: 'Авто-буст CS2', enabled: autoBoostEnabled },
+          { key: 'anti_lag', label: 'Anti-Lag Guard', enabled: antiLagGuardEnabled },
+          { key: 'p_cores', label: 'P-Cores (CS2)', enabled: pinCs2PCores },
+          { key: 'mouse_1to1', label: 'Мышь 1:1', enabled: mouseAccelDisabled },
+          { key: 'gamedvr', label: 'GameDVR Off', enabled: disableGameDvr },
+          { key: 'cs2_boost', label: 'Буст CS2', enabled: cs2Boosted },
+          { key: 'net_tweaks', label: 'Твики сети', enabled: networkTweaksApplied },
+          {
+            key: 'dns',
+            label: 'DNS пресет',
+            enabled: activeDnsPreset !== 'auto',
+            valueLabel:
+              activeDnsPreset === 'cloudflare'
+                ? '1.1.1.1'
+                : activeDnsPreset === 'google'
+                ? '8.8.8.8'
+                : 'Авто',
+          },
+        ]}
+        changeLedger={changeLedger}
+        onOpenSettingsHistory={() => setActiveNav('pc')}
       />
 
       {/* Right Workspace Column */}

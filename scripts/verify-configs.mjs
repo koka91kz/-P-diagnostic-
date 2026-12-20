@@ -226,6 +226,11 @@ const requiredXNames = [
   'BtnClearChangeLedger',
   'TxtChangeLedgerSummary',
   'ChkPinCs2PCores',
+  'SidebarSettingsStatusExpander',
+  'TxtSidebarEnabledSummary',
+  'TxtSidebarChangedHeader',
+  'TxtSidebarChangedSummary',
+  'BtnSidebarOpenLedger',
 ];
 const missingXNames = requiredXNames.filter((n) => !mainXaml.includes(`x:Name="${n}"`));
 if (missingXNames.length > 0) {
