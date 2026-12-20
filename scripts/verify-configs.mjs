@@ -188,6 +188,15 @@ if (
   ok('Zero synthetic Random/EstimateBase* telemetry in MainWindow.xaml.cs and BoostLabProfileService.cs.');
 }
 
+// 6c. Guard against CS0246 (missing System.Text for UTF8Encoding) and CS1739 (wrong ApplySelectedNetworkTweaks named args)
+if (/\bUTF8Encoding\b/.test(mainCsForHonesty) && !/^\s*using\s+System\.Text\s*;/m.test(mainCsForHonesty)) {
+  fail('MainWindow.xaml.cs uses UTF8Encoding without using System.Text;');
+} else if (/ApplySelectedNetworkTweaks\([^)]*\b(?:nagle|disableNicPowerSaving|applyDscp46)\s*:/.test(mainCsForHonesty)) {
+  fail('MainWindow.xaml.cs calls ApplySelectedNetworkTweaks with invalid named parameter(s).');
+} else {
+  ok('MainWindow.xaml.cs using System.Text and ApplySelectedNetworkTweaks parameter names verified.');
+}
+
 // 7. Verify MainWindow.xaml event handlers exist in MainWindow.xaml.cs and key x:Name controls exist in MainWindow.xaml
 const mainXaml = fs.readFileSync(path.join(rootDir, 'MainWindow.xaml'), 'utf8');
 const mainCs = fs.readFileSync(path.join(rootDir, 'MainWindow.xaml.cs'), 'utf8');

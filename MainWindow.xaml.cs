@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -507,7 +508,7 @@ namespace CS2CompReady
                     foreach (var w in shield.Warnings) cs2Logs.Add($"[Anti-Crash Shield] {w}");
 
                     // 3. Буст Сети (TCPNoDelay, NIC Power Off, DNS flush; DSCP 46 выключен для защиты Premier SDR)
-                    var netLogs = _optService.ApplySelectedNetworkTweaks(nagle: true, disableNicPowerSaving: true, flushDns: true, applyDscp46: false);
+                    var netLogs = _optService.ApplySelectedNetworkTweaks(disableNagle: true, disableNicPower: true, flushDns: true, applyQos46: false);
 
                     return (pcRes, cleanRes, cs2Logs, netLogs);
                 });
