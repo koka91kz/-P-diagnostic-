@@ -797,19 +797,23 @@ namespace CS2CompReady.Services
                 {
                     if (!Directory.Exists(dir)) continue;
                     int dirDeleted = 0;
-                    foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                    try
                     {
-                        try
+                        foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
                         {
-                            long len = new FileInfo(file).Length;
-                            File.SetAttributes(file, FileAttributes.Normal);
-                            File.Delete(file);
-                            freedBytes += len;
-                            deleted++;
-                            dirDeleted++;
+                            try
+                            {
+                                long len = new FileInfo(file).Length;
+                                File.SetAttributes(file, FileAttributes.Normal);
+                                File.Delete(file);
+                                freedBytes += len;
+                                deleted++;
+                                dirDeleted++;
+                            }
+                            catch { }
                         }
-                        catch { }
                     }
+                    catch { }
                     if (dirDeleted > 0)
                     {
                         clearedFolders.Add($"{dir} ({dirDeleted} ф.)");
@@ -1468,42 +1472,58 @@ namespace CS2CompReady.Services
             string[] tempDirs =
             {
                 Path.GetTempPath(),
-                @"C:\Windows\Temp"
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp")
             };
 
             foreach (var dir in tempDirs)
             {
-                if (!Directory.Exists(dir)) continue;
-
-                foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
+                try
                 {
+                    if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+
                     try
                     {
-                        var fi = new FileInfo(file);
-                        long sz = fi.Length;
-                        fi.Delete();
-                        freedBytes += sz;
-                        deleted++;
-                    }
-                    catch { }
-                }
-
-                foreach (var sub in Directory.EnumerateDirectories(dir))
-                {
-                    try
-                    {
-                        long dirSize = 0;
-                        int subFiles = 0;
-                        foreach (var f in Directory.EnumerateFiles(sub, "*", SearchOption.AllDirectories))
+                        foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
                         {
-                            try { dirSize += new FileInfo(f).Length; subFiles++; } catch { }
+                            try
+                            {
+                                var fi = new FileInfo(file);
+                                long sz = fi.Length;
+                                fi.Delete();
+                                freedBytes += sz;
+                                deleted++;
+                            }
+                            catch { }
                         }
-                        Directory.Delete(sub, true);
-                        freedBytes += dirSize;
-                        deleted += Math.Max(1, subFiles);
+                    }
+                    catch { }
+
+                    try
+                    {
+                        foreach (var sub in Directory.EnumerateDirectories(dir))
+                        {
+                            try
+                            {
+                                long dirSize = 0;
+                                int subFiles = 0;
+                                try
+                                {
+                                    foreach (var f in Directory.EnumerateFiles(sub, "*", SearchOption.AllDirectories))
+                                    {
+                                        try { dirSize += new FileInfo(f).Length; subFiles++; } catch { }
+                                    }
+                                }
+                                catch { }
+                                Directory.Delete(sub, true);
+                                freedBytes += dirSize;
+                                deleted += Math.Max(1, subFiles);
+                            }
+                            catch { }
+                        }
                     }
                     catch { }
                 }
+                catch { }
             }
 
             return (deleted, freedBytes / (1024.0 * 1024.0));

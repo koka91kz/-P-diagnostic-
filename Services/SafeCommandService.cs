@@ -539,34 +539,69 @@ namespace CS2CompReady.Services
         {
             long freedBytes = 0;
             int deletedFiles = 0;
-            string[] dirs = { Path.GetTempPath(), @"C:\Windows\Temp" };
+            int skippedDirs = 0;
+            string[] dirs =
+            {
+                Path.GetTempPath(),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp")
+            };
             foreach (var dir in dirs)
             {
-                if (!Directory.Exists(dir)) continue;
-                foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
+                try
                 {
+                    if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+                    bool denied = false;
                     try
                     {
-                        var fi = new FileInfo(file);
-                        long sz = fi.Length;
-                        fi.Delete();
-                        freedBytes += sz;
-                        deletedFiles++;
+                        foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
+                        {
+                            try
+                            {
+                                var fi = new FileInfo(file);
+                                long sz = fi.Length;
+                                fi.Delete();
+                                freedBytes += sz;
+                                deletedFiles++;
+                            }
+                            catch { }
+                        }
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        denied = true;
                     }
                     catch { }
+
+                    try
+                    {
+                        foreach (var sub in Directory.EnumerateDirectories(dir))
+                        {
+                            try
+                            {
+                                Directory.Delete(sub, true);
+                                deletedFiles++;
+                            }
+                            catch { }
+                        }
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        denied = true;
+                    }
+                    catch { }
+
+                    if (denied) skippedDirs++;
                 }
-                foreach (var sub in Directory.EnumerateDirectories(dir))
+                catch
                 {
-                    try
-                    {
-                        Directory.Delete(sub, true);
-                        deletedFiles++;
-                    }
-                    catch { }
+                    skippedDirs++;
                 }
             }
             double mb = freedBytes / (1024.0 * 1024.0);
-            return $"Безопасная очистка TEMP завершена: удалено объектов {deletedFiles} (освобождено ~{mb:F1} MB). Личные файлы не затронуты.";
+            string skipNote = skippedDirs > 0
+                ? $" (пропущено защищённых папок без прав администратора: {skippedDirs})"
+                : "";
+            return $"Безопасная очистка TEMP завершена: удалено объектов {deletedFiles} (освобождено ~{mb:F1} MB){skipNote}. Личные файлы не затронуты.";
         }
     }
 }

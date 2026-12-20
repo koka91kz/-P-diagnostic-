@@ -197,6 +197,21 @@ if (/\bUTF8Encoding\b/.test(mainCsForHonesty) && !/^\s*using\s+System\.Text\s*;/
   ok('MainWindow.xaml.cs using System.Text and ApplySelectedNetworkTweaks parameter names verified.');
 }
 
+// 6d. Guard against UnauthorizedAccessException on C:\Windows\Temp when running asInvoker
+const sysOptCs = fs.readFileSync(path.join(rootDir, 'Services/SystemOptimizationService.cs'), 'utf8');
+const safeCmdCs = fs.readFileSync(path.join(rootDir, 'Services/SafeCommandService.cs'), 'utf8');
+const quickCleanBody = sysOptCs.match(/public \(int DeletedFiles, double FreedMb\) QuickCleanTempFolder\(\)\s*\{([\s\S]*?)^\s{8}\}/m)?.[1] ?? '';
+const safeCleanBody = safeCmdCs.match(/private static string CleanTempFoldersSafely\(\)\s*\{([\s\S]*?)^\s{8}\}/m)?.[1] ?? '';
+if (
+  !quickCleanBody.includes('try') ||
+  !quickCleanBody.includes('Directory.EnumerateFiles') ||
+  !safeCleanBody.includes('UnauthorizedAccessException')
+) {
+  fail('Temp cleanup helpers must safely catch UnauthorizedAccessException when accessing C:\\Windows\\Temp.');
+} else {
+  ok('Temp cleanup helpers safely handle non-admin UnauthorizedAccessException.');
+}
+
 // 7. Verify MainWindow.xaml event handlers exist in MainWindow.xaml.cs and key x:Name controls exist in MainWindow.xaml
 const mainXaml = fs.readFileSync(path.join(rootDir, 'MainWindow.xaml'), 'utf8');
 const mainCs = fs.readFileSync(path.join(rootDir, 'MainWindow.xaml.cs'), 'utf8');
