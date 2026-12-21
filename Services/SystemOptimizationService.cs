@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 
@@ -24,6 +25,7 @@ namespace CS2CompReady.Services
     public sealed class PcBoostResult
     {
         public List<string> AppliedTweaks { get; set; } = new();
+        public List<string> SkippedTweaks { get; set; } = new();
         public int DeletedCacheFiles { get; set; }
         public double FreedDiskMb { get; set; }
         public string GpuPreferenceStatus { get; set; } = "";
@@ -264,26 +266,86 @@ namespace CS2CompReady.Services
             BoostPcForGaming(hasBasicGpuDriver);
         }
 
+        public static bool IsRunningAsAdmin()
+        {
+            try
+            {
+                using var identity = WindowsIdentity.GetCurrent();
+                var principal = new WindowsPrincipal(identity);
+                return principal.IsInRole(WindowsBuiltInRole.Administrator);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public PcBoostResult BoostPcForGaming(bool hasBasicGpuDriver = false, bool cleanStandbyRam = true)
         {
             var res = new PcBoostResult();
+            bool isAdmin = IsRunningAsAdmin();
 
             var (_, isLaptop) = HardwareDiagnosticService.DetectChassisMode();
             ApplyPowerPlanAndUnparkCores(isLaptop, capLaptop99: false);
-            res.AppliedTweaks.Add(isLaptop
-                ? "Ноутбук: высокая производительность + разблокировка ядер (тепловой лимит 99% управляется отдельно)"
-                : "Стационарный ПК: схема «Максимальная производительность» + Core Unpark 100%");
+            if (isAdmin)
+            {
+                res.AppliedTweaks.Add(isLaptop
+                    ? "Ноутбук: высокая производительность + разблокировка ядер (тепловой лимит 99% управляется отдельно)"
+                    : "Стационарный ПК: схема «Максимальная производительность» + Core Unpark 100%");
+            }
+            else
+            {
+                res.SkippedTweaks.Add("Схема питания / Core Unpark (требуются права администратора, проверьте статус выше)");
+            }
 
-            ApplyWin32PriorityAndPowerThrottling();
-            res.AppliedTweaks.Add("Win32PrioritySeparation = 0x26 (приоритет отклика CS2) + отключение PowerThrottling");
+            var (win32Ok, ptOk) = ApplyWin32PriorityAndPowerThrottling();
+            if (win32Ok)
+            {
+                res.AppliedTweaks.Add(ptOk
+                    ? "Win32PrioritySeparation = 0x26 (приоритет отклика CS2) + отключение PowerThrottling"
+                    : "Win32PrioritySeparation = 0x26 (приоритет отклика CS2)");
+            }
+            else
+            {
+                res.SkippedTweaks.Add("Win32PrioritySeparation = 0x26 (нет прав администратора для записи в HKLM)");
+            }
 
-            ApplyNetworkQoSOptimizations(applyDscp46: false);
-            ApplyTcpNoDelayTweaks();
+            bool netQosOk = ApplyNetworkQoSOptimizations(applyDscp46: false);
+            int tcpIfacesUpdated = ApplyTcpNoDelayTweaks();
             RunProcess("netsh.exe", "int tcp set global autotuninglevel=normal");
-            res.AppliedTweaks.Add("Сеть: NetworkThrottlingIndex=Off, без DSCP 46 (защита от пинга 1000мс в Premier SDR), TCPNoDelay=1, DNS Flush");
+            if (netQosOk)
+            {
+                res.AppliedTweaks.Add("NetworkThrottlingIndex = Off, SystemResponsiveness = 10, DSCP 46 снят (защита Premier SDR), DNS Flush");
+            }
+            else
+            {
+                res.SkippedTweaks.Add("NetworkThrottlingIndex / SystemResponsiveness (нет прав администратора для записи в HKLM)");
+            }
 
-            ApplyMMCSSAndMouseTweaks();
-            res.AppliedTweaks.Add("MMCSS Games (GPU 8 / Priority 6), Raw Mouse 1:1, отключение GameDVR");
+            if (tcpIfacesUpdated > 0)
+            {
+                res.AppliedTweaks.Add($"TCPNoDelay = 1 применён на активных сетевых интерфейсах: {tcpIfacesUpdated}");
+            }
+            else
+            {
+                res.SkippedTweaks.Add("TCPNoDelay = 1 (нет прав администратора или не найден активный шлюз)");
+            }
+
+            var (mmcssOk, mouseOk, dvrOk) = ApplyMMCSSAndMouseTweaks();
+            if (mmcssOk)
+                res.AppliedTweaks.Add("MMCSS Games (GPU Priority 8 / Priority 6)");
+            else
+                res.SkippedTweaks.Add("MMCSS Games (нет прав администратора для записи в HKLM)");
+
+            if (mouseOk)
+                res.AppliedTweaks.Add("Мышь 1:1 (акселерация Windows отключена)");
+            else
+                res.SkippedTweaks.Add("Мышь 1:1 (не удалось записать параметры в HKCU)");
+
+            if (dvrOk)
+                res.AppliedTweaks.Add("GameDVR / фоновая запись Xbox Game Bar отключены");
+            else
+                res.SkippedTweaks.Add("GameDVR (не удалось записать параметры в HKCU)");
 
             try
             {
@@ -292,12 +354,19 @@ namespace CS2CompReady.Services
                 // Намеренно НЕ форсируем HwSchMode=2 (HAGS), т.к. на ряде драйверов NVIDIA/AMD он вызывает вылеты CS2 (DXGI_ERROR_DEVICE_REMOVED) посреди матча.
                 res.AppliedTweaks.Add("Активирован Игровой режим Windows (HAGS оставлен по умолчанию драйвера для стабильности CS2)");
             }
-            catch { }
+            catch
+            {
+                res.SkippedTweaks.Add("Игровой режим Windows (не удалось записать параметр в HKCU)");
+            }
 
             res.GpuPreferenceStatus = SetCs2HighPerformanceGpuPreference();
             res.AppliedTweaks.Add(res.GpuPreferenceStatus);
 
-            res.AppliedTweaks.Add(DisableUsbSelectiveSuspend());
+            var usbMsg = DisableUsbSelectiveSuspend();
+            if (usbMsg.StartsWith("USB Selective Suspend:", StringComparison.Ordinal))
+                res.SkippedTweaks.Add(usbMsg + " (нужны права администратора)");
+            else
+                res.AppliedTweaks.Add(usbMsg);
 
             // Standby RAM очищаем только при общей оптимизации ПК и когда CS2 НЕ запущена
             if (cleanStandbyRam && !IsProcessRunning("cs2"))
@@ -334,29 +403,41 @@ namespace CS2CompReady.Services
             return res;
         }
 
-        private static void ApplyWin32PriorityAndPowerThrottling()
+        private static (bool Win32Ok, bool PowerThrottlingOk) ApplyWin32PriorityAndPowerThrottling()
         {
+            bool win32Ok = false;
+            bool ptOk = false;
             try
             {
                 using var prioKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\PriorityControl");
-                prioKey?.SetValue("Win32PrioritySeparation", 38, RegistryValueKind.DWord); // 0x26 Short Variable High Boost
+                if (prioKey != null)
+                {
+                    prioKey.SetValue("Win32PrioritySeparation", 38, RegistryValueKind.DWord); // 0x26 Short Variable High Boost
+                    win32Ok = true;
+                }
             }
             catch { }
 
             try
             {
                 using var ptKey = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling");
-                ptKey?.SetValue("PowerThrottlingOff", 1, RegistryValueKind.DWord);
+                if (ptKey != null)
+                {
+                    ptKey.SetValue("PowerThrottlingOff", 1, RegistryValueKind.DWord);
+                    ptOk = true;
+                }
             }
             catch { }
+            return (win32Ok, ptOk);
         }
 
-        private static void ApplyTcpNoDelayTweaks()
+        private static int ApplyTcpNoDelayTweaks()
         {
+            int updated = 0;
             try
             {
                 using var ifacesKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces", writable: true);
-                if (ifacesKey == null) return;
+                if (ifacesKey == null) return 0;
 
                 foreach (var subName in ifacesKey.GetSubKeyNames())
                 {
@@ -376,10 +457,12 @@ namespace CS2CompReady.Services
                     if (hasIp && hasGateway)
                     {
                         sub.SetValue("TCPNoDelay", 1, RegistryValueKind.DWord);
+                        updated++;
                     }
                 }
             }
             catch { }
+            return updated;
         }
 
         private static int PauseHeavyBackgroundServices()
@@ -403,14 +486,19 @@ namespace CS2CompReady.Services
             return stopped;
         }
 
-        public void ApplyNetworkQoSOptimizations(bool applyDscp46 = false)
+        public bool ApplyNetworkQoSOptimizations(bool applyDscp46 = false)
         {
+            bool hklmOk = false;
             try
             {
                 using var key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile");
-                key?.SetValue("NetworkThrottlingIndex", unchecked((int)0xffffffff), RegistryValueKind.DWord);
-                // SystemResponsiveness оставляем 10 (вместо 0), чтобы не душить системные потоки звука, GPU и Steam IPC.
-                key?.SetValue("SystemResponsiveness", 10, RegistryValueKind.DWord);
+                if (key != null)
+                {
+                    key.SetValue("NetworkThrottlingIndex", unchecked((int)0xffffffff), RegistryValueKind.DWord);
+                    // SystemResponsiveness оставляем 10 (вместо 0), чтобы не душить системные потоки звука, GPU и Steam IPC.
+                    key.SetValue("SystemResponsiveness", 10, RegistryValueKind.DWord);
+                    hklmOk = true;
+                }
             }
             catch { }
 
@@ -424,6 +512,7 @@ namespace CS2CompReady.Services
                 Clear-DnsClientCache;
             ";
             RunPowerShell(psScript);
+            return hklmOk;
         }
 
         public List<string> GetRunningHeavyUserApps()
@@ -614,29 +703,42 @@ namespace CS2CompReady.Services
             return (closedProcesses, closedNames);
         }
 
-        public void ApplyMMCSSAndMouseTweaks()
+        public (bool MmcssOk, bool MouseOk, bool GameDvrOk) ApplyMMCSSAndMouseTweaks()
         {
+            bool mmcssOk = false;
+            bool mouseOk = false;
+            bool dvrOk = false;
+
             try
             {
                 using var key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games");
-                key?.SetValue("GPU Priority", 8, RegistryValueKind.DWord);
-                key?.SetValue("Priority", 6, RegistryValueKind.DWord);
-                key?.SetValue("Scheduling Category", "High", RegistryValueKind.String);
-                key?.SetValue("SFIO Priority", "High", RegistryValueKind.String);
+                if (key != null)
+                {
+                    key.SetValue("GPU Priority", 8, RegistryValueKind.DWord);
+                    key.SetValue("Priority", 6, RegistryValueKind.DWord);
+                    key.SetValue("Scheduling Category", "High", RegistryValueKind.String);
+                    key.SetValue("SFIO Priority", "High", RegistryValueKind.String);
+                    mmcssOk = true;
+                }
             }
             catch { }
 
             try
             {
                 using var mouseKey = Registry.CurrentUser.CreateSubKey(@"Control Panel\Mouse");
-                mouseKey?.SetValue("MouseSpeed", "0", RegistryValueKind.String);
-                mouseKey?.SetValue("MouseThreshold1", "0", RegistryValueKind.String);
-                mouseKey?.SetValue("MouseThreshold2", "0", RegistryValueKind.String);
+                if (mouseKey != null)
+                {
+                    mouseKey.SetValue("MouseSpeed", "0", RegistryValueKind.String);
+                    mouseKey.SetValue("MouseThreshold1", "0", RegistryValueKind.String);
+                    mouseKey.SetValue("MouseThreshold2", "0", RegistryValueKind.String);
+                    mouseOk = true;
+                }
             }
             catch { }
 
-            DisableGameDvr();
+            dvrOk = TrySetGameDvrEnabled(false);
             SetCs2HighPerformanceGpuPreference();
+            return (mmcssOk, mouseOk, dvrOk);
         }
 
         public string SetCs2HighPerformanceGpuPreference()
@@ -1334,14 +1436,27 @@ namespace CS2CompReady.Services
 
         public void SetGameDvrEnabled(bool enabled)
         {
-            int val = enabled ? 1 : 0;
-            using (var dvrKey = Registry.CurrentUser.CreateSubKey(@"System\GameConfigStore"))
+            TrySetGameDvrEnabled(enabled);
+        }
+
+        public bool TrySetGameDvrEnabled(bool enabled)
+        {
+            try
             {
-                dvrKey?.SetValue("GameDVR_Enabled", val, RegistryValueKind.DWord);
+                int val = enabled ? 1 : 0;
+                using (var dvrKey = Registry.CurrentUser.CreateSubKey(@"System\GameConfigStore"))
+                {
+                    dvrKey?.SetValue("GameDVR_Enabled", val, RegistryValueKind.DWord);
+                }
+                using (var barKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\GameDVR"))
+                {
+                    barKey?.SetValue("AppCaptureEnabled", val, RegistryValueKind.DWord);
+                }
+                return true;
             }
-            using (var barKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\GameDVR"))
+            catch
             {
-                barKey?.SetValue("AppCaptureEnabled", val, RegistryValueKind.DWord);
+                return false;
             }
         }
 

@@ -523,7 +523,8 @@ namespace CS2CompReady
                 if (ChkPinCs2PCores != null) ChkPinCs2PCores.IsChecked = true;
                 _isSyncingUi = false;
 
-                foreach (var l in summary.pcRes.AppliedTweaks) AppendLog($"  [ПК] {l}");
+                foreach (var l in summary.pcRes.AppliedTweaks) AppendLog($"  [ПК] ✓ {l}");
+                foreach (var l in summary.pcRes.SkippedTweaks) AppendLog($"  [ПК] ⚠ НЕ ПРИМЕНЕНО: {l}");
                 foreach (var l in summary.cs2Logs) AppendLog($"  [CS2] {l}");
                 foreach (var l in summary.netLogs) AppendLog($"  [Сеть] {l}");
                 AppendLog($"  [Очистка] %TEMP%: удалено {summary.cleanRes.DeletedFiles} файлов (~{summary.cleanRes.FreedMb:F1} МБ), кэш шейдеров сохранён.");
@@ -541,23 +542,33 @@ namespace CS2CompReady
                 await Task.Run(() => _optService.SaveAndPersistAllForPc(_lastSpecs, _lastNetwork, scoreAfter, hasBasicGpu, runSystemBoost: false));
                 _optService.SavePcProfileSettings(_lastSpecs, scoreAfter);
                 RecordCurrentMetricsSnapshot("Всё в 1 клик", scoreAfter);
+                bool hasSkippedAdmin = summary.pcRes.SkippedTweaks.Count > 0;
+                string ledgerNote = hasSkippedAdmin
+                    ? $"Готовность {scoreAfter}% (пропущено твиков без прав админа: {summary.pcRes.SkippedTweaks.Count})"
+                    : $"Готовность {scoreAfter}% (DSCP 46 выкл., Auto-Mode вкл.)";
                 _changeLedgerService.RecordChange(
                     "all_in_one",
                     "Буст Всё в 1 клик (ПК + CS2 + Сеть)",
                     $"Готовность {scoreBefore}%",
-                    $"Готовность {scoreAfter}% (DSCP 46 выкл., Auto-Mode вкл.)");
+                    ledgerNote);
                 RefreshChangeLedgerUi();
 
+                string adminWarning = hasSkippedAdmin
+                    ? $"\n\n⚠ ВАЖНО: Часть системных твиков НЕ ПРИМЕНИЛАСЬ ({summary.pcRes.SkippedTweaks.Count} шт.), т.к. программа запущена без прав администратора:\n• " +
+                      string.Join("\n• ", summary.pcRes.SkippedTweaks.Take(5)) +
+                      "\n\nЧтобы применить их по-настоящему, закройте программу и запустите .EXE правой кнопкой → «Запуск от имени администратора»."
+                    : "";
+
                 MessageBox.Show(
-                    $"Комплексный буст «Всё в 1 клик» выполнен!\n\n" +
+                    $"Комплексный буст «Всё в 1 клик» {(hasSkippedAdmin ? "выполнен ЧАСТИЧНО" : "выполнен")}!\n\n" +
                     $"• Индекс готовности: {scoreBefore}% → {scoreAfter}%\n" +
-                    $"• Буст ПК: Питание, ядра, мышь 1:1, GameDVR Выкл, очищено %TEMP% (~{summary.cleanRes.FreedMb:F1} МБ)\n" +
-                    $"• Буст CS2: GPU High-Perf, Anti-Lag Guard Вкл (ваши конфиги не тронуты)\n" +
-                    $"• Буст Сети: TCPNoDelay, NIC без сна, DSCP 46 снят (защита от пинга 1000 мс в Premier SDR)\n\n" +
-                    $"Теперь можете запускать CS2 через кнопку «▶ Запустить CS2 (В трей)» внизу окна.",
-                    "Буст Всё в 1 клик завершён",
+                    $"• Применено пунктов ПК: {summary.pcRes.AppliedTweaks.Count} | Пропущено: {summary.pcRes.SkippedTweaks.Count}\n" +
+                    $"• Очищено %TEMP%: ~{summary.cleanRes.FreedMb:F1} МБ\n" +
+                    $"• Сеть: DSCP 46 снят (защита от пинга 1000 мс в Premier SDR)" +
+                    adminWarning,
+                    hasSkippedAdmin ? "Буст выполнен частично (нужны права админа)" : "Буст Всё в 1 клик завершён",
                     MessageBoxButton.OK,
-                    MessageBoxImage.Information);
+                    hasSkippedAdmin ? MessageBoxImage.Warning : MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
@@ -1846,24 +1857,27 @@ namespace CS2CompReady
                 return;
             }
 
+            bool isAdmin = SystemOptimizationService.IsRunningAsAdmin();
             bool autoBoost = _autoBoostService.IsEnabled;
             bool antiLag = _autoBoostService.AntiLagGuardEnabled;
             bool pCores = _autoBoostService.PinCs2ToPerformanceCores;
             bool thermal99 = ChkLaptopThermal?.IsChecked == true;
             bool gameDvrOff = ChkDisableGameDvr?.IsChecked == true;
 
-            int enabledCount = (autoBoost ? 1 : 0)
+            int enabledCount = (isAdmin ? 1 : 0)
+                + (autoBoost ? 1 : 0)
                 + (antiLag ? 1 : 0)
                 + (pCores ? 1 : 0)
                 + (thermal99 ? 1 : 0)
                 + (gameDvrOff ? 1 : 0);
 
             var entries = _changeLedgerService.LoadEntries();
-            SidebarSettingsStatusExpander.Header = $"Статус: {enabledCount}/5 вкл · {entries.Count} изм.";
+            SidebarSettingsStatusExpander.Header = $"Статус: {enabledCount}/6 вкл · {entries.Count} изм.";
 
             static string Dot(bool on, string label) => $"{(on ? "●" : "○")} {label}: {(on ? "Вкл" : "Выкл")}";
             TxtSidebarEnabledSummary.Text = string.Join(
                 Environment.NewLine,
+                $"{(isAdmin ? "●" : "○")} Права Админа: {(isAdmin ? "Да (HKLM OK)" : "Нет (нужен Запуск от адм.)")}",
                 Dot(autoBoost, "Авто-буст CS2"),
                 Dot(antiLag, "Anti-Lag Guard"),
                 Dot(pCores, "P-Cores (CS2)"),
@@ -2263,6 +2277,7 @@ namespace CS2CompReady
             AppendLog("[Оптимизация 4/4] Применение игровых параметров Windows...");
             var boostRes = await Task.Run(() => _optService.BoostPcForGaming(hasBasicGpu));
             foreach (var l in boostRes.AppliedTweaks) AppendLog($"  ✓ {l}");
+            foreach (var l in boostRes.SkippedTweaks) AppendLog($"  ⚠ НЕ ПРИМЕНЕНО: {l}");
 
             PrgFullOpt.Value = 100;
             TxtFullOptProgressLabel.Text = "100% Готово";
@@ -2273,33 +2288,46 @@ namespace CS2CompReady
             UpdateReadinessDisplay();
 
             int scoreAfter = _diagService.CalculateReadinessScore(_lastSpecs, _lastNetwork);
+            bool hasSkippedPc = boostRes.SkippedTweaks.Count > 0;
             _changeLedgerService.RecordChange(
                 "pc",
                 "Оптимизация ПК (4 шага)",
                 $"Готовность {scoreBefore}%",
-                $"Готовность {scoreAfter}% (Питание, Сеть, %TEMP%, Мышь 1:1)");
+                hasSkippedPc
+                    ? $"Готовность {scoreAfter}% (пропущено без прав админа: {boostRes.SkippedTweaks.Count})"
+                    : $"Готовность {scoreAfter}% (Питание, Сеть, %TEMP%, Мышь 1:1)");
             RefreshChangeLedgerUi();
             
             await Task.Run(() => _optService.SaveAndPersistAllForPc(_lastSpecs, _lastNetwork, scoreAfter, hasBasicGpu, runSystemBoost: false));
 
             _optService.SavePcProfileSettings(_lastSpecs, scoreAfter);
             RecordCurrentMetricsSnapshot("Буст ПК", scoreAfter);
-            TxtFullOptStepStatus.Text = $"✓ Оптимизация системы завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%.";
-            AppendLog($"[Оптимизация] Завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%. Ваши конфиги CS2 не перезаписывались.");
+            TxtFullOptStepStatus.Text = hasSkippedPc
+                ? $"⚠ Завершено частично (пропущено без прав админа: {boostRes.SkippedTweaks.Count}). Индекс: {scoreBefore}% → {scoreAfter}%."
+                : $"✓ Оптимизация системы завершена! Индекс готовности: {scoreBefore}% → {scoreAfter}%.";
+            AppendLog($"[Оптимизация] Завершена! Применено: {boostRes.AppliedTweaks.Count}, пропущено: {boostRes.SkippedTweaks.Count}. Индекс готовности: {scoreBefore}% → {scoreAfter}%.");
 
             if (BtnCreateRestorePoint != null) BtnCreateRestorePoint.IsEnabled = true;
             BtnExecuteOptimization.IsEnabled = true;
             BtnRevertSettings.IsEnabled = true;
             BtnSaveAndExit.IsEnabled = true;
 
+            string pcSkipWarn = hasSkippedPc
+                ? $"\n\n⚠ Не применено без прав администратора ({boostRes.SkippedTweaks.Count} шт.):\n• " +
+                  string.Join("\n• ", boostRes.SkippedTweaks.Take(5)) +
+                  "\n\nЗапустите .EXE правой кнопкой → «Запуск от имени администратора», чтобы применить системные твики."
+                : "";
+
             MessageBox.Show(
-                $"Оптимизация системы успешно выполнена!\n\n" +
+                $"Оптимизация системы {(hasSkippedPc ? "выполнена ЧАСТИЧНО" : "успешно выполнена")}!\n\n" +
                 $"• Индекс готовности: {scoreBefore}% → {scoreAfter}%\n" +
+                $"• Применено: {boostRes.AppliedTweaks.Count} | Пропущено: {boostRes.SkippedTweaks.Count}\n" +
                 $"• Очищено %TEMP%: ~{cleanRes.FreedMb:F1} МБ\n" +
-                $"• Для возврата в исходное состояние используйте кнопку «Откатить все настройки по умолчанию».",
-                "Оптимизация завершена",
+                $"• Для возврата в исходное состояние используйте кнопку «Откатить все настройки по умолчанию»." +
+                pcSkipWarn,
+                hasSkippedPc ? "Оптимизация выполнена частично" : "Оптимизация завершена",
                 MessageBoxButton.OK,
-                MessageBoxImage.Information);
+                hasSkippedPc ? MessageBoxImage.Warning : MessageBoxImage.Information);
         }
 
         private async void BtnRevertSettings_Click(object sender, RoutedEventArgs e)

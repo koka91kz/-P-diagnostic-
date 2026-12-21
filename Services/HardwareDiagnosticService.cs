@@ -440,7 +440,7 @@ namespace CS2CompReady.Services
                     using var gamesKey = key?.OpenSubKey(@"Tasks\Games");
                     int gpuPrio = Convert.ToInt32(gamesKey?.GetValue("GPU Priority") ?? 0);
                     int prio = Convert.ToInt32(gamesKey?.GetValue("Priority") ?? 0);
-                    result.IsMmcssOptimized = sysResp == 0 && gpuPrio >= 8 && prio >= 6;
+                    result.IsMmcssOptimized = sysResp <= 10 && gpuPrio >= 8 && prio >= 6;
                 }
 
                 try
@@ -531,7 +531,6 @@ namespace CS2CompReady.Services
             if (specs.IsNetworkThrottled) score -= 10;
             if (specs.GameDvrEnabled) score -= 6;
             if (!specs.GameModeEnabled) score -= 4;
-            if (!specs.HagsEnabled) score -= 4;
             if (!specs.IsWin32PriorityBoosted) score -= 5;
             if (!specs.IsMmcssOptimized) score -= 5;
             if (!specs.IsTcpNoDelayActive) score -= 4;
@@ -589,7 +588,9 @@ namespace CS2CompReady.Services
             bool hasDiscrete = specs.AllGpus.Any(g => g.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) || g.Contains("GeForce", StringComparison.OrdinalIgnoreCase) || g.Contains("RTX", StringComparison.OrdinalIgnoreCase) || g.Contains("GTX", StringComparison.OrdinalIgnoreCase) || g.Contains("Radeon RX", StringComparison.OrdinalIgnoreCase));
             if (hasIntegrated && hasDiscrete && specs.Gpu.Contains("Intel", StringComparison.OrdinalIgnoreCase))
             {
-                issues.Add("[Графика] Система использует встроенную графику (iGPU) в качестве основной при наличии дискретной видеокарты — убедитесь, что монитор подключен в дискретную GPU");
+                issues.Add(specs.IsLaptop
+                    ? "[Графика / Ноутбук] Экран работает через встроенную iGPU (Optimus) — для cs2.exe выберите дискретную GPU в Параметры Windows → Графика и в панели NVIDIA (Высокопроизводительный процессор NVIDIA)"
+                    : "[Графика] Система использует встроенную графику (iGPU) в качестве основной при наличии дискретной видеокарты — убедитесь, что монитор подключен в дискретную GPU");
             }
             if (specs.XmpNeedsAttentionDesktop)
                 issues.Add($"[BIOS XMP/EXPO] Частота ОЗУ на ПК: {specs.RamSpeedMhz} MHz (базовый профиль JEDEC) — включите XMP/EXPO в BIOS");

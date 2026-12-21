@@ -212,6 +212,19 @@ if (
   ok('Temp cleanup helpers safely handle non-admin UnauthorizedAccessException.');
 }
 
+// 6e. Guard honest MMCSS check, laptop Optimus GPU message, and real admin privilege check
+const hwDiagCs = fs.readFileSync(path.join(rootDir, 'Services/HardwareDiagnosticService.cs'), 'utf8');
+if (
+  !hwDiagCs.includes('sysResp <= 10') ||
+  !hwDiagCs.includes('specs.IsLaptop') ||
+  !hwDiagCs.includes('Optimus') ||
+  !sysOptCs.includes('IsRunningAsAdmin()')
+) {
+  fail('Honest diagnostic/privilege checks failed (MMCSS sysResp <= 10, laptop Optimus guidance, IsRunningAsAdmin).');
+} else {
+  ok('Verified honest MMCSS check, laptop Optimus guidance, and IsRunningAsAdmin().');
+}
+
 // 7. Verify MainWindow.xaml event handlers exist in MainWindow.xaml.cs and key x:Name controls exist in MainWindow.xaml
 const mainXaml = fs.readFileSync(path.join(rootDir, 'MainWindow.xaml'), 'utf8');
 const mainCs = fs.readFileSync(path.join(rootDir, 'MainWindow.xaml.cs'), 'utf8');
